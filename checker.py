@@ -9542,27 +9542,31 @@ def _chapter_list(numbers):
 def _report_one_line_headings(rep, heads):
     """ส้มข้อเดียวทั้งเล่ม — หัวบทที่เขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน (อัปเดต 1.15)
 
-    heads = [(เลขบท, ภาษาอังกฤษไหม[, ชิดซ้ายไหม])] · หัวบทชิดซ้าย (อัปเดต 1.19.1) บอกในข้อเดียวกันว่าไม่อยู่กึ่งกลาง
+    heads = [(เลขบท, ภาษาอังกฤษไหม[, ชิดซ้ายไหม[, ตำแหน่งหน้า page_ref]])] · หัวบทชิดซ้าย (อัปเดต 1.19.1) บอกในข้อเดียวกันว่าไม่อยู่กึ่งกลาง
     — ทุกบทชิดซ้าย = ต่อท้ายประโยค · บางบท = บอกเลขบทในวงเล็บ · template = 2 บรรทัด กึ่งกลาง
+    ตำแหน่งบอกบทและหน้าของทุกบทที่เข้าข้อนี้ (อัปเดต 1.20.2 เจ้าของ 1 ธ.ค. 2569 "สามารถระบุ ตำแหน่งได้ไหม เช่นบทไหนบ้าง")
+    เช่น "หัวบทในเนื้อหา: บทที่ 1 (หน้า 1), บทที่ 2 (หน้า 6)" — สิ่งที่พบจึงไม่ต่อท้ายรายการบทซ้ำอีก
     """
     if not heads:
         return
     numbers = sorted({head[0] for head in heads})
     word = "CHAPTER N" if all(head[1] for head in heads) else "บทที่ N"
     lefts = sorted({head[0] for head in heads if len(head) > 2 and head[2]})
-    listed = _chapter_list(numbers)
+    pages = {head[0]: head[3] for head in heads if len(head) > 3 and head[3]}
+    location = "หัวบทในเนื้อหา: " + ", ".join(
+        f"บทที่ {number} ({pages[number]})" if number in pages else f"บทที่ {number}" for number in numbers)
     if not lefts:
-        rep.add(CHAPTER_HEADING_LINES_ZONE, "body", "หัวบทในเนื้อหา",
-                f'หัวบทเขียน "{word}" กับชื่อบทในบรรทัดเดียวกัน: บทที่ {listed}',
+        rep.add(CHAPTER_HEADING_LINES_ZONE, "body", location,
+                f'หัวบทเขียน "{word}" กับชื่อบทในบรรทัดเดียวกัน',
                 f'ตาม template "{word}" กับชื่อบทต้องแยกเป็น 2 บรรทัด',
                 f'แยกชื่อบทขึ้นบรรทัดใหม่ใต้ "{word}"', "BODY.CHAPTER_HEADING_LINES")
         return
     if lefts == numbers:
-        found = f'หัวบทเขียน "{word}" กับชื่อบทในบรรทัดเดียวกัน และชิดซ้าย ไม่อยู่กึ่งกลาง: บทที่ {listed}'
+        found = f'หัวบทเขียน "{word}" กับชื่อบทในบรรทัดเดียวกัน และชิดซ้าย ไม่อยู่กึ่งกลาง'
     else:
-        found = (f'หัวบทเขียน "{word}" กับชื่อบทในบรรทัดเดียวกัน: บทที่ {listed} '
+        found = (f'หัวบทเขียน "{word}" กับชื่อบทในบรรทัดเดียวกัน '
                  f'(บทที่ {_chapter_list(lefts)} ชิดซ้าย ไม่อยู่กึ่งกลาง)')
-    rep.add(CHAPTER_HEADING_LINES_ZONE, "body", "หัวบทในเนื้อหา", found,
+    rep.add(CHAPTER_HEADING_LINES_ZONE, "body", location, found,
             f'ตาม template "{word}" กับชื่อบทต้องแยกเป็น 2 บรรทัด และอยู่กึ่งกลางหน้า',
             f'แยกชื่อบทขึ้นบรรทัดใหม่ใต้ "{word}" และจัดหัวบทให้อยู่กึ่งกลาง', "BODY.CHAPTER_HEADING_LINES")
 
@@ -10338,7 +10342,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
             body_ch.append((cn, title, i, printed.get(i), page_lines[j + 2] if j + 2 < len(page_lines) else ""))
             if not chapter_number_is_arabic(line):
                 non_arabic_heads.append((cn, soft(line), i))
-    one_line_found = []        # (เลขบท, หัวบทเป็นภาษาอังกฤษไหม, ชิดซ้ายไหม)
+    one_line_found = []        # (เลขบท, หัวบทเป็นภาษาอังกฤษไหม, ชิดซ้ายไหม, หน้า — อัปเดต 1.20.2)
     for i in sorted(one_line_heads):
         if i in _toc_source_pages:
             continue
@@ -10350,7 +10354,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 continue
             cn, title, head = hit
             body_ch.append((cn, title, i, printed.get(i), page_lines[j + 1] if j + 1 < len(page_lines) else ""))
-            one_line_found.append((cn, norm(head).startswith("CHAPTER"), cn in one_line_left.get(i, ())))
+            one_line_found.append((cn, norm(head).startswith("CHAPTER"), cn in one_line_left.get(i, ()), page_ref(i)))
             if not chapter_number_is_arabic(head):
                 non_arabic_heads.append((cn, soft(head), i))
     _report_one_line_headings(rep, one_line_found)

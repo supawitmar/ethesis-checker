@@ -908,6 +908,16 @@ var TR = [
   [/^หัวบทที่ 1 ต้องเป็นข้อความแรกของหน้า$/g, 'The chapter 1 heading must be the first text on the page'],
   [/^ลบข้อความที่อยู่ก่อนหัวบท$/g, 'Remove the text before the chapter heading'],
   [/^หัวบทในเนื้อหา$/g, 'Chapter headings in the body'],
+  // อัปเดต 1.20.2: ตำแหน่งบอกบทและหน้าของทุกบทที่เข้าข้อ · สิ่งที่พบไม่ต่อท้ายรายการบทซ้ำ
+  [/^หัวบทในเนื้อหา: (.+)$/g, 'Chapter headings in the body: $1'],
+  [/^(บทที่ \d+ \((?:หน้าไม่ระบุเลข \(แผ่นที่ \d+ ของไฟล์\)|หน้า [^\s()]+)\)), (.+)$/g, '$1, $2'],
+  [/^บทที่ (\d+) \(หน้า ([^\s()]+)\)$/g, 'Chapter $1 (page $2)'],
+  [/^บทที่ (\d+) \(หน้าไม่ระบุเลข \(แผ่นที่ (\d+) ของไฟล์\)\)$/g, 'Chapter $1 (page with no page number (sheet $2 of the file))'],
+  [/^หัวบทเขียน ("[^"]*") กับชื่อบทในบรรทัดเดียวกัน$/g, 'The chapter heading has $1 and the chapter title on the same line'],
+  [/^หัวบทเขียน ("[^"]*") กับชื่อบทในบรรทัดเดียวกัน และชิดซ้าย ไม่อยู่กึ่งกลาง$/g,
+   'The chapter heading has $1 and the chapter title on the same line, aligned left instead of centred'],
+  [/^หัวบทเขียน ("[^"]*") กับชื่อบทในบรรทัดเดียวกัน \(บทที่ ([\d,–\s]+) ชิดซ้าย ไม่อยู่กึ่งกลาง\)$/g,
+   'The chapter heading has $1 and the chapter title on the same line (chapter $2 aligned left instead of centred)'],
   // อัปเดต 1.14: บรรทัดชื่อปริญญาเล่มไทยไม่มีคำว่า "ปริญญา" นำหน้า (FORM.DEGREE_PREFIX)
   [/^บรรทัดชื่อปริญญาไม่มีคำว่า "ปริญญา" นำหน้า: ("[^"]*")$/g, 'The degree line does not start with the word "ปริญญา" (degree): $1'],
   [/^บรรทัดนี้ต้องเป็น ("[^"]*") ตาม template$/g, 'This line must read $1, as in the template'],

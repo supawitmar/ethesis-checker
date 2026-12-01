@@ -13925,20 +13925,21 @@ class Update115OneLineChapterHeading(unittest.TestCase):
         self.assertEqual(len(items), 1)
         item = items[0]
         self.assertEqual((item["zone"], item["rule_id"]), ("ORANGE", "BODY.CHAPTER_HEADING_LINES"))
-        self.assertEqual(item["found"], 'หัวบทเขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน: บทที่ 1–5')
+        self.assertEqual(item["found"], 'หัวบทเขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน')      # รายการบทอยู่ที่ตำแหน่ง (1.20.2)
+        self.assertEqual(item["location"], "หัวบทในเนื้อหา: บทที่ 1, บทที่ 2, บทที่ 3, บทที่ 4, บทที่ 5")
         self.assertEqual(item["expected"], 'ตาม template "บทที่ N" กับชื่อบทต้องแยกเป็น 2 บรรทัด')
         self.assertEqual(item["fix"], 'แยกชื่อบทขึ้นบรรทัดใหม่ใต้ "บทที่ N"')
         self.assertIn('"CHAPTER N"', self._items([(1, True), (3, True)])[0]["found"])
-        self.assertTrue(self._items([(1, True), (3, True)])[0]["found"].endswith("บทที่ 1, 3"))
-        self.assertTrue(self._items([(1, False), (2, False)])[0]["found"].endswith("บทที่ 1, 2"))
+        self.assertEqual(self._items([(1, True, False, "หน้า 1"), (3, True, False, "หน้า 9")])[0]["location"],
+                         "หัวบทในเนื้อหา: บทที่ 1 (หน้า 1), บทที่ 3 (หน้า 9)")
         self.assertEqual(self._items([]), [])
         self.assertEqual(__import__("ethesis_rules").RULE_CATALOG["BODY.CHAPTER_HEADING_LINES"]["failure_zone"], "ORANGE")
 
     def test_the_english_report_translates_it(self):
         import tools.check_i18n as i18n
         _block, pairs = i18n.load_tr()
-        self.assertEqual(i18n.tr_en('หัวบทเขียน "CHAPTER N" กับชื่อบทในบรรทัดเดียวกัน: บทที่ 1–5', pairs),
-                         'The chapter heading has "CHAPTER N" and the chapter title on the same line: chapter 1–5')
+        self.assertEqual(i18n.tr_en('หัวบทเขียน "CHAPTER N" กับชื่อบทในบรรทัดเดียวกัน', pairs),
+                         'The chapter heading has "CHAPTER N" and the chapter title on the same line')
         self.assertEqual(i18n.tr_en('ตาม template "CHAPTER N" กับชื่อบทต้องแยกเป็น 2 บรรทัด', pairs),
                          'As in the template, "CHAPTER N" and the chapter title must be on 2 separate lines')
         self.assertEqual(i18n.tr_en('แยกชื่อบทขึ้นบรรทัดใหม่ใต้ "CHAPTER N"', pairs),
@@ -13968,8 +13969,9 @@ class Update115OneLineChapterHeading(unittest.TestCase):
         issues = self._run([chapter1, chapter2])
         self.assertFalse([i for i in issues if i["rule_id"] == "FRONT.TOC"], issues)
         heads = [i for i in issues if i["rule_id"] == "BODY.CHAPTER_HEADING_LINES"]
-        self.assertEqual([i["found"] for i in heads],
-                         ['หัวบทเขียน "CHAPTER N" กับชื่อบทในบรรทัดเดียวกัน: บทที่ 1, 2'])
+        self.assertEqual([(i["location"], i["found"]) for i in heads],
+                         [("หัวบทในเนื้อหา: บทที่ 1 (หน้า 1), บทที่ 2 (หน้า 2)",
+                           'หัวบทเขียน "CHAPTER N" กับชื่อบทในบรรทัดเดียวกัน')])
 
     def test_a_body_sentence_alone_is_not_a_chapter(self):
         """ควบคุมเชิงลบ — หน้าที่มีแค่ประโยค "CHAPTER 2 then ..." ชิดซ้าย ไม่นับเป็นบทที่ 2 (เนื้อหาจึงมี 1 บท)"""
@@ -14907,7 +14909,8 @@ class Update1191LeftHeadingsAndThaiSpacing(unittest.TestCase):
                          "บทที่ 2 ขึ้นต่อจากเนื้อหาของบทก่อนในหน้าเดียวกัน ไม่ได้ขึ้นหน้าใหม่")
         [orange] = [i for i in issues if i["rule_id"] == "BODY.CHAPTER_HEADING_LINES"]
         self.assertEqual(str(orange["found"]),
-                         'หัวบทเขียน "CHAPTER N" กับชื่อบทในบรรทัดเดียวกัน และชิดซ้าย ไม่อยู่กึ่งกลาง: บทที่ 1, 2')
+                         'หัวบทเขียน "CHAPTER N" กับชื่อบทในบรรทัดเดียวกัน และชิดซ้าย ไม่อยู่กึ่งกลาง')
+        self.assertEqual(orange["location"], "หัวบทในเนื้อหา: บทที่ 1 (หน้า 1), บทที่ 2 (หน้า 2)")
         self.assertEqual(orange["expected"], 'ตาม template "CHAPTER N" กับชื่อบทต้องแยกเป็น 2 บรรทัด และอยู่กึ่งกลางหน้า')
 
     def test_the_orange_wording_for_some_left_headings(self):
@@ -14915,10 +14918,10 @@ class Update1191LeftHeadingsAndThaiSpacing(unittest.TestCase):
         checker_module._report_one_line_headings(rep, [(1, False, False), (2, False, True), (3, False, False)])
         [item] = rep.zones["ORANGE"]
         self.assertEqual(str(item["found"]),
-                         'หัวบทเขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน: บทที่ 1–3 (บทที่ 2 ชิดซ้าย ไม่อยู่กึ่งกลาง)')
+                         'หัวบทเขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน (บทที่ 2 ชิดซ้าย ไม่อยู่กึ่งกลาง)')
         rep = checker_module.Report()
         checker_module._report_one_line_headings(rep, [(1, False), (2, False)])          # รูปเดิม 1.15
-        self.assertEqual(str(rep.zones["ORANGE"][0]["found"]), 'หัวบทเขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน: บทที่ 1, 2')
+        self.assertEqual(str(rep.zones["ORANGE"][0]["found"]), 'หัวบทเขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน')
 
     # ---------- ช่องว่างกลางคำไทย ----------
     @staticmethod
@@ -14946,4 +14949,60 @@ class Update1191LeftHeadingsAndThaiSpacing(unittest.TestCase):
         # บรรทัดที่มี glyph: ช่องคอลัมน์กว้าง (ชื่อสองคอลัมน์) ยังแยกคำ
         columns = self._chars([("ก", 0), (" ", 0), ("ข", 0), ("ค", 40.0), ("ง", 1.37)])
         self.assertEqual(checker_module._compose_thai_line(columns), "ก ข คง")
+
+
+class Update1202OneLineHeadingsNameEachChapter(unittest.TestCase):
+    """ส้มหัวบทบรรทัดเดียวบอกบทและหน้า (อัปเดต 1.20.2 เจ้าของ 1 ธ.ค. 2569 "สามารถระบุ ตำแหน่งได้ไหม เช่นบทไหนบ้าง")
+    ยังข้อเดียวต่อเล่ม (1.15) · ตำแหน่งบอกเฉพาะบทที่เข้าข้อ · หน้าไม่ระบุเลขใช้รูปเดิมของ page_ref"""
+
+    def _item(self, heads):
+        rep = checker_module.Report()
+        checker_module._report_one_line_headings(rep, heads)
+        [item] = rep.zones["ORANGE"]
+        return item
+
+    HEADS = [(1, False, False, "หน้า 1"), (2, False, False, "หน้า 6"), (3, False, False, "หน้า 17"),
+             (4, False, False, "หน้า 20"), (5, False, False, "หน้า 30")]
+
+    def test_the_location_names_every_chapter_and_page(self):
+        item = self._item(self.HEADS)
+        self.assertEqual(item["location"], "หัวบทในเนื้อหา: บทที่ 1 (หน้า 1), บทที่ 2 (หน้า 6), บทที่ 3 (หน้า 17), "
+                                           "บทที่ 4 (หน้า 20), บทที่ 5 (หน้า 30)")
+        self.assertEqual(item["found"], 'หัวบทเขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน')
+        # เฉพาะบทที่เข้าข้อ · เรียงตามเลขบท · หน้าไม่ระบุเลข
+        item = self._item([(4, True, False, "หน้า 20"), (2, True, False, "หน้าไม่ระบุเลข (แผ่นที่ 9 ของไฟล์)")])
+        self.assertEqual(item["location"], "หัวบทในเนื้อหา: บทที่ 2 (หน้าไม่ระบุเลข (แผ่นที่ 9 ของไฟล์)), บทที่ 4 (หน้า 20)")
+        self.assertIn('"CHAPTER N"', item["found"])
+
+    def test_left_aligned_chapters_are_still_named(self):
+        heads = [h[:2] + (h[0] == 2,) + h[3:] for h in self.HEADS]
+        self.assertEqual(self._item(heads)["found"],
+                         'หัวบทเขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน (บทที่ 2 ชิดซ้าย ไม่อยู่กึ่งกลาง)')
+        heads = [h[:2] + (True,) + h[3:] for h in self.HEADS]
+        self.assertEqual(self._item(heads)["found"],
+                         'หัวบทเขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน และชิดซ้าย ไม่อยู่กึ่งกลาง')
+
+    def test_the_english_report_translates_the_whole_item(self):
+        import tools.check_i18n as i18n
+        _block, pairs = i18n.load_tr()
+        for thai, english in (
+                ("หัวบทในเนื้อหา: บทที่ 1 (หน้า 1), บทที่ 2 (หน้า 6), บทที่ 3 (หน้า 17)",
+                 "Chapter headings in the body: Chapter 1 (page 1), Chapter 2 (page 6), Chapter 3 (page 17)"),
+                ("หัวบทในเนื้อหา: บทที่ 2 (หน้าไม่ระบุเลข (แผ่นที่ 9 ของไฟล์)), บทที่ 4 (หน้า 20)",
+                 "Chapter headings in the body: Chapter 2 (page with no page number (sheet 9 of the file)), Chapter 4 (page 20)"),
+                ('หัวบทเขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน (บทที่ 2, 4 ชิดซ้าย ไม่อยู่กึ่งกลาง)',
+                 'The chapter heading has "บทที่ N" and the chapter title on the same line (chapter 2, 4 aligned left instead of centred)'),
+                ('หัวบทเขียน "CHAPTER N" กับชื่อบทในบรรทัดเดียวกัน และชิดซ้าย ไม่อยู่กึ่งกลาง',
+                 'The chapter heading has "CHAPTER N" and the chapter title on the same line, aligned left instead of centred')):
+            self.assertIsNotNone(i18n.tr_whole(thai, pairs), thai)            # กฎเต็มประโยค ไม่พึ่งเศษคำ
+            self.assertEqual(i18n.tr_en(thai, pairs), english)
+
+    def test_the_summary_line_carries_the_full_location(self):
+        rep = checker_module.Report()
+        checker_module._report_one_line_headings(rep, self.HEADS)
+        [item] = rep.zones["ORANGE"]
+        sentence = checker_module._summary_sentence(dict(item, zone="ORANGE"))
+        self.assertTrue(sentence.startswith("หัวบทในเนื้อหา: บทที่ 1 (หน้า 1), บทที่ 2 (หน้า 6), บทที่ 3 (หน้า 17), "
+                                            "บทที่ 4 (หน้า 20), บทที่ 5 (หน้า 30)"), sentence)
+        self.assertIn('หัวบทเขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน', sentence)
 
