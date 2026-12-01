@@ -13990,7 +13990,7 @@ class Update115OneLineChapterHeading(unittest.TestCase):
 
     def test_the_body_scan_uses_it(self):
         source = inspect.getsource(checker_module.run_check)
-        self.assertIn("styled_one_line_chapters(_words, _pg.chars)", source)
+        self.assertIn("styled_one_line_chapters(_words, _pg.chars, left_aligned=_left)", source)   # อัปเดต 1.19.1
         self.assertIn("norm(line) not in one_line_heads[i].get(hit[0], ())", source)
         self.assertIn("_report_one_line_headings(rep, one_line_found)", source)
 
@@ -14815,4 +14815,135 @@ class Update119AbstractCommitteeTitlesAndQualifications(unittest.TestCase):
                 ("เติมคุณวุฒิต่อท้ายชื่อกรรมการ", "Add the qualification after each committee name")):
             self.assertEqual(i18n.tr_en(thai, pairs), english)
             self.assertIsNotNone(i18n.whole_rule(thai, pairs), thai)
+
+
+class Update1191LeftHeadingsAndThaiSpacing(unittest.TestCase):
+    """ชุดเฉลย 1.19.1 (เจ้าของ 1 ธ.ค. 2569 · ข้อมูลสมมติจำลองพิกัด — ไม่มีข้อความเล่มจริง)
+    หัวบทบรรทัดเดียวชิดซ้ายขึ้นกลางหน้า · ย่อหน้าขึ้นต้น "บทที่ N" ไม่ใช่หัวบท · ข้อความก่อนบทที่ 1 · ช่องว่างจากการจัดกระจายไม่เป็นวรรค"""
+
+    BODY = Update115OneLineChapterHeading.BODY
+    row = staticmethod(Update115OneLineChapterHeading._row)
+
+    def _page(self, *rows):
+        words, chars = [], []
+        for spec in rows:
+            w, c = self.row(*spec)
+            words += w
+            chars += c
+        return words, chars
+
+    # ---------- หัวบทชิดซ้าย (ระดับหน้า) ----------
+    # พื้นที่พิมพ์ 72–536 (บรรทัดเนื้อหา 58 ตัว × 8 จุด) · หัวบทชิดซ้ายสั้น จบก่อนขอบขวา
+    FULL = (72, 300, "ก" * 58)
+
+    def test_a_left_bold_short_heading_counts(self):
+        left = set()
+        words, chars = self._page(self.FULL, (72, 330, "บทที่ 2 การทบทวนสมมติ", 16.0, "THSarabunNew-Bold"),
+                                  (72, 360, "2.1 หัวข้อสมมติ", 16.0, "THSarabunNew-Bold"))
+        self.assertEqual(set(checker_module.styled_one_line_chapters(words, chars, left_aligned=left)), {2})
+        self.assertEqual(left, {2})
+        # ผู้เรียกเดิมที่ไม่ส่ง left_aligned ยังรับเฉพาะกึ่งกลาง (หัวบท 2 บรรทัด 1.17.1 ไม่เปลี่ยน)
+        self.assertEqual(checker_module.styled_one_line_chapters(words, chars), {})
+
+    def test_paragraph_lines_that_start_with_a_chapter_are_not_headings(self):
+        """ย่อหน้าธรรมดาขึ้นต้น "บทที่ N ..." — ไม่หนา · ยาวถึงขอบขวา (หนาก็ไม่นับ) · สั้นแต่บรรทัดถัดไปไม่ใช่หัวข้อ N.x"""
+        for rows in (
+                [self.FULL, (72, 330, "บทที่ 2 ทบทวนวรรณกรรมสมมติและกรอบ", 16.0), (72, 360, "บทที่ 3 อธิบายวิธีสมมติ", 16.0)],
+                [self.FULL, (72, 330, "บทที่ 4 " + "ข" * 50, 16.0, "THSarabunNew-Bold"), (72, 360, "ค" * 40, 16.0)],
+                [self.FULL, (72, 330, "4.3 ตารางสรุปผลสมมติ บทที่ 4", 16.0, "THSarabunNew-Bold")]):
+            left = set()
+            words, chars = self._page(*rows)
+            self.assertEqual(checker_module.styled_one_line_chapters(words, chars, left_aligned=left), {}, rows[1])
+            self.assertEqual(left, set())
+
+    def test_a_plain_left_heading_followed_by_its_first_section(self):
+        """หัวบทที่พิมพ์ตัวธรรมดาขนาดเท่าเนื้อหา (เล่มจริงบทที่ 5) — รับเมื่อบรรทัดถัดไปขึ้นต้นด้วยหัวข้อ N.x ของบทเดียวกัน"""
+        left = set()
+        words, chars = self._page(self.FULL, (72, 330, "บทที่ 5 อภิปรายสมมติ", 16.0), (72, 360, "5.1 สรุปสมมติ", 16.0))
+        self.assertEqual(set(checker_module.styled_one_line_chapters(words, chars, left_aligned=left)), {5})
+        left = set()
+        words, chars = self._page(self.FULL, (72, 330, "บทที่ 5 อภิปรายสมมติ", 16.0), (72, 360, "4.1 สรุปสมมติ", 16.0))
+        self.assertEqual(checker_module.styled_one_line_chapters(words, chars, left_aligned=left), {})
+
+    # ---------- ขึ้นหน้าใหม่: แถวหัวบทจริง · ข้อความก่อนบทที่ 1 ----------
+    def test_the_real_heading_row_decides_new_page(self):
+        rows = [(80.0, "บทที่ 2 ทบทวนวรรณกรรมสมมติ"), (200.0, "เนื้อหาสมมติบรรทัดหนึ่ง"),
+                (250.0, "บทที่ 2 การทบทวนวรรณกรรมสมมติ")]
+        head = {checker_module.norm("บทที่ 2 การทบทวนวรรณกรรมสมมติ")}
+        self.assertFalse(checker_module.chapter_starts_mid_page(rows, 60, 2))          # แถวแรกที่เลขตรง = ย่อหน้า
+        self.assertTrue(checker_module.chapter_starts_mid_page(rows, 60, 2, head))     # แถวหัวบทจริงอยู่กลางหน้า
+        title = [(80.0, "ชื่อเรื่องสมมติภาษาไทยที่ยาวมาก" * 3), (120.0, "MADE-UP TITLE"), (160.0, "บทที่ 1 บทนำ")]
+        self.assertEqual(checker_module.chapter_text_above(title, 60, 1), "ชื่อเรื่องสมมติภาษาไทยที่ยาวมาก" * 3)
+        self.assertEqual(checker_module.chapter_text_above(title[2:], 60, 1), "")
+        short = checker_module._short_quote("ชื่อเรื่อง สมมติ " * 8)
+        self.assertTrue(short.endswith("…") and len(short) <= 61, short)
+
+    def _run(self, chapter_pages):
+        import tempfile
+        toc = [(300, 800, "iii", 12, False), (230, 770, "TABLE OF CONTENTS", 12, True),
+               (72, 740, "CHAPTER 1 INTRODUCTION 1", 12, False), (72, 724, "CHAPTER 2 METHODS 2", 12, False)]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_styled_lines([toc, *chapter_pages]))
+            result = checker_module.run_check(str(path), None, "free")
+        return [i for zone in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][zone]]
+
+    def _body(self, y, n=3):
+        return [(72, y - 16 * k, self.BODY, 12, False) for k in range(n)]
+
+    def test_a_book_with_left_headings_and_a_title_before_chapter_one(self):
+        chapter1 = [(300, 800, "1", 12, False), (200, 720, "MADE-UP TITLE OF A STUDY", 12, True),
+                    (72, 690, "CHAPTER 1 INTRODUCTION", 12, True), (72, 674, "1.1 Background", 12, True), *self._body(650)]
+        chapter2 = [(300, 800, "2", 12, False), *self._body(770),
+                    (72, 700, "CHAPTER 2 METHODS", 12, True), (72, 684, "2.1 Design", 12, True), *self._body(660)]
+        issues = self._run([chapter1, chapter2])
+        self.assertFalse([i for i in issues if i["rule_id"] == "FRONT.TOC" and "บท" in str(i["found"])], issues)
+        new_page = {i["location"]: (str(i["found"]), i["expected"], i["fix"])
+                    for i in issues if i["rule_id"] == "BODY.CHAPTER_NEW_PAGE"}
+        self.assertEqual(new_page["บทที่ 1 (หน้า 1)"],
+                         ('มีข้อความอื่นอยู่ก่อนหัวบทที่ 1 บนหน้าเดียวกัน: "MADE-UP TITLE OF A STUDY"',
+                          "หัวบทที่ 1 ต้องเป็นข้อความแรกของหน้า", "ลบข้อความที่อยู่ก่อนหัวบท"))
+        self.assertEqual(new_page["บทที่ 2 (หน้า 2)"][0],
+                         "บทที่ 2 ขึ้นต่อจากเนื้อหาของบทก่อนในหน้าเดียวกัน ไม่ได้ขึ้นหน้าใหม่")
+        [orange] = [i for i in issues if i["rule_id"] == "BODY.CHAPTER_HEADING_LINES"]
+        self.assertEqual(str(orange["found"]),
+                         'หัวบทเขียน "CHAPTER N" กับชื่อบทในบรรทัดเดียวกัน และชิดซ้าย ไม่อยู่กึ่งกลาง: บทที่ 1, 2')
+        self.assertEqual(orange["expected"], 'ตาม template "CHAPTER N" กับชื่อบทต้องแยกเป็น 2 บรรทัด และอยู่กึ่งกลางหน้า')
+
+    def test_the_orange_wording_for_some_left_headings(self):
+        rep = checker_module.Report()
+        checker_module._report_one_line_headings(rep, [(1, False, False), (2, False, True), (3, False, False)])
+        [item] = rep.zones["ORANGE"]
+        self.assertEqual(str(item["found"]),
+                         'หัวบทเขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน: บทที่ 1–3 (บทที่ 2 ชิดซ้าย ไม่อยู่กึ่งกลาง)')
+        rep = checker_module.Report()
+        checker_module._report_one_line_headings(rep, [(1, False), (2, False)])          # รูปเดิม 1.15
+        self.assertEqual(str(rep.zones["ORANGE"][0]["found"]), 'หัวบทเขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน: บทที่ 1, 2')
+
+    # ---------- ช่องว่างกลางคำไทย ----------
+    @staticmethod
+    def _chars(spec, size=16.0):
+        """spec = [(ตัวอักษร, ระยะห่างจากตัวก่อนหน้า)] — อักษรกว้าง 7 จุด · ' ' = glyph ช่องว่างจริงกว้าง 4 จุด"""
+        out, x = [], 72.0
+        for text, gap in spec:
+            x += gap
+            width = 4.0 if text == " " else 7.0
+            out.append({"text": text, "x0": x, "x1": x + width, "top": 100.0, "bottom": 116.0, "size": size})
+            x += width
+        return out
+
+    def test_a_distributed_gap_is_not_a_space(self):
+        """ช่องห่าง 1.37 จุดจากการจัดกระจายแบบไทย (เล่มจริง) ไม่เป็นวรรค · glyph ช่องว่างจริงเป็นวรรค"""
+        line = self._chars([("ก", 0), ("ข", 1.37), ("ค", 0.2), (" ", 0), ("ง", 0), ("จ", 1.37)])
+        self.assertEqual(checker_module._compose_thai_line(line), "กขค งจ")
+        # glyph ช่องว่างที่เหลื่อมอักษรข้าง ๆ (บรรทัดบีบ) ก็ยังนับ
+        squeezed = self._chars([("ก", 0), ("ข", 0.3), (" ", -1.0), ("ค", -1.0)])
+        self.assertEqual(checker_module._compose_thai_line(squeezed), "กข ค")
+
+    def test_gaps_without_space_glyphs(self):
+        # บรรทัดที่ไฟล์ไม่มี glyph ช่องว่างเลย: เว้นเมื่อห่างเกิน 0.12 เท่าของขนาด (16 จุด = 1.92)
+        self.assertEqual(checker_module._compose_thai_line(self._chars([("ก", 0), ("ข", 1.37), ("ค", 3.0)])), "กข ค")
+        # บรรทัดที่มี glyph: ช่องคอลัมน์กว้าง (ชื่อสองคอลัมน์) ยังแยกคำ
+        columns = self._chars([("ก", 0), (" ", 0), ("ข", 0), ("ค", 40.0), ("ง", 1.37)])
+        self.assertEqual(checker_module._compose_thai_line(columns), "ก ข คง")
 

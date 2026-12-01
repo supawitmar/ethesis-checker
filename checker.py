@@ -592,15 +592,42 @@ def _attach_thai_marks(chars):
     return out
 
 
+# เกณฑ์เว้นวรรคจากระยะห่าง (สัดส่วนของขนาดตัวอักษร) — อัปเดต 1.19.1 (เจ้าของ 1 ธ.ค. 2569)
+# บรรทัดที่ไฟล์มี glyph ช่องว่างจริง: เว้นวรรคตาม glyph · ระยะห่างที่ไม่มี glyph เว้นเฉพาะที่กว้างเกิน 0.3 เท่าของขนาด (คอลัมน์ แท็บ)
+# บรรทัดที่ไม่มี glyph ช่องว่างเลย: เว้นเมื่อห่างเกิน 0.12 เท่าของขนาด (ไม่ต่ำกว่า 1.2 จุดเดิม)
+_SPACE_GAP_WITH_GLYPHS = 0.3
+_SPACE_GAP_NO_GLYPHS = 0.12
+
+
+def _char_mid(c):
+    return (float(c['x0']) + float(c['x1'])) / 2
+
+
 def _compose_thai_line(chars):
-    """ประกอบข้อความ 1 บรรทัดจาก chars โดยผูก combining mark ไทยกลับเข้าพยัญชนะฐาน"""
+    """ประกอบข้อความ 1 บรรทัดจาก chars โดยผูก combining mark ไทยกลับเข้าพยัญชนะฐาน
+
+    เว้นวรรค (อัปเดต 1.19.1 เจ้าของ 1 ธ.ค. 2569): เดิมใส่ช่องว่างทุกที่ที่ห่างเกิน 1.2 จุด — การจัดกระจายแบบไทยดันอักษรห่างกัน
+    1.3–1.9 จุด จึงได้ช่องว่างปลอมกลางคำ (เล่มจริง "คณะกรรมการที่ ปรึกษาวิทยานิพนธ์" ห่าง 1.37 จุด ส่วนช่องว่างจริงในไฟล์ 2.5–3.6 จุด)
+    ตอนนี้ใช้ glyph ช่องว่างจริงของไฟล์ (กึ่งกลาง glyph อยู่ระหว่างกึ่งกลางของสองอักษร — glyph อาจเหลื่อมอักษรข้าง ๆ ในบรรทัดที่บีบ)
+    ระยะห่างที่ไม่มี glyph เว้นเฉพาะที่กว้างจริง (คอลัมน์ชื่อสองคอลัมน์ แท็บ) · บรรทัดที่ไฟล์ไม่มี glyph ช่องว่างใช้เกณฑ์ตามขนาด
+    วัดกับเล่มจริง 3 เล่ม 40 แผ่นแรก: ช่องว่างจริงไม่หายเลย · ช่องว่างปลอม 602→0, 620→90, 292→136 (ที่เหลือคือช่องคอลัมน์/แท็บ)
+    """
     pieces = _attach_thai_marks(chars)
     if not pieces:
         return ''
+    spaces = [c for c in chars if c.get('text') == ' ']
     parts, prev = [], None
     for b, text in pieces:
-        if prev is not None and (float(b['x0']) - float(prev['x1'])) > 1.2:
-            parts.append(' ')
+        if prev is not None:
+            gap = float(b['x0']) - float(prev['x1'])
+            size = float(b.get('size') or prev.get('size') or 12)
+            if spaces:
+                real = any(_char_mid(prev) < _char_mid(s) < _char_mid(b) for s in spaces)
+                wide = real or gap > _SPACE_GAP_WITH_GLYPHS * size
+            else:
+                wide = gap > max(1.2, _SPACE_GAP_NO_GLYPHS * size)
+            if wide:
+                parts.append(' ')
         parts.append(text)
         prev = b
     line = re.sub(r' +', ' ', ''.join(parts))
@@ -9360,7 +9387,7 @@ def one_line_chapter(line):
     return number, title, soft(match.group(0)[:match.end(1)])
 
 
-def styled_one_line_chapters(words, chars):
+def styled_one_line_chapters(words, chars, left_aligned=None):
     """บรรทัด "บทที่ N <ชื่อบท>" บนหน้านี้ที่หน้าตาเป็นหัวบท: กึ่งกลางพื้นที่พิมพ์ และตัวหนาหรือใหญ่กว่าเนื้อหา (อัปเดต 1.15)
 
     คืน {เลขบท: {ข้อความบรรทัดนั้นหลัง norm()}} — ตอนสแกนหัวบทรับเฉพาะบรรทัดที่ข้อความตรงกัน ไม่ใช่ทุกบรรทัดที่เลขบทตรง
@@ -9370,8 +9397,14 @@ def styled_one_line_chapters(words, chars):
     — เล่มจริง (IS ไทย 84 แผ่น) หัวบททุกบทเป็น "บทที่ 1 บทนำ" บรรทัดเดียว TH Sarabun New ตัวหนา 18 จุด กึ่งกลาง เนื้อหา 16 จุด
     ต้องไม่จับประโยคในเนื้อหาที่ขึ้นต้นด้วย "บทที่ N" (เล่มจริงอีกเล่ม "บทที่ 4 จึงรวมสาเหตุรากลำดับที่ 1 และ 2 ...") — ประโยคแบบนั้น
     ชิดซ้ายและขนาดเท่าเนื้อหา · บรรทัดสารบัญชิดซ้ายมีเลขหน้าต่อท้าย จึงไม่ผ่านเกณฑ์กึ่งกลาง
+
+    อัปเดต 1.19.1 (เจ้าของ 1 ธ.ค. 2569): รับหัวบทบรรทัดเดียวที่ "ชิดซ้าย" ด้วย — เล่มจริง (IS ไทย 79 แผ่น) หัวบททุกบทเป็น
+    "บทที่ N <ชื่อบท>" ตัวหนาขนาดเท่าเนื้อหา เริ่มที่ขอบซ้ายพื้นที่พิมพ์ เดิมได้ "สารบัญมี 5 บท เนื้อหามี 0 บท" · ชิดซ้ายต้องเป็น
+    บรรทัดสั้นที่จบในบรรทัด (ไม่ถึงขอบขวา) และตัวหนา/ใหญ่กว่าเนื้อหา — ย่อหน้าธรรมดาที่ขึ้นต้น "บทที่ 2 ทบทวน..." (ไม่หนา ยาวตัดบรรทัด)
+    ไม่นับ · left_aligned (ถ้าให้มา) ได้เลขบทที่รับเพราะชิดซ้าย
     """
-    return _styled_heading_rows(words, chars, lambda text: (one_line_chapter(text) or (None,))[0])
+    return _styled_heading_rows(words, chars, lambda text: (one_line_chapter(text) or (None,))[0],
+                                left_aligned=left_aligned)
 
 
 def styled_number_lines(words, chars):
@@ -9384,8 +9417,16 @@ def styled_number_lines(words, chars):
     return _styled_heading_rows(words, chars, _chapter_match)
 
 
-def _styled_heading_rows(words, chars, chapter_of):
-    """แถวคำที่ chapter_of(ข้อความ) ให้เลขบท และอยู่กึ่งกลางพื้นที่พิมพ์ ตัวหนาหรือใหญ่กว่าขนาดที่พบมากที่สุดบนหน้า ≥ 1 จุด"""
+# หัวบทชิดซ้าย (อัปเดต 1.19.1): เริ่มห่างขอบซ้ายพื้นที่พิมพ์ไม่เกิน 2 จุด และจบก่อนขอบขวาอย่างน้อยครึ่งนิ้ว (ไม่ใช่บรรทัดย่อหน้าเต็ม)
+_HEADING_LEFT_SLACK = 2
+_HEADING_SHORT_GAP = 36
+
+
+def _styled_heading_rows(words, chars, chapter_of, left_aligned=None):
+    """แถวคำที่ chapter_of(ข้อความ) ให้เลขบท และอยู่กึ่งกลางพื้นที่พิมพ์ ตัวหนาหรือใหญ่กว่าขนาดที่พบมากที่สุดบนหน้า ≥ 1 จุด
+
+    left_aligned เป็น set = รับแถวชิดซ้ายที่สั้นด้วย (หัวบทบรรทัดเดียว อัปเดต 1.19.1) แล้วเก็บเลขบทที่รับแบบนั้นไว้ในชุดนี้
+    """
     if not words:
         return {}
     left = min(float(w["x0"]) for w in words)
@@ -9394,13 +9435,19 @@ def _styled_heading_rows(words, chars, chapter_of):
     sizes = [round(float(c.get("size") or 0), 1) for c in chars if str(c.get("text", "")).strip()]
     body_size = max(set(sizes), key=sizes.count) if sizes else 0
     found = {}
-    for row in _word_rows(words):
+    rows = _word_rows(words)
+    for at, row in enumerate(rows):
         text = " ".join(w["text"] for w in row)
         number = chapter_of(text)
         if number is None:
             continue
         x0, x1 = float(row[0]["x0"]), float(row[-1]["x1"])
-        if abs((x0 + x1) / 2 - middle) > _HEADING_CENTER_SLACK:
+        # บรรทัดเต็มความกว้าง (ขอบซ้ายถึงขอบขวา) ไม่ใช่หัวบทกึ่งกลาง แม้ศูนย์กลางตรงกลางหน้า — บรรทัดแรกของย่อหน้าตัวหนา (อัปเดต 1.19.1)
+        full_width = x0 <= left + _HEADING_LEFT_SLACK and x1 >= right - _HEADING_SHORT_GAP
+        centred = abs((x0 + x1) / 2 - middle) <= _HEADING_CENTER_SLACK and not full_width
+        at_left = (left_aligned is not None and abs(x0 - left) <= _HEADING_LEFT_SLACK
+                and x1 <= right - _HEADING_SHORT_GAP)
+        if not centred and not at_left:
             continue
         top = min(float(w["top"]) for w in row) - 1
         bottom = max(float(w["bottom"]) for w in row) + 1
@@ -9411,8 +9458,14 @@ def _styled_heading_rows(words, chars, chapter_of):
             continue
         bold = sum("bold" in str(c.get("fontname", "")).lower() for c in own) * 2 >= len(own)
         row_size = sorted(round(float(c.get("size") or 0), 1) for c in own)[len(own) // 2]
-        if bold or (body_size and row_size >= body_size + 1):
-            found.setdefault(number, set()).add(norm(text))
+        # หัวบทชิดซ้ายที่ไม่หนาและขนาดเท่าเนื้อหา (อัปเดต 1.19.1 — เล่มจริงบทที่ 5 พิมพ์ตัวธรรมดา) รับเมื่อแถวถัดไปขึ้นต้นด้วย
+        # หัวข้อย่อยของบทเดียวกัน "N.1" / "N.x" — ย่อหน้าที่ขึ้นต้น "บทที่ N ..." ไม่มีหัวข้อย่อยของบทนั้นตามมาทันที
+        next_text = " ".join(w["text"] for w in rows[at + 1]) if at + 1 < len(rows) else ""
+        sub_heading = not centred and re.match(rf'\s*{number}\.\d', next_text)
+        if bold or (body_size and row_size >= body_size + 1) or sub_heading:
+            found.setdefault(number, set()).update({norm(text), norm(fix_thai_pua(text))})
+            if not centred:
+                left_aligned.add(number)
     return found
 
 
@@ -9428,7 +9481,42 @@ def chapter_page_rows(words, height):
     return rows, header_band_bottom(upright, height)
 
 
-def chapter_starts_mid_page(rows, header_bottom, number):
+def _chapter_head_row(rows, number, head_texts=()):
+    """ดัชนีแถวหัวบทที่ N — มี head_texts (ข้อความหัวบทที่หน้าตาเป็นหัวบท หลัง norm) ใช้แถวที่ข้อความตรงก่อน (อัปเดต 1.19.1:
+    ต้นหน้ามีย่อหน้า "บทที่ 2 ทบทวน..." ที่ไม่ใช่หัวบท เดิมจับแถวนั้นแล้วตัดสินว่าหัวบทอยู่บนสุดของหน้า) · None = หาไม่เจอ"""
+    if head_texts:
+        for k, (_top, text) in enumerate(rows):
+            if norm(text) in head_texts:
+                return k
+    for k, (_top, text) in enumerate(rows):
+        hit = one_line_chapter(text)
+        if _chapter_match(text) == number or (hit and hit[0] == number):
+            return k
+    return None
+
+
+def chapter_text_above(rows, header_bottom, number, head_texts=()):
+    """ข้อความแถวแรกที่อยู่เหนือหัวบทที่ N บนหน้านี้ (ต่ำกว่าแถบหัวกระดาษ) — '' ถ้าไม่มี (อัปเดต 1.19.1)"""
+    head = _chapter_head_row(rows, number, head_texts)
+    if head is None:
+        return ""
+    return next((soft(t) for top, t in rows[:head]
+                 if top >= header_bottom and len(re.findall(r'[A-Za-zก-๙]', t)) >= 2), "")
+
+
+# ข้อความเหนือหัวบทที่ 1 ยกมาไม่เกินเท่านี้ (ตัดที่ช่องว่างแล้วต่อ "…")
+_TEXT_ABOVE_MAX = 60
+
+
+def _short_quote(text, limit=_TEXT_ABOVE_MAX):
+    text = soft(text)
+    if len(text) <= limit:
+        return text
+    cut = text.rfind(" ", 0, limit)
+    return text[:cut if cut > limit // 2 else limit].rstrip() + "…"
+
+
+def chapter_starts_mid_page(rows, header_bottom, number, head_texts=()):
     """หัวบทที่ N บนหน้านี้มีเนื้อหาอยู่เหนือ (ไม่ได้ขึ้นหน้าใหม่) ไหม (อัปเดต 1.17 เจ้าของ 26 พ.ย. 2569 เลือก "ก" = แดง)
 
     True = มีแถวข้อความที่เป็นเนื้อหา (มีตัวอักษรอย่างน้อย 2 ตัว) อยู่เหนือแถวหัวบท และต่ำกว่าแถบหัวกระดาษ
@@ -9436,32 +9524,47 @@ def chapter_starts_mid_page(rows, header_bottom, number):
     แถวหัวบท = "บทที่ N" / "CHAPTER N" ทั้งแถว (หัวบท 2 บรรทัด) หรือ "บทที่ N <ชื่อบท>" (หัวบทบรรทัดเดียว อัปเดต 1.15)
     รูป เส้น กรอบเหนือหัวบท (ตกแต่ง) ไม่ใช่ข้อความ จึงไม่นับ
     """
-    head = None
-    for k, (_top, text) in enumerate(rows):
-        hit = one_line_chapter(text)
-        if _chapter_match(text) == number or (hit and hit[0] == number):
-            head = k
-            break
+    head = _chapter_head_row(rows, number, head_texts)
     if head is None:
         return None
     return any(top >= header_bottom and len(re.findall(r'[A-Za-zก-๙]', text)) >= 2
                for top, text in rows[:head])
 
 
+def _chapter_list(numbers):
+    """เลขบทเรียงเป็น "1–5" ถ้าต่อเนื่องเกิน 2 บท ไม่งั้น "1, 3" """
+    numbers = sorted(set(numbers))
+    if len(numbers) > 2 and numbers == list(range(numbers[0], numbers[-1] + 1)):
+        return f"{numbers[0]}–{numbers[-1]}"
+    return ", ".join(str(number) for number in numbers)
+
+
 def _report_one_line_headings(rep, heads):
-    """ส้มข้อเดียวทั้งเล่ม — หัวบทที่เขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน (อัปเดต 1.15) · heads = [(เลขบท, ภาษาอังกฤษไหม)]"""
+    """ส้มข้อเดียวทั้งเล่ม — หัวบทที่เขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน (อัปเดต 1.15)
+
+    heads = [(เลขบท, ภาษาอังกฤษไหม[, ชิดซ้ายไหม])] · หัวบทชิดซ้าย (อัปเดต 1.19.1) บอกในข้อเดียวกันว่าไม่อยู่กึ่งกลาง
+    — ทุกบทชิดซ้าย = ต่อท้ายประโยค · บางบท = บอกเลขบทในวงเล็บ · template = 2 บรรทัด กึ่งกลาง
+    """
     if not heads:
         return
-    numbers = sorted({number for number, _english in heads})
-    word = "CHAPTER N" if all(english for _number, english in heads) else "บทที่ N"
-    if len(numbers) > 2 and numbers == list(range(numbers[0], numbers[-1] + 1)):
-        listed = f"{numbers[0]}–{numbers[-1]}"
+    numbers = sorted({head[0] for head in heads})
+    word = "CHAPTER N" if all(head[1] for head in heads) else "บทที่ N"
+    lefts = sorted({head[0] for head in heads if len(head) > 2 and head[2]})
+    listed = _chapter_list(numbers)
+    if not lefts:
+        rep.add(CHAPTER_HEADING_LINES_ZONE, "body", "หัวบทในเนื้อหา",
+                f'หัวบทเขียน "{word}" กับชื่อบทในบรรทัดเดียวกัน: บทที่ {listed}',
+                f'ตาม template "{word}" กับชื่อบทต้องแยกเป็น 2 บรรทัด',
+                f'แยกชื่อบทขึ้นบรรทัดใหม่ใต้ "{word}"', "BODY.CHAPTER_HEADING_LINES")
+        return
+    if lefts == numbers:
+        found = f'หัวบทเขียน "{word}" กับชื่อบทในบรรทัดเดียวกัน และชิดซ้าย ไม่อยู่กึ่งกลาง: บทที่ {listed}'
     else:
-        listed = ", ".join(str(number) for number in numbers)
-    rep.add(CHAPTER_HEADING_LINES_ZONE, "body", "หัวบทในเนื้อหา",
-            f'หัวบทเขียน "{word}" กับชื่อบทในบรรทัดเดียวกัน: บทที่ {listed}',
-            f'ตาม template "{word}" กับชื่อบทต้องแยกเป็น 2 บรรทัด',
-            f'แยกชื่อบทขึ้นบรรทัดใหม่ใต้ "{word}"', "BODY.CHAPTER_HEADING_LINES")
+        found = (f'หัวบทเขียน "{word}" กับชื่อบทในบรรทัดเดียวกัน: บทที่ {listed} '
+                 f'(บทที่ {_chapter_list(lefts)} ชิดซ้าย ไม่อยู่กึ่งกลาง)')
+    rep.add(CHAPTER_HEADING_LINES_ZONE, "body", "หัวบทในเนื้อหา", found,
+            f'ตาม template "{word}" กับชื่อบทต้องแยกเป็น 2 บรรทัด และอยู่กึ่งกลางหน้า',
+            f'แยกชื่อบทขึ้นบรรทัดใหม่ใต้ "{word}" และจัดหัวบทให้อยู่กึ่งกลาง', "BODY.CHAPTER_HEADING_LINES")
 
 
 def resolve_option(body_ch, approved, chapters_mode):
@@ -9855,6 +9958,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     chapter_rows = {}          # ดัชนีหน้า → (แถวข้อความ, ขอบล่างแถบหัวกระดาษ) ของหน้าที่มี "บทที่/CHAPTER" (อัปเดต 1.17)
     number_line_heads = {}     # ดัชนีหน้า → {เลขบท: ข้อความ} ของบรรทัด "บทที่ N" ที่หน้าตาเป็นหัวบท (styled_number_lines อัปเดต 1.17.1)
     one_line_heads = {}        # ดัชนีหน้า → {เลขบท: ข้อความบรรทัด} ของหัวบทบรรทัดเดียวที่หน้าตาเป็นหัวบท (styled_one_line_chapters อัปเดต 1.15)
+    one_line_left = {}         # ดัชนีหน้า → {เลขบท} ที่หัวบทบรรทัดเดียวชิดซ้าย ไม่อยู่กึ่งกลาง (อัปเดต 1.19.1)
     with pdfplumber.open(pdf_path) as _pdf:
         n = len(_pdf.pages)
         if n == 0:
@@ -9908,9 +10012,12 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                     if _numbers:
                         number_line_heads[_i] = _numbers
                 if any(one_line_chapter(line) for line in pages[-1].splitlines()):
-                    _heads = styled_one_line_chapters(_words, _pg.chars)
+                    _left = set()
+                    _heads = styled_one_line_chapters(_words, _pg.chars, left_aligned=_left)
                     if _heads:
                         one_line_heads[_i] = _heads
+                    if _left:
+                        one_line_left[_i] = _left
                 _normed = norm(pages[-1])
                 if "บทท" in _normed or "CHAPTER" in _normed:
                     chapter_rows[_i] = chapter_page_rows(_pg.extract_words(extra_attrs=["non_stroking_color"]),
@@ -10231,7 +10338,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
             body_ch.append((cn, title, i, printed.get(i), page_lines[j + 2] if j + 2 < len(page_lines) else ""))
             if not chapter_number_is_arabic(line):
                 non_arabic_heads.append((cn, soft(line), i))
-    one_line_found = []        # (เลขบท, หัวบทเป็นภาษาอังกฤษไหม)
+    one_line_found = []        # (เลขบท, หัวบทเป็นภาษาอังกฤษไหม, ชิดซ้ายไหม)
     for i in sorted(one_line_heads):
         if i in _toc_source_pages:
             continue
@@ -10243,7 +10350,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 continue
             cn, title, head = hit
             body_ch.append((cn, title, i, printed.get(i), page_lines[j + 1] if j + 1 < len(page_lines) else ""))
-            one_line_found.append((cn, norm(head).startswith("CHAPTER")))
+            one_line_found.append((cn, norm(head).startswith("CHAPTER"), cn in one_line_left.get(i, ())))
             if not chapter_number_is_arabic(head):
                 non_arabic_heads.append((cn, soft(head), i))
     _report_one_line_headings(rep, one_line_found)
@@ -10276,7 +10383,16 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     # บทต้องขึ้นหน้าใหม่ (อัปเดต 1.17) — แจ้งรายบท ทุกโหมด · หาแถวหัวบทไม่เจอ (เช่นบทที่ไม่มีบรรทัด "บทที่ N") ไม่ตัดสิน
     for _cn, _title, _idx, *_rest in body_ch:
         _rows = chapter_rows.get(_idx)
-        if _rows and chapter_starts_mid_page(_rows[0], _rows[1], _cn):
+        _head_texts = one_line_heads.get(_idx, {}).get(_cn, set()) | number_line_heads.get(_idx, {}).get(_cn, set())
+        if _rows and chapter_starts_mid_page(_rows[0], _rows[1], _cn, _head_texts):
+            if _cn == 1:
+                # บทแรกไม่มี "บทก่อน" — ข้อความเหนือหัวบทคืออย่างอื่น เช่น ชื่อเรื่อง (อัปเดต 1.19.1 เจ้าของ 1 ธ.ค. 2569)
+                rep.add(CHAPTER_NEW_PAGE_ZONE, "body", f"บทที่ 1 ({page_ref(_idx)})",
+                        f'มีข้อความอื่นอยู่ก่อนหัวบทที่ 1 บนหน้าเดียวกัน: '
+                        f'"{_short_quote(chapter_text_above(_rows[0], _rows[1], 1, _head_texts))}"',
+                        "หัวบทที่ 1 ต้องเป็นข้อความแรกของหน้า",
+                        "ลบข้อความที่อยู่ก่อนหัวบท", "BODY.CHAPTER_NEW_PAGE")
+                continue
             rep.add(CHAPTER_NEW_PAGE_ZONE, "body", f"บทที่ {_cn} ({page_ref(_idx)})",
                     f"บทที่ {_cn} ขึ้นต่อจากเนื้อหาของบทก่อนในหน้าเดียวกัน ไม่ได้ขึ้นหน้าใหม่",
                     "ตาม template ทุกบทต้องเริ่มที่หน้าใหม่",
