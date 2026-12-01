@@ -633,9 +633,22 @@ _MIS_LABEL_ROW = re.compile(r'^[^:：]{1,40}[:：]')
 _MIS_PERSON_START = re.compile(
     r'^\s*(?:\d+\s*[.)]\s*)?(?:ศาสตราจารย์|รองศาสตราจารย์|ผู้ช่วยศาสตราจารย์|อาจารย์|ผศ\.|รศ\.|ศ\.|ดร\.|'
     r'(?:Assoc(?:iate)?|Asst|Assistant)\.?\s*Prof|Prof(?:essor)?\b|Dr\.)', re.I)
+# ตำแหน่งอังกฤษเขียนติดกันได้ ("Asst.Prof.Dr." ในหน้า MIS — อัปเดต 1.20) · ต้องมีจุดหรือช่องว่างตาม ("Drew" ไม่ใช่ Dr)
 _EN_ACADEMIC_TITLE_RE = re.compile(
-    r'^\s*(?:(?:Assoc(?:iate)?|Asst|Assistant)\.?\s+)?(?:Prof(?:essor)?\.?\s+)?(?:Dr\.?\s+)?', re.I)
+    r'^\s*(?:(?:Assoc(?:iate)?|Asst|Assistant)(?:\.\s*|\s+))?(?:Prof(?:essor)?(?:\.\s*|\s+))?(?:Dr(?:\.\s*|\s+))?', re.I)
 _MIS_MAX_CHARS = 200_000
+# หน้ากรรมการสอบ (บฑ.2) ใน MIS เป็นอีกหน้าหนึ่ง — วางต่อจากหน้าประวัติในช่องเดียวกันได้ ลำดับไหนก็ได้ (อัปเดต 1.20 เจ้าของ 1 ธ.ค. 2569)
+# รูปหน้าจริง: "ประธานสอบสารนิพนธ์<แท็บ> <แท็บ><ตำแหน่ง+ชื่อ>" แล้ว "กรรมการสอบสารนิพนธ์<แท็บ> <แท็บ>" ตามด้วยชื่อบรรทัดละคน
+# ชื่ออยู่บรรทัดเดียวกับป้ายหรือบรรทัดถัดไปก็ได้ · รับ …วิทยานิพนธ์ / …การค้นคว้าอิสระ / ผู้ทรงคุณวุฒิภายนอก ด้วย
+# ป้ายต้องจบที่ช่องว่าง/":"/ท้ายบรรทัด — "ประธานหลักสูตรปัจจุบัน" "กรรมการสอบโครงร่าง" ไม่ใช่ป้ายนี้
+_MIS_WORK = r'(?:วิทยานิพนธ์|สารนิพนธ์|ดุษฎีนิพนธ์|การค้นคว้าอิสระ|ภาคนิพนธ์)'
+_MIS_EXAM_LABEL = re.compile(
+    r'^\s*(?P<role>ประธาน(?:กรรมการ)?สอบ|กรรมการ(?:ผู้)?สอบ|(?:กรรมการ)?ผู้ทรงคุณวุฒิ(?:ภายนอก)?)'
+    r'(?:\s*' + _MIS_WORK + r'(?:\s*/\s*' + _MIS_WORK + r')*)?'
+    r'(?P<ext>\s*\(?\s*(?:ผู้ทรงคุณวุฒิ)?ภายนอก\s*\)?)?'
+    r'(?=[\s:：]|$)[\s:：]*(?P<rest>.*)$')
+# ชื่อกรรมการบรรทัดถัดไปขึ้นต้นด้วยตำแหน่งวิชาการ (_MIS_PERSON_START) หรือคำนำหน้านาม
+_MIS_HONORIFIC_START = re.compile(r'^\s*(?:นางสาว|นาง|นาย|น\.ส\.|(?:Mr|Mrs|Ms|Miss)\b\.?)')
 
 
 _EN_TO_TH_MONTH = {english: thai for thai, english in THAI_MONTHS.items()}
@@ -709,9 +722,13 @@ def _mis_value(text):
     return '' if value in ('-', '–', '—') else value
 
 
+def _mis_lines(text):
+    return [fold_sara_am(unicodedata.normalize('NFC', line)) for line in (text or '').splitlines()]
+
+
 def _mis_rows(text):
     """[(key, ค่า, ดัชนีบรรทัด)] ตามลำดับในข้อความ — ค่าว่างท้ายป้ายใช้บรรทัดถัดไปที่ไม่ใช่ป้าย"""
-    lines = [fold_sara_am(unicodedata.normalize('NFC', line)) for line in (text or '').splitlines()]
+    lines = _mis_lines(text)
     labelled = [_mis_labels_in(line) for line in lines]
     rows = []
     for index, labels in enumerate(labelled):
@@ -759,7 +776,10 @@ def _mis_join(parts):
 
 def _mis_person(text):
     """ชื่ออาจารย์ — ตัดเลขลำดับและตำแหน่งวิชาการ (ตัวตัดเดียวกับรายชื่อกรรมการจาก eThesis + คำนำหน้าภาษาอังกฤษ)"""
-    name = re.sub(r'^\s*\d+\s*[.)]\s*', '', text or '')
+    # รหัสท้ายชื่อในหน้า MIS ("[Hp3]" ปุ่มลิงก์ · รหัสบุคลากร "540047") ไม่ใช่ส่วนของชื่อ — เดิมทำให้ชื่อมีตัวเลขแล้วถูกทิ้ง (อัปเดต 1.20)
+    text = re.sub(r'\[[^\]]*\]', ' ', text or '')
+    text = re.sub(r'\s+\d{4,}\s*$', '', text)
+    name = re.sub(r'^\s*\d+\s*[.)]\s*', '', text)
     name = _ACADEMIC_TITLE_RE.sub('', name).strip()
     name = _EN_ACADEMIC_TITLE_RE.sub('', name).strip()
     name = re.sub(r'\s+', ' ', name)
@@ -777,22 +797,64 @@ def _mis_people(values):
     return people
 
 
+def _mis_exam_role(label):
+    """บทบาทกรรมการสอบตามรูปของ eThesis ("ประธานสอบ" / "กรรมการสอบ" [(ผู้ทรงคุณวุฒิภายนอก)])"""
+    role = 'ประธานสอบ' if label.group('role').startswith('ประธาน') else 'กรรมการสอบ'
+    if label.group('ext') or 'ผู้ทรงคุณวุฒิ' in label.group('role'):
+        role += ' (ผู้ทรงคุณวุฒิภายนอก)'
+    return role
+
+
+def _mis_exam_committee(lines):
+    """ส่วนกรรมการสอบในข้อความที่วาง → (รายชื่อ [{'name','role'}] ตามลำดับที่ปรากฏ, ดัชนีบรรทัดของส่วนนี้)
+
+    ส่วนนี้เริ่มที่ป้ายประธานสอบ/กรรมการสอบ และต่อด้วยบรรทัดชื่อ (ขึ้นต้นด้วยตำแหน่งวิชาการหรือคำนำหน้านาม)
+    จบที่บรรทัดอื่น เช่น ป้ายของหน้าประวัติ — วางก่อนหรือหลังหน้าประวัติก็ได้ · ชื่อซ้ำกับที่ปรึกษาเป็นเรื่องปกติ
+    """
+    exam, used, role = [], set(), None
+    for index, line in enumerate(lines):
+        label = _MIS_EXAM_LABEL.match(line)
+        if label:
+            role, parts = _mis_exam_role(label), label.group('rest')
+        elif role is None or not line.strip():
+            continue
+        elif (_mis_labels_in(line) or _MIS_LABEL_ROW.match(line)
+              or not (_MIS_PERSON_START.match(line) or _MIS_HONORIFIC_START.match(line))):
+            role = None                       # พ้นส่วนกรรมการสอบแล้ว
+            continue
+        else:
+            parts = line
+        used.add(index)
+        for part in re.split(r'[\t,;]', parts):
+            if _MIS_HONORIFIC_START.match(part):
+                part = strip_student_title(part)
+            name = _mis_person(part)
+            if name and all(name != member['name'] for member in exam):
+                exam.append({'name': name, 'role': role})
+    return exam, used
+
+
 def parse_mis_profile(text):
     """ข้อความที่คัดลอกจากหน้าประวัตินักศึกษา (MIS) → dict ของค่าที่เติมฟอร์มได้ (รูปเดียวกับ parse_ethesis_pdf)
 
     คืน {} ถ้าไม่ใช่หน้านี้ (ต้องพบรหัสนักศึกษา และป้ายอื่นที่มีค่าอย่างน้อย 2 ป้าย) · ป้ายที่หาไม่เจอข้ามไป ไม่ล้ม
-    ไม่เติม: ประเภทเล่ม รูปแบบเล่ม กรรมการสอบ (บฑ.2) คณะ · ภาษาหลักสูตรเติมเฉพาะหลักสูตรนานาชาติ
+    หน้ากรรมการสอบ (บฑ.2) วางต่อกันมาในข้อความเดียวกันได้ ลำดับไหนก็ได้ → committees['exam'] (อัปเดต 1.20)
+    วางมาแค่หน้ากรรมการสอบ = คืนเฉพาะ committees (advisory ว่าง) — หน้าแบบฟอร์มเติมเฉพาะกรรมการสอบ ช่องอื่นคงเดิม
+    ไม่เติม: ประเภทเล่ม รูปแบบเล่ม คณะ · ภาษาหลักสูตรเติมเฉพาะหลักสูตรนานาชาติ
     (หน้านี้ไม่มีช่อง "ภาษาที่เขียน" ที่ eThesis ใช้แยกหลักสูตรไทยกับไทย-อังกฤษ — ให้เจ้าหน้าที่เลือกเอง ห้ามเดา)
     """
     text = (text or '')[:_MIS_MAX_CHARS]
-    rows, lines, labelled = _mis_rows(text)
+    # แยกส่วนกรรมการสอบออกก่อน (เว้นบรรทัดว่างไว้แทน) — กันชื่อกรรมการสอบไปเป็นค่าของป้ายที่ปรึกษาที่ว่าง
+    all_lines = _mis_lines(text)
+    exam, exam_lines = _mis_exam_committee(all_lines)
+    rows, lines, labelled = _mis_rows('\n'.join('' if k in exam_lines else line for k, line in enumerate(all_lines)))
     first = {}
     for key, value, index in rows:
         if value and key not in first:
             first[key] = (value, index)
     student_id = _student_id(first.get('student_id', ('', 0))[0])
     if not student_id or len([key for key in first if key != 'student_id']) < 2:
-        return {}
+        return {'committees': {'advisory': [], 'exam': exam}} if exam else {}
 
     def value(key):
         return first.get(key, ('', 0))[0]
@@ -847,7 +909,7 @@ def parse_mis_profile(text):
         for name in _mis_people(values):
             if all(name != person['name'] for person in advisors):
                 advisors.append({'name': name, 'role': role})
-    if advisors:
-        data['committees'] = {'advisory': advisors, 'exam': []}
+    if advisors or exam:
+        data['committees'] = {'advisory': advisors, 'exam': exam}
     return {key: item for key, item in data.items() if item}
 

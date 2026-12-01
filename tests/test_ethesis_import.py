@@ -471,5 +471,153 @@ class Update116MisProfileText(unittest.TestCase):
                       inspect.getsource(ethesis_import.parse_mis_profile))
 
 
+class Update120MisExamCommittee(unittest.TestCase):
+    """หน้ากรรมการสอบ (บฑ.2) ใน MIS วางต่อกับหน้าประวัติในช่องเดียวกัน (อัปเดต 1.20 เจ้าของ 1 ธ.ค. 2569)
+
+    PROFILE / EXAM คัดโครงหน้าจริงทีละบรรทัด (แท็บ ช่องว่าง [Hp3] แถว "ส่ง" HyperLink บรรทัดว่าง) — เปลี่ยนเฉพาะชื่อ รหัส
+    ชื่อเรื่อง สาขา และวันที่ เป็นข้อมูลสมมติ
+    """
+
+    PROFILE = (
+        "รหัสนักศึกษา :\t6599999 GRXX/M\n"
+        "\n"
+        "นักศึกษา\n"
+        "\n"
+        "ชื่อ - นามสกุล :\tน.ส. สมหญิง ทดสอบดี\n"
+        "ชื่อ ภาษาอังกฤษ :\tMiss SOMYING THODSOBDEE\n"
+        "ระดับปริญญา :\tปริญญาโท\n"
+        "สถานภาพปัจจุบัน :\tกำลังศึกษา\n"
+        "ประเภท :\tนักศึกษาสามัญ\n"
+        "แผนการศึกษา :\tข\n"
+        "ประเภทการศึกษาต่อ :\tป.ตรี ต่อ ป.โท\n"
+        "รูปแบบการศึกษา :\tภาคพิเศษ\n"
+        "Grade report :\tPreview\n"
+        "แขนง/สาขาวิชาเอก(TH) :\t-\n"
+        "แขนง/สาขาวิชาเอก(EN) :\t-\n"
+        "รหัสหลักสูตร :\t9999MS01\n"
+        "หลักสูตร(TH) :\tศิลปศาสตรและวิทยาศาสตรมหาบัณฑิต สาขาวิชาการจัดการสมมติ (ภาคพิเศษ)\n"
+        "หลักสูตร (EN) :\tMASTER OF ARTS AND SCIENCE PROGRAM IN MADE-UP MANAGEMENT (Special Program)\n"
+        "ใช้เกณฑ์ปี :\t2565\n"
+        "คณะ :\tบัณฑิตวิทยาลัย\n"
+        "ผลการสอบภาษาอังกฤษ :\tผ่าน (GRID 0.00/0.00 คะแนน) รายละเอียด\n"
+        "ปริญญาที่ได้รับ(TH) :\tศิลปศาสตรและวิทยาศาสตรมหาบัณฑิต(การจัดการสมมติ)\n"
+        "ปริญญาที่ได้รับ(EN) :\tMASTER OF ARTS AND SCIENCE(MADE-UP MANAGEMENT)\n"
+        "ประธานหลักสูตรปัจจุบัน :\n"
+        "ผศ.ดร. สมปอง ประธานสมมติ\t999999\n"
+        "Asst.Prof.Dr. SOMPONG PRATHANSOMMOT\n"
+        "ส่ง\tส่ง\tส่ง\tส่ง\tส่ง\tส่ง\n"
+        "ส่ง\tส่ง\tส่ง\tส่ง\tส่ง\tHyperLink\n"
+        "\n"
+        "สอบวัดคุณสมบัติ :\n"
+        "\n"
+        "สอบประมวลความรู้ :\tสอบข้อเขียน : 1 ตุลาคม 2569 (ผ่าน)\n"
+        "สอบปากเปล่า :\t[Hp6]\n"
+        "อาจารย์ที่ปรึกษาโครงร่าง :\n"
+        "วันที่สอบโครงร่าง :\n"
+        "วันที่สอบผ่านโครงร่าง :\n"
+        "วันที่อนุมัติหัวข้อ :\t1 กันยายน 2569\n"
+        "วันที่สอบวิทยานิพนธ์ :\n"
+        "3 พฤศจิกายน 2569\n"
+        "วันที่สอบวิทยานิพนธ์ ผ่าน :\t7 พฤศจิกายน 2569\n"
+        "วันที่สำเร็จการศึกษา :\t7 พฤศจิกายน 2569 (รอจบ)\n"
+        "สภาอนุมัติปริญญาครั้งที่ :\n"
+        "ปีการศึกษาที่สภาอนุมัติปริญญา :\n"
+        "GPA :\t0\n"
+        "ชื่อวิทยานิพนธ์ (อังกฤษ) :\tA MADE-UP STUDY OF SOMETHING FOR A MADE-UP BUSINESS PLAN OF A FRANCHISE\n"
+        "ชื่อวิทยานิพนธ์ (ไทย) :\tการศึกษาสมมติของบางสิ่งเพื่อแผนธุรกิจสมมติของร้านแฟรนไชส์\n"
+        "อาจารย์ที่ปรึกษาหลัก :\tรองศาสตราจารย์ ดร. สมชาย ใจดี\t[Hp3]\n"
+        "อาจารย์ที่ปรึกษาร่วม :\tผู้ช่วยศาสตราจารย์ ดร. สมปอง ประธานสมมติ\n"
+    )
+    EXAM = (
+        "ประธานสอบสารนิพนธ์\t \tรองศาสตราจารย์ ดร. สมศักดิ์ ประธานสอบ\n"
+        "กรรมการสอบสารนิพนธ์\n"
+        "รองศาสตราจารย์ ดร. สมชาย ใจดี\n"
+        "ผู้ช่วยศาสตราจารย์ ดร. สมปอง ประธานสมมติ\n"
+    )
+    ADVISORY = [{"name": "สมชาย ใจดี", "role": "อาจารย์ที่ปรึกษาหลัก"},
+                {"name": "สมปอง ประธานสมมติ", "role": "อาจารย์ที่ปรึกษาร่วม"}]
+    EXAM_LIST = [{"name": "สมศักดิ์ ประธานสอบ", "role": "ประธานสอบ"},
+                 {"name": "สมชาย ใจดี", "role": "กรรมการสอบ"},
+                 {"name": "สมปอง ประธานสมมติ", "role": "กรรมการสอบ"}]
+
+    def _parse(self, text):
+        from ethesis_import import parse_mis_profile
+        return parse_mis_profile(text)
+
+    def test_the_sample_reads_every_field(self):
+        """ตัวอย่างต้องผ่าน 100%: รหัส ชื่อ ชื่อเรื่อง ปริญญา วันที่สอบผ่าน ที่ปรึกษา 2 คน กรรมการสอบ 3 คน (ประธาน 1 + กรรมการ 2)"""
+        data = self._parse(self.PROFILE + self.EXAM)
+        self.assertEqual(data["student_id"], "6599999 GRXX/M")
+        self.assertEqual(data["student_name"], "SOMYING THODSOBDEE")
+        self.assertEqual(data["student_name_th"], "สมหญิง ทดสอบดี")
+        self.assertEqual(data["title_en"], "A MADE-UP STUDY OF SOMETHING FOR A MADE-UP BUSINESS PLAN OF A FRANCHISE")
+        self.assertEqual(data["title_th"], "การศึกษาสมมติของบางสิ่งเพื่อแผนธุรกิจสมมติของร้านแฟรนไชส์")
+        self.assertEqual(data["program"], "ศิลปศาสตรและวิทยาศาสตรมหาบัณฑิต สาขาวิชาการจัดการสมมติ (ภาคพิเศษ)")
+        self.assertEqual(data["degree_cover_en"], "MASTER OF ARTS AND SCIENCE (MADE-UP MANAGEMENT)")
+        self.assertEqual(data["degree_abbr_en"], "M.A.S. (MADE-UP MANAGEMENT)")
+        self.assertEqual(data["degree_cover_th"], "ศิลปศาสตรและวิทยาศาสตรมหาบัณฑิต (การจัดการสมมติ)")
+        self.assertEqual(data["degree_abbr_th"], "ศศ.วท.ม. (การจัดการสมมติ)")
+        self.assertEqual((data["exam_date"], data["year"]), ("7 พฤศจิกายน 2569", "2569"))     # วันที่สอบผ่าน
+        # ประธานหลักสูตรปัจจุบันไม่อยู่ในรายชื่อไหน · ชื่อซ้ำระหว่างที่ปรึกษากับกรรมการสอบเป็นเรื่องปกติ
+        self.assertEqual(data["committees"], {"advisory": self.ADVISORY, "exam": self.EXAM_LIST})
+
+    def test_both_orders_give_the_same_result(self):
+        expected = self._parse(self.PROFILE + self.EXAM)
+        for text in (self.EXAM + self.PROFILE, self.EXAM + "\n" + self.PROFILE, self.PROFILE + "\n\n" + self.EXAM,
+                     self.PROFILE.rstrip("\n") + "\n" + self.EXAM):
+            self.assertEqual(self._parse(text), expected)
+
+    def test_the_profile_alone(self):
+        """หน้าประวัติอย่างเดียว = เหมือนเดิม (กรรมการสอบว่าง) · ที่ปรึกษาหลักที่มี [Hp3] ต่อท้ายไม่หาย (เดิมถูกทิ้ง)"""
+        data = self._parse(self.PROFILE)
+        self.assertEqual(data["committees"], {"advisory": self.ADVISORY, "exam": []})
+        with_exam = self._parse(self.PROFILE + self.EXAM)
+        self.assertEqual({k: v for k, v in data.items() if k != "committees"},
+                         {k: v for k, v in with_exam.items() if k != "committees"})
+
+    def test_the_exam_page_alone(self):
+        """หน้ากรรมการสอบอย่างเดียว — คืนเฉพาะรายชื่อ (หน้าแบบฟอร์มเติมเฉพาะกรรมการสอบ ช่องอื่นคงเดิม)"""
+        self.assertEqual(self._parse(self.EXAM), {"committees": {"advisory": [], "exam": self.EXAM_LIST}})
+
+    def test_names_on_the_label_line_or_the_next(self):
+        for exam in (
+                "ประธานสอบสารนิพนธ์\t \t\nรองศาสตราจารย์ ดร. สมศักดิ์ ประธานสอบ\n"
+                "กรรมการสอบสารนิพนธ์\t \tรองศาสตราจารย์ ดร. สมชาย ใจดี\nผู้ช่วยศาสตราจารย์ ดร. สมปอง ประธานสมมติ\n",
+                "ประธานสอบสารนิพนธ์ : รศ.ดร. สมศักดิ์ ประธานสอบ\n"
+                "กรรมการสอบสารนิพนธ์\t \t\nรศ.ดร. สมชาย ใจดี\n\nผศ.ดร. สมปอง ประธานสมมติ\n",
+                "ประธานสอบสารนิพนธ์\t \tรองศาสตราจารย์ ดร. สมศักดิ์ ประธานสอบ\n"
+                "กรรมการสอบสารนิพนธ์\t \tรองศาสตราจารย์ ดร. สมชาย ใจดี\n"
+                "กรรมการสอบสารนิพนธ์\t \tผู้ช่วยศาสตราจารย์ ดร. สมปอง ประธานสมมติ\n"):
+            self.assertEqual(self._parse(exam)["committees"]["exam"], self.EXAM_LIST, exam)
+
+    def test_other_kinds_of_work_and_an_external_examiner(self):
+        exam = ("ประธานสอบวิทยานิพนธ์\tอาจารย์ ดร. สมศักดิ์ ประธานสอบ\n"
+                "กรรมการสอบวิทยานิพนธ์\n"
+                "ศาสตราจารย์ สมชาย ใจดี\n"
+                "กรรมการสอบวิทยานิพนธ์ (ผู้ทรงคุณวุฒิภายนอก)\tนายสมหมาย ภายนอกสมมติ\n")
+        self.assertEqual(self._parse(exam)["committees"]["exam"], [
+            {"name": "สมศักดิ์ ประธานสอบ", "role": "ประธานสอบ"},
+            {"name": "สมชาย ใจดี", "role": "กรรมการสอบ"},
+            {"name": "สมหมาย ภายนอกสมมติ", "role": "กรรมการสอบ (ผู้ทรงคุณวุฒิภายนอก)"}])
+        exam = "ประธานสอบการค้นคว้าอิสระ\tAssoc.Prof.Dr. SOMSAK PRATHANSOB\nกรรมการสอบการค้นคว้าอิสระ\nDr. SOMCHAI JAIDEE\n"
+        self.assertEqual([m["name"] for m in self._parse(exam)["committees"]["exam"]],
+                         ["SOMSAK PRATHANSOB", "SOMCHAI JAIDEE"])
+
+    def test_labels_that_are_not_the_exam_committee(self):
+        """ประธานหลักสูตรปัจจุบัน · กรรมการสอบโครงร่าง · ป้ายที่ปรึกษาที่ว่างไม่เอาชื่อกรรมการสอบไปเป็นค่า"""
+        self.assertEqual(self._parse("ประธานหลักสูตรปัจจุบัน :\nผศ.ดร. สมปอง ประธานสมมติ\t999999\n"), {})
+        self.assertEqual(self._parse("กรรมการสอบโครงร่าง :\tรศ.ดร. สมชาย ใจดี\n"), {})
+        profile = self.PROFILE.replace("อาจารย์ที่ปรึกษาร่วม :\tผู้ช่วยศาสตราจารย์ ดร. สมปอง ประธานสมมติ\n",
+                                       "อาจารย์ที่ปรึกษาร่วม :\n")
+        data = self._parse(profile + self.EXAM)
+        self.assertEqual(data["committees"]["advisory"], self.ADVISORY[:1])
+        self.assertEqual(data["committees"]["exam"], self.EXAM_LIST)
+
+    def test_the_exam_section_ends_at_the_next_text(self):
+        """ข้อความอื่นหลังรายชื่อ (เมนู ป้ายของหน้าประวัติ) ไม่นับเป็นกรรมการ"""
+        data = self._parse(self.EXAM + "ติดต่อเรา\nรศ.ดร. คนอื่น สมมติ\n" + self.PROFILE)
+        self.assertEqual(data["committees"]["exam"], self.EXAM_LIST)
+
+
 if __name__ == "__main__":
     unittest.main()

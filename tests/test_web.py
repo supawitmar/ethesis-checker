@@ -3131,6 +3131,52 @@ class Update116PasteTheMisProfile(unittest.TestCase):
         self.assertIn("ไม่มีในข้อมูลที่นำเข้า", html)                 # กล่องรายชื่อบอกว่าไม่มีกรรมการสอบ
 
 
+
+class Update120PasteTheExamCommittee(unittest.TestCase):
+    """หน้ากรรมการสอบ (บฑ.2) จาก MIS วางในช่องเดิม (อัปเดต 1.20 เจ้าของ 1 ธ.ค. 2569 · ข้อมูลสมมติ)"""
+
+    SOURCE = Path(__file__).resolve().parents[1] / "templates" / "index.html"
+    EXAM = ("ประธานสอบสารนิพนธ์\t \tรองศาสตราจารย์ ดร. สมศักดิ์ ประธานสอบ\n"
+            "กรรมการสอบสารนิพนธ์\nอาจารย์ สมชาย ใจดี\nผู้ช่วยศาสตราจารย์ ดร. สมปอง ประธานสมมติ\n")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(main.app)
+        cls.client.post("/login", data={"password": os.environ["APP_PASSWORD"]})
+
+    def test_both_pages_in_one_paste(self):
+        for text in (Update116PasteTheMisProfile.PAGE + "\n" + self.EXAM, self.EXAM + Update116PasteTheMisProfile.PAGE):
+            response = self.client.post("/parse-mis", data={"text": text})
+            self.assertEqual(response.status_code, 200)
+            data = response.json()["data"]
+            self.assertEqual(data["student_id"], "6512345 GRXX/M")
+            self.assertEqual(data["committees"]["advisory"], [{"name": "สมชาย ใจดี", "role": "อาจารย์ที่ปรึกษาหลัก"}])
+            self.assertEqual([(m["name"], m["role"]) for m in data["committees"]["exam"]],
+                             [("สมศักดิ์ ประธานสอบ", "ประธานสอบ"), ("สมชาย ใจดี", "กรรมการสอบ"),
+                              ("สมปอง ประธานสมมติ", "กรรมการสอบ")])
+
+    def test_the_exam_page_alone_fills_only_the_exam_committee(self):
+        response = self.client.post("/parse-mis", data={"text": self.EXAM})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(list(response.json()["data"]), ["committees"])
+        html = self.SOURCE.read_text(encoding="utf-8")
+        handler = html.split("document.getElementById('parse-mis-text').addEventListener('click'", 1)[1]
+        handler = handler.split("\n});", 1)[0]
+        branch = handler.split("if (!data.student_id && exam.length) {", 1)[1].split("return;", 1)[0]
+        self.assertNotIn("applyParsed", branch)                      # ไม่ล้างช่องอื่น
+        self.assertIn("advisory: Array.isArray(current.advisory) ? current.advisory : []", branch)   # ที่ปรึกษาเดิมคงอยู่
+        self.assertIn("renderCommitteeSummary(merged)", branch)
+        self.assertIn("ช่องอื่นคงเดิม", branch)
+        # วางทั้งหน้า: ข้อความบอกจำนวนกรรมการสอบ · ไม่ได้วางหน้ากรรมการสอบ = ระบบไม่นับหน้าลงนาม 2
+        self.assertIn("กรรมการสอบ (บฑ.2) ${exam.length} คน", handler)
+        self.assertIn("ไม่ได้วางหน้ากรรมการสอบ (บฑ.2) ระบบจะไม่นับรายชื่อบนหน้าลงนาม 2", handler)
+
+    def test_the_hint_says_the_exam_page_can_follow(self):
+        html = self.SOURCE.read_text(encoding="utf-8")
+        paste = html.split('<details class="mis-paste" id="mis-paste">', 1)[1].split("</details>", 1)[0]
+        self.assertIn("หน้ากรรมการสอบ (บฑ.2) อยู่อีกหน้าหนึ่ง คัดลอกมาวางต่อท้ายในช่องเดียวกันได้", paste)
+        self.assertNotIn("หน้านี้ไม่มีกรรมการสอบ", paste)
+
 class Update116RedBackButton(unittest.TestCase):
     """ปุ่ม "← ถอยกลับไปแก้ไข" สีแดงเด่นชัด (อัปเดต 1.16 เจ้าของ 26 พ.ย. 2569 "ถอยกลับไปแก้ไขของเด่นชัดแบบว่า สีแดง หน่อย")"""
 

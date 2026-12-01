@@ -346,13 +346,15 @@
             <summary><span class="mis-sum-text">นักศึกษายังไม่ส่ง eThesis? วางข้อความจากหน้าประวัตินักศึกษา (MIS)</span>
               <span class="mis-arrow" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"
                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></span></summary>
-            <label for="mis-text" class="hint">เปิดหน้า "ประวัตินักศึกษา" ในระบบ MIS กด Ctrl+A แล้ว Ctrl+C แล้ววางที่ช่องนี้ (Ctrl+V)</label>
+            <label for="mis-text" class="hint">เปิดหน้า "ประวัตินักศึกษา" ในระบบ MIS กด Ctrl+A แล้ว Ctrl+C แล้ววางที่ช่องนี้ (Ctrl+V)
+              · หน้ากรรมการสอบ (บฑ.2) อยู่อีกหน้าหนึ่ง คัดลอกมาวางต่อท้ายในช่องเดียวกันได้</label>
             <textarea id="mis-text" rows="5" placeholder="วางข้อความทั้งหน้าที่คัดลอกมาที่นี่" spellcheck="false" autocomplete="off"></textarea>
             <div class="slot-foot">
               <button type="button" class="secondary" id="parse-mis-text">อ่านค่าและเติมแบบฟอร์ม</button>
             </div>
-            <p class="hint">เติมได้: รหัส ชื่อ ชื่อเรื่อง ชื่อปริญญา วันที่สอบผ่าน อาจารย์ที่ปรึกษา · ต้องกรอก/เลือกเอง: ประเภทเล่ม รูปแบบเล่ม
-              (และภาษาหลักสูตร ถ้าไม่ใช่หลักสูตรนานาชาติ) · หน้านี้ไม่มีกรรมการสอบ (บฑ.2) · ข้อความที่วางไม่ถูกเก็บ</p>
+            <p class="hint">เติมได้: รหัส ชื่อ ชื่อเรื่อง ชื่อปริญญา วันที่สอบผ่าน อาจารย์ที่ปรึกษา และกรรมการสอบ (บฑ.2) เมื่อวางหน้ากรรมการสอบมาด้วย
+              (วางหน้ากรรมการสอบทีหลังอย่างเดียวก็ได้ ช่องอื่นคงเดิม) · ต้องกรอก/เลือกเอง: ประเภทเล่ม รูปแบบเล่ม
+              (และภาษาหลักสูตร ถ้าไม่ใช่หลักสูตรนานาชาติ) · ข้อความที่วางไม่ถูกเก็บ</p>
           </details>
         </div>
         <div>
@@ -846,13 +848,29 @@ document.getElementById('parse-mis-text').addEventListener('click', function(){
         throw new Error(err.detail || ('อ่านข้อความไม่สำเร็จ (' + resp.status + ')'));
       }
       const {data} = await resp.json();
+      const exam = (data.committees && data.committees.exam) || [];
+      if (!data.student_id && exam.length) {
+        // วางมาแค่หน้ากรรมการสอบ (อัปเดต 1.20) — เติมเฉพาะกรรมการสอบ ช่องอื่นและที่ปรึกษาคงเดิม
+        const cj = document.getElementById('committees-json');
+        let current = {};
+        try { current = JSON.parse(cj.value || '{}') || {}; } catch (e) { current = {}; }
+        const merged = {advisory: Array.isArray(current.advisory) ? current.advisory : [], exam: exam};
+        cj.value = JSON.stringify(merged);
+        renderCommitteeSummary(merged);
+        box.value = '';
+        setStatus('warn', `เติมกรรมการสอบ (บฑ.2) ${exam.length} คนแล้ว ช่องอื่นคงเดิม กรุณาตรวจทานรายชื่อ` +
+          (merged.advisory.length ? '' : ' · ยังไม่มีข้อมูลนักศึกษา: วางหน้าประวัตินักศึกษาก่อน แล้ววางหน้ากรรมการสอบอีกครั้ง'));
+        return;
+      }
       const filled = applyParsed(data);
       box.value = '';
       const manual = ['ประเภทเล่ม', 'รูปแบบเล่ม'];
       if (!data.program_language) manual.push('ภาษาหลักสูตร');
       setStatus('warn',
         `เติมจากหน้าประวัตินักศึกษา (MIS) แล้ว ${filled.length} ช่อง (ช่องสีเขียว) กรุณาตรวจทานทุกช่อง — ` +
-        `ต้องกรอก/เลือกเอง: ${manual.join(', ')} · หน้านี้ไม่มีกรรมการสอบ (บฑ.2) ระบบจะไม่นับรายชื่อบนหน้าลงนาม 2` +
+        `ต้องกรอก/เลือกเอง: ${manual.join(', ')} · ` +
+        (exam.length ? `กรรมการสอบ (บฑ.2) ${exam.length} คน`
+          : 'ไม่ได้วางหน้ากรรมการสอบ (บฑ.2) ระบบจะไม่นับรายชื่อบนหน้าลงนาม 2 (วางหน้านั้นต่อท้ายได้)') +
         (!data.program_language && data.exam_date_variants
           ? ' · วันที่สอบจะปรับรูปให้อัตโนมัติเมื่อเลือกภาษาหลักสูตร' : ''),
         filled);
