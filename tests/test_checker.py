@@ -14670,3 +14670,149 @@ class Update118PrintedReport(unittest.TestCase):
         for button in ('id="req-btn"', 'id="copy-btn"', 'id="sheet-btn"'):
             self.assertIn(button, summary)                                 # ปุ่มทุกปุ่มเป็นลูกตรงของ summary
 
+
+class Update119AbstractCommitteeTitlesAndQualifications(unittest.TestCase):
+    """รายชื่อคณะกรรมการที่ปรึกษาในบทคัดย่อ: คำนำหน้านาม · บทคัดย่อไทยไม่มี ":" · ชื่อที่ไม่มีคุณวุฒิ
+    (อัปเดต 1.19 เจ้าของ 1 ธ.ค. 2569 · ข้อมูลสมมติ)"""
+
+    TH_PAGE = NEWLINE.join(["ชื่อเรื่องสมมติ", "สมหญิง ตัวอย่าง 6500000 ABCD/M", "วท.ม. (สาขาสมมติ)",
+                            "คณะกรรมการที่ ปรึกษาวิทยานิพนธ์ นางสาวมาลี ใจงาม, นางสาวสุดา ดีมาก,",
+                            "นายสมชาย ใจดี", "บทคัดย่อ", "การศึกษานี้เป็นข้อความสมมติ"])
+    EN_PAGE = NEWLINE.join(["MADE-UP TITLE", "SOMYING EXAMPLE 6500000 ABCD/M", "M.Sc. (MADE-UP)",
+                            "THESIS ADVISORY COMMITTEE: MISS.MALEE JAINGAM, MISS.SUDA DEEMAK,",
+                            "MR.SOMCHAI JAIDEE", "ABSTRACT", "This study is made-up text."])
+    ADVISORY = ["มาลี ใจงาม", "สุดา ดีมาก", "สมชาย ใจดี"]
+
+    def _run(self, pages, en=(), th=(), advisory=None):
+        rep = checker_module.Report()
+        checker_module._check_abstract_committees(
+            rep, {"advisory": advisory if advisory is not None else self.ADVISORY}, list(en), list(th), pages,
+            lambda i: f"หน้า {i}", "THESIS")
+        return rep
+
+    @staticmethod
+    def _found(rep, zone="RED"):
+        return [str(item["found"]) for item in rep.zones[zone]]
+
+    def test_the_real_shape_gives_two_items_on_each_page(self):
+        rep = self._run([self.TH_PAGE, self.EN_PAGE], en=[1], th=[0])
+        self.assertEqual(sorted(self._found(rep)), sorted([
+            'ชื่อกรรมการมีคำนำหน้านาม: "นางสาวมาลี ใจงาม", "นางสาวสุดา ดีมาก", "นายสมชาย ใจดี"',
+            'ชื่อกรรมการไม่มีคุณวุฒิต่อท้าย: "นางสาวมาลี ใจงาม", "นางสาวสุดา ดีมาก", "นายสมชาย ใจดี"',
+            'ชื่อกรรมการมีคำนำหน้านาม: "MISS.MALEE JAINGAM", "MISS.SUDA DEEMAK", "MR.SOMCHAI JAIDEE"',
+            'ชื่อกรรมการไม่มีคุณวุฒิต่อท้าย: "MISS.MALEE JAINGAM", "MISS.SUDA DEEMAK", "MR.SOMCHAI JAIDEE"']))
+        self.assertEqual(rep.zones["ORANGE"], [])                           # ไม่มีส้ม "สาขาวิชาต่อท้าย"
+        self.assertFalse([f for f in self._found(rep) if "รายชื่อไม่ครบ" in f or "ตำแหน่งทางวิชาการ" in f])
+        locations = {item["location"] for item in rep.zones["RED"]}
+        self.assertEqual(locations, {"บทคัดย่อไทย (หน้า 0) รายชื่อคณะกรรมการที่ปรึกษา",
+                                     "บทคัดย่ออังกฤษ (หน้า 1) รายชื่อคณะกรรมการที่ปรึกษา"})
+        item = next(i for i in rep.zones["RED"] if "คำนำหน้านาม" in str(i["found"]))
+        self.assertEqual(item["expected"], "รูปแบบต้องเป็นชื่อ-สกุลและคุณวุฒิเท่านั้น ไม่มีคำนำหน้านาม")
+        self.assertEqual(item["fix"], "ลบคำนำหน้านามออก")
+        self.assertEqual(item["rule_id"], "FRONT.ABSTRACT")
+        self.assertEqual(checker_module.sheet_columns_of(item), {"Abstract"})
+        item = next(i for i in rep.zones["RED"] if "ไม่มีคุณวุฒิ" in str(i["found"]))
+        self.assertEqual(item["expected"], "รูปแบบต้องเป็น 'ชื่อ นามสกุล, คุณวุฒิ' ทุกคน")
+        self.assertEqual(item["fix"], "เติมคุณวุฒิต่อท้ายชื่อกรรมการ")
+        self.assertEqual(checker_module._corrected_value(item), "")          # สรุปพิมพ์ประโยคเต็ม
+
+    def test_names_are_counted_right(self):
+        """ค. ไม่มีคุณวุฒิคั่น — ลูกน้ำแยกชื่อ ("MISS." ไม่ใช่ตัวย่อคุณวุฒิ) · นับได้ 3 = ไม่มีข้อรายชื่อไม่ครบ"""
+        for block in ("MISS.MALEE JAINGAM, MISS.SUDA DEEMAK, MR.SOMCHAI JAIDEE",
+                      "นางสาวมาลี ใจงาม, นางสาวสุดา ดีมาก, นายสมชาย ใจดี",
+                      "MALEE JAINGAM, SUDA DEEMAK, SOMCHAI JAIDEE"):
+            names, degrees = checker_module.split_abstract_committee(block)
+            self.assertEqual((len(names), degrees), (3, []), block)
+            self.assertEqual(checker_module.abstract_committee_bare_subjects(block), [], block)
+
+    def test_correct_lists_have_no_new_item(self):
+        """ควบคุมเชิงลบ — คุณวุฒิอยู่ถูกแล้วทุกแบบ ต้องไม่มีข้อ "ไม่มีคุณวุฒิ" / "คำนำหน้านาม" """
+        for block in ("SOMCHAI JAIDEE, Ph.D., SUDA DEEMAK, Dr.P.H., MANA RAKDEE, M.D., Ph.D.",
+                      "สมชาย ใจดี, ปร.ด., สุดา ดีมาก, ว.ว. และ อ.ว.",
+                      "SOMCHAI JAIDEE, Dr. rer. nat., SUDA DEEMAK, Ph.D",
+                      "SOMCHAI JAIDEE, Doctor of Philosophy, SUDA DEEMAK, PhD",
+                      "SOMCHAI JAIDEE, Ph.D. (MADE-UP STUDIES), SUDA DEEMAK, M.D.",
+                      "SOMCHAI JAIDEE, Ph.D. Management Science, SUDA DEEMAK, Ph.D. Management"):
+            people = checker_module.abstract_committee_people(block)
+            self.assertEqual([n for n, q in people if not q], [], block)
+            self.assertEqual([n for n, _q in people if checker_module.committee_name_prefixes(n)[0]], [], block)
+        # คุณวุฒิเป็นตำแหน่ง (1.12) ไม่ใช่ "ไม่มีคุณวุฒิ"
+        people = checker_module.abstract_committee_people("สมชาย ใจดี, รศ. ดร., สุดา ดีมาก, ผศ. ดร.")
+        self.assertEqual([q for _n, q in people], [["รศ. ดร."], ["ผศ. ดร."]])
+
+    def test_thai_ranks_without_qualifications(self):
+        """เล่มจริงอีกเล่ม: ทุกคนมีตำแหน่งนำหน้า ไม่มีคุณวุฒิ และคนสุดท้ายเป็น "อ.ดร." (อาจารย์) — ไม่ใช่คุณวุฒิ "อ.ว." """
+        page = NEWLINE.join(["คณะกรรมการที่ปรึกษาวิทยานิพนธ์ ผศ.ดร. มาลี ใจงาม, ผศ.ดร.สุดา ดีมาก,",
+                             "รศ.ดร.มานะ รักดี, อ.ดร. สมชาย ใจดี", "บทคัดย่อ"])
+        rep = self._run([page], th=[0], advisory=["มาลี ใจงาม", "สุดา ดีมาก", "มานะ รักดี", "สมชาย ใจดี"])
+        names = '"ผศ.ดร. มาลี ใจงาม", "ผศ.ดร.สุดา ดีมาก", "รศ.ดร.มานะ รักดี", "อ.ดร. สมชาย ใจดี"'
+        self.assertEqual(sorted(self._found(rep)), sorted([f"ชื่อกรรมการมีตำแหน่งทางวิชาการนำหน้า: {names}",
+                                                           f"ชื่อกรรมการไม่มีคุณวุฒิต่อท้าย: {names}"]))
+        self.assertEqual(rep.zones["ORANGE"], [])
+        self.assertEqual(checker_module.abstract_committee_people("มานะ รักดี, ว.ว. และ อ.ว., สมชาย ใจดี, อ.ว."),
+                         [("มานะ รักดี", ["ว.ว. และ อ.ว."]), ("สมชาย ใจดี", ["อ.ว."])])
+
+    def test_honorific_and_rank_are_told_apart(self):
+        prefixes = checker_module.committee_name_prefixes
+        for name, want in (("นางสาวมาลี ใจงาม", (True, False)), ("นาง มาลี ใจงาม", (True, False)),
+                           ("น.ส.มาลี ใจงาม", (True, False)), ("MR.SOMCHAI JAIDEE", (True, False)),
+                           ("Mrs SUDA DEEMAK", (True, False)), ("MISS MALEE JAINGAM", (True, False)),
+                           ("Ms. SUDA DEEMAK", (True, False)),
+                           ("Asst. Prof. SOMCHAI JAIDEE", (False, True)), ("ผศ.ดร.สมชาย ใจดี", (False, True)),
+                           ("นายแพทย์สมชาย ใจดี", (False, True)), ("Dr. MALEE JAINGAM", (False, True)),
+                           ("นายดร.สมชาย ใจดี", (True, True)), ("SOMCHAI JAIDEE", (False, False)),
+                           ("MISSAKA PERERA", (False, False)), ("นาวิน ใจดี", (False, False))):
+            self.assertEqual(prefixes(name), want, name)
+
+    def test_a_name_with_both_is_one_item(self):
+        """ชื่อเดียวมีทั้งตำแหน่งและคำนำหน้านาม = ข้อตำแหน่งข้อเดียว วิธีแก้บอกให้ลบทั้งสองอย่าง · ชื่ออื่นที่มีแค่คำนำหน้านามแยกข้อ"""
+        page = NEWLINE.join(["THESIS ADVISORY COMMITTEE: MR. Asst. Prof. SOMCHAI JAIDEE, Ph.D., MISS SUDA DEEMAK, M.Sc.",
+                             "ABSTRACT"])
+        rep = self._run([page], en=[0], advisory=[])
+        ranks = [i for i in rep.zones["RED"] if "ตำแหน่งทางวิชาการ" in str(i["found"])]
+        titles = [i for i in rep.zones["RED"] if "คำนำหน้านาม:" in str(i["found"])]
+        self.assertEqual([str(i["found"]) for i in ranks],
+                         ['ชื่อกรรมการมีตำแหน่งทางวิชาการนำหน้า: "MR. Asst. Prof. SOMCHAI JAIDEE"'])
+        self.assertEqual(ranks[0]["fix"], "ลบตำแหน่งทางวิชาการและคำนำหน้านามนำหน้าชื่อออก")
+        self.assertEqual([str(i["found"]) for i in titles], ['ชื่อกรรมการมีคำนำหน้านาม: "MISS SUDA DEEMAK"'])
+        # ตำแหน่งอย่างเดียว = ถ้อยคำเดิมทุกตัวอักษร
+        rep = self._run([NEWLINE.join(["THESIS ADVISORY COMMITTEE: Assoc. Prof. MANEE DEEJAI, Ph.D.", "ABSTRACT"])],
+                        en=[0], advisory=[])
+        [item] = rep.zones["RED"]
+        self.assertEqual(item["fix"], "ลบตำแหน่งทางวิชาการนำหน้าชื่อออก")
+
+    def test_a_rank_qualification_after_an_honorific_name_is_still_orange(self):
+        """คุณวุฒิเป็นตำแหน่ง (1.12) — คนที่มีแค่คำนำหน้านามไม่ถูกตัดออกจากข้อส้มนั้น"""
+        page = NEWLINE.join(["คณะกรรมการที่ปรึกษาวิทยานิพนธ์: นางมาลี ใจงาม, รศ. ดร.", "บทคัดย่อ"])
+        rep = self._run([page], th=[0], advisory=[])
+        self.assertTrue([i for i in rep.zones["ORANGE"] if i["rule_id"] == "FRONT.ABSTRACT_QUALIFICATION"])
+
+    def test_the_heading_without_a_colon_is_read(self):
+        self.assertEqual(checker_module.abstract_committee_block(self.TH_PAGE),
+                         (False, "นางสาวมาลี ใจงาม, นางสาวสุดา ดีมาก, นายสมชาย ใจดี"))
+        page = self.EN_PAGE.replace("COMMITTEE:", "COMMITTEE")
+        self.assertEqual(checker_module.abstract_committee_block(page),
+                         (True, "MISS.MALEE JAINGAM, MISS.SUDA DEEMAK, MR.SOMCHAI JAIDEE"))
+        # ประโยคเนื้อความที่เอ่ยถึงคณะกรรมการกลางบรรทัด ไม่ใช่หัวข้อ
+        self.assertIsNone(checker_module.abstract_committee_block(
+            "บทคัดย่อ" + NEWLINE + "งานนี้ได้รับคำแนะนำจาก คณะกรรมการที่ปรึกษาวิทยานิพนธ์ ทุกท่าน"))
+
+    def test_english_wording(self):
+        import tools.check_i18n as i18n
+        _block, pairs = i18n.load_tr()
+        for thai, english in (
+                ('ชื่อกรรมการมีคำนำหน้านาม: "MISS.MALEE JAINGAM", "MR.SOMCHAI JAIDEE"',
+                 'These committee names have a personal title (Mr./Mrs./Miss/Ms.) before the name: '
+                 '"MISS.MALEE JAINGAM", "MR.SOMCHAI JAIDEE"'),
+                ("รูปแบบต้องเป็นชื่อ-สกุลและคุณวุฒิเท่านั้น ไม่มีคำนำหน้านาม",
+                 "The format must contain only the name and qualification, with no personal title"),
+                ("ลบคำนำหน้านามออก", "Remove the personal title"),
+                ("ลบตำแหน่งทางวิชาการและคำนำหน้านามนำหน้าชื่อออก",
+                 "Remove the academic rank and the personal title before the name"),
+                ('ชื่อกรรมการไม่มีคุณวุฒิต่อท้าย: "นางสาวมาลี ใจงาม"',
+                 'These committee names have no qualification after the name: "นางสาวมาลี ใจงาม"'),
+                ("รูปแบบต้องเป็น 'ชื่อ นามสกุล, คุณวุฒิ' ทุกคน", "Every member must be written as 'name surname, qualification'"),
+                ("เติมคุณวุฒิต่อท้ายชื่อกรรมการ", "Add the qualification after each committee name")):
+            self.assertEqual(i18n.tr_en(thai, pairs), english)
+            self.assertIsNotNone(i18n.whole_rule(thai, pairs), thai)
+

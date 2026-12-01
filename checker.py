@@ -1225,7 +1225,8 @@ _COMMITTEE_TITLE_PREFIX = re.compile(
     r'ศาสตราจารย์เกียรติคุณ|ศาสตราจารย์คลินิก|ศาสตราจารย์|\(?พิเศษ\)?|'
     r'รองศาสตราจารย์|ผู้ช่วยศาสตราจารย์|อาจารย์|'
     r'ว่าที่ร้อยตรี|นางสาว|นาง|นาย|'
-    r'ผศ\.|รศ\.|ศ\.|ดร\.|'
+    # "อ." = อาจารย์ (อัปเดต 1.19 เล่มจริง "อ.ดร. ชื่อ") — ไม่ใช่ "อ.ว." (อนุมัติบัตร เป็นคุณวุฒิ)
+    r'ผศ\.|รศ\.|ศ\.|ดร\.|อ\.(?![ก-๙]\.)|'
     # คำนำหน้าแพทย์/ทหาร — พบในเล่มจริง eThesis เขียน "พันเอก ศักรินทร์ จิรพงศธร"
     # แต่เล่มเขียน "Col. Sakkarin Chirapongsathorn" ถ้าไม่ตัดออกทั้งสองฝั่ง
     # ชื่อจะเทียบไม่ตรงแล้วฟ้องผิดว่าไม่อยู่ในรายชื่อกรรมการอนุมัติ
@@ -3162,6 +3163,15 @@ def _check_committees(rep, committees, sig_pages, pages, pdf_path, page_ref,
 
 _ABS_COMMITTEE_HEADING = re.compile(
     r'(?:ADVISORY\s+COMMITTEE|คณะกรรมการที่ปรึกษา\S*)\s*:', re.I)
+# หัวข้อที่ไม่มี ":" ต่อท้าย แล้วตามด้วยชื่อในบรรทัดเดียวกัน — ต้องขึ้นต้นบรรทัด (อัปเดต 1.19 เจ้าของ 1 ธ.ค. 2569: เล่มจริงหน้า
+# บทคัดย่อไทยพิมพ์ "คณะกรรมการที่ปรึกษาวิทยานิพนธ์ นางสาว…" ไม่มี ":" เดิมหาไม่เจอแล้วข้ามทั้งก้อน ไม่มีข้อใดเลยที่บทคัดย่อไทย)
+# หัวข้อไทยที่ข้อความจาก PDF มีช่องว่างแทรกกลางคำ ("คณะกรรมการที่ ปรึกษาวิทยานิพนธ์" — เล่มจริง 1 ธ.ค. 2569)
+_ABS_COMMITTEE_HEADING_TH_SPACED = (r'คณะ\s*กรรม\s*การ\s*ที่\s*ปรึก\s*ษา'
+                                    r'(?:\s*(?:วิทยา\s*นิพนธ์|สาร\s*นิพนธ์|การ\s*ค้น\s*คว้า\s*อิสระ)|\S*)')
+_ABS_COMMITTEE_HEADING_NO_COLON = re.compile(
+    r'^[^\S\n]*(?:(?:[A-Z][A-Z ]*\s)?ADVISORY\s+COMMITTEE|' + _ABS_COMMITTEE_HEADING_TH_SPACED + r')[^\S\n]+(?=\S)',
+    re.M)
+_ABS_COMMITTEE_HEADING_TH_COLON = re.compile(_ABS_COMMITTEE_HEADING_TH_SPACED + r'\s*:')
 
 
 # รหัสนักศึกษาตามรูปแบบของบัณฑิตวิทยาลัย: เลข 7 หลัก + รหัสหลักสูตร + / + ระดับ
@@ -3408,7 +3418,8 @@ def abstract_committee_block(page_text):
       is_english = หัวข้อเป็นภาษาอังกฤษ (ต้องเป็นตัวพิมพ์ใหญ่)
       block = ข้อความหลัง ':' ถึงก่อนหัวข้อ ABSTRACT/บทคัดย่อ (รวมเป็นบรรทัดเดียว)
     """
-    m = _ABS_COMMITTEE_HEADING.search(page_text or "")
+    m = (_ABS_COMMITTEE_HEADING.search(page_text or "") or _ABS_COMMITTEE_HEADING_TH_COLON.search(page_text or "")
+         or _ABS_COMMITTEE_HEADING_NO_COLON.search(page_text or ""))
     if not m:
         return None
     is_english = "ADVISORY" in (page_text[m.start():m.end()].upper())
@@ -3524,6 +3535,27 @@ def _drop_separator_dot(name):
     return text[:-1].strip() if len(last) > 2 else text
 
 
+# คำในชื่อปริญญาที่เขียนเต็มไม่มีจุด ("Doctor of Philosophy" "ปรัชญาดุษฎีบัณฑิต") — ช่องแบบนี้เป็นคุณวุฒิ ไม่ใช่ชื่อคน
+_DEGREE_WORDS = re.compile(r'\b(?:Doctor|Master|Bachelor|Philosophy|Science|Sciences|Arts|Engineering|Medicine|'
+                           r'Public\s+Health|Diploma|Board)\b|บัณฑิต|ดุษฎี|ประกาศนียบัตร|วุฒิบัตร', re.I)
+
+
+def _is_person_in_degree_slot(tok):
+    """ช่องที่ควรเป็นคุณวุฒิของคนก่อน แต่เป็นชื่อคนถัดไป (คนก่อนไม่มีคุณวุฒิ) — อัปเดต 1.19 เจ้าของ 1 ธ.ค. 2569
+
+    เล่มจริงพิมพ์ "MISS.JIRALUCK NONTARAK, MISS.NATNAREE AEMYONG, MR.SAN SUWANMANEE" (ไม่มีคุณวุฒิเลย) — "MISS." มีจุดเหมือน
+    ตัวย่อคุณวุฒิ เดิมจึงอ่านคนที่สองเป็นคุณวุฒิ ได้ 2 ชื่อ แดง "รายชื่อไม่ครบ" และส้ม "คุณวุฒิมีสาขาวิชาต่อท้าย"
+    - ขึ้นต้นด้วยคำนำหน้า/ตำแหน่ง แล้วที่เหลือหน้าตาเป็นชื่อคน = ชื่อ ("Dr.P.H." เหลือ "P.H." ไม่ใช่ชื่อ · "รศ. ดร." เหลือว่าง)
+    - ไม่มีคำนำหน้า: ต้องไม่ขึ้นต้นด้วยตัวย่อคุณวุฒิ ไม่มีวงเล็บ ไม่มีคำในชื่อปริญญา และหน้าตาเป็นชื่อคน
+    """
+    text = (tok or "").strip()
+    stripped = _strip_committee_title(text)
+    if stripped != text:
+        return _looks_like_person_name(stripped) and not _ABS_DEGREE_HEAD.match(stripped)
+    return (not _ABS_DEGREE_HEAD.match(text) and not re.search(r'[()]', text)
+            and not _DEGREE_WORDS.search(text) and _looks_like_person_name(text))
+
+
 def _scan_abstract_committee(block):
     """ไล่อ่านก้อนรายชื่อกรรมการทีละช่อง — yield (kind, text, missing_comma)
 
@@ -3560,6 +3592,10 @@ def _scan_abstract_committee(block):
             yield "name", tok, False
             seen_name = True
             expect_name = False
+            continue
+        # ช่องคุณวุฒิที่เป็นชื่อคนถัดไป = คนก่อนไม่มีคุณวุฒิ (อัปเดต 1.19 — ข้อ "ไม่มีคุณวุฒิต่อท้าย" แจ้งแยก)
+        if _is_person_in_degree_slot(tok):
+            yield "name", tok, False
             continue
         m = _ABS_DEGREE_HEAD.match(tok)
         rest = tok[m.end():].strip() if m else ""
@@ -3606,6 +3642,41 @@ def abstract_committee_people(block):
     return people
 
 
+# คำนำหน้านาม (ไม่ใช่ตำแหน่งทางวิชาการ) — อัปเดต 1.19 เจ้าของ 1 ธ.ค. 2569 · "นายแพทย์" ไม่ใช่ "นาย"
+_NAME_HONORIFIC = re.compile(r'^[\s,]*(?:(?:นางสาว|นาง|นาย(?!แพทย์)|น\.\s*ส\.)|(?:Mrs|Miss|Ms|Mr)(?=[\s.]))[\s.]*',
+                             re.I)
+
+
+def committee_name_prefixes(name):
+    """(มีคำนำหน้านาม, มีตำแหน่งทางวิชาการ/คำนำหน้าอื่น) ของชื่อกรรมการหนึ่งช่อง — อัปเดต 1.19
+
+    ไล่ตัดจากหัวทีละคำ: คำนำหน้านาม (นาย/นาง/นางสาว/น.ส./MR./MRS./MISS/MS. มีหรือไม่มีจุด) กับคำนำหน้าอื่นทุกคำใน
+    _COMMITTEE_TITLE_PREFIX (ผศ. ดร. Assoc. Prof. พันเอก ฯลฯ — ข้อ "ตำแหน่งทางวิชาการนำหน้า" เดิม) · ตำแหน่งท้าย/กลางชื่อ = ตำแหน่ง
+    """
+    s = (name or "").strip()
+    honorific = rank = False
+    prev = None
+    while s and s != prev:
+        prev = s
+        m = _NAME_HONORIFIC.match(s)
+        if m and s[m.end():].strip():
+            honorific = True
+            s = s[m.end():].strip()
+            continue
+        m = _COMMITTEE_TITLE_PREFIX.match(s)
+        # คำนำหน้าอังกฤษต้องจบคำ — "MISSAKA" ไม่ใช่ "MISS" + "AKA" (ตัวตัดชื่อเดิมตัดได้ แต่ไม่นับเป็นคำนำหน้าที่นี่)
+        if m and re.search(r'[A-Za-z]$', s[:m.end()]) and re.match(r'[A-Za-z]', s[m.end():]):
+            break
+        stripped = s[m.end():].strip() if m else s
+        if stripped != s and stripped:
+            rank = True
+            s = stripped
+    # ตำแหน่งท้ายชื่อ (", ผู้ช่วยศาสตราจารย์") หรือแทรกกลางชื่อ ("ดร.")
+    if _COMMITTEE_TITLE_SUFFIX.search(s) or _COMMITTEE_TITLE_INNER.search(s):
+        rank = True
+    return honorific, rank
+
+
 def is_academic_rank_only(qualification):
     """ช่องคุณวุฒินี้เป็นตำแหน่งทางวิชาการ/คำนำหน้าล้วน ("รศ. ดร." "Assoc. Prof. Dr." "อาจารย์") ไม่ใช่วุฒิการศึกษา
 
@@ -3634,7 +3705,7 @@ def _report_rank_qualifications(rep, people, other_people, loc):
     (ชื่อตามหน้านี้) · ยกไม่ได้ = บอกรูปแบบทั่วไป
     """
     wrong = [(name, quals) for name, quals in people
-             if _strip_committee_title(name) == name and any(is_academic_rank_only(q) for q in quals)]
+             if not committee_name_prefixes(name)[1] and any(is_academic_rank_only(q) for q in quals)]
     if not wrong:
         return
     shown = ", ".join('"' + ", ".join([name] + quals) + '"' for name, quals in wrong)
@@ -3817,14 +3888,32 @@ def _check_abstract_committees(rep, committees, abs_en_pages, abs_th_pages, page
                         f'ต้องเป็น "{correct}"', "", "FRONT.ABSTRACT_COMMA")
             # รูปแบบ 2-3: รวมชื่อที่ผิดของหน้านั้นไว้ข้อเดียว ไม่ฟ้องรายคน
             # (เล่มที่ 4 พิมพ์ Capital Case ทั้ง 3 คน เดิมได้ 3 ข้อที่แก้เหมือนกันหมด)
-            stripped = [nm for nm in (n.strip() for n in names)
-                        if _strip_committee_title(nm) != nm]
-            if stripped:
-                shown = ", ".join(f'"{nm}"' for nm in stripped)
+            # คำนำหน้านามแยกเป็นข้อของตัวเอง (อัปเดต 1.19 เจ้าของ 1 ธ.ค. 2569 — เดิมเรียก "MISS." "นาย" ว่าตำแหน่งทางวิชาการ)
+            # ชื่อที่มีทั้งสองอย่างอยู่ข้อตำแหน่งข้อเดียว (ไม่ซ้อนสองข้อ) และวิธีแก้บอกให้ลบทั้งสองอย่าง
+            prefixes = [(nm, committee_name_prefixes(nm)) for nm in (n.strip() for n in names)]
+            ranked = [(nm, honorific) for nm, (honorific, rank) in prefixes if rank]
+            honorific_only = [nm for nm, (honorific, rank) in prefixes if honorific and not rank]
+            if ranked:
+                shown = ", ".join(f'"{nm}"' for nm, _h in ranked)
                 rep.add("RED", "front_matter", loc,
                         f'ชื่อกรรมการมีตำแหน่งทางวิชาการนำหน้า: {shown}',
                         "รูปแบบต้องเป็นชื่อ-สกุลและคุณวุฒิเท่านั้น ไม่มีตำแหน่งทางวิชาการ",
-                        "ลบตำแหน่งทางวิชาการนำหน้าชื่อออก", "FRONT.ABSTRACT")
+                        "ลบตำแหน่งทางวิชาการและคำนำหน้านามนำหน้าชื่อออก" if any(h for _n, h in ranked)
+                        else "ลบตำแหน่งทางวิชาการนำหน้าชื่อออก", "FRONT.ABSTRACT")
+            if honorific_only:
+                shown = ", ".join(f'"{nm}"' for nm in honorific_only)
+                rep.add("RED", "front_matter", loc,
+                        f'ชื่อกรรมการมีคำนำหน้านาม: {shown}',
+                        "รูปแบบต้องเป็นชื่อ-สกุลและคุณวุฒิเท่านั้น ไม่มีคำนำหน้านาม",
+                        "ลบคำนำหน้านามออก", "FRONT.ABSTRACT")
+            # ง. ชื่อที่ไม่มีคุณวุฒิต่อท้าย — แดง หน้าละข้อ (อัปเดต 1.19 เจ้าของ 1 ธ.ค. 2569 "แจ้งด้วย")
+            no_qualification = [nm for nm, quals in abstract_committee_people(block) if not quals]
+            if no_qualification:
+                shown = ", ".join(f'"{nm}"' for nm in no_qualification)
+                rep.add("RED", "front_matter", loc,
+                        f'ชื่อกรรมการไม่มีคุณวุฒิต่อท้าย: {shown}',
+                        "รูปแบบต้องเป็น 'ชื่อ นามสกุล, คุณวุฒิ' ทุกคน",
+                        "เติมคุณวุฒิต่อท้ายชื่อกรรมการ", "FRONT.ABSTRACT")
             # คุณวุฒิเป็นตำแหน่งทางวิชาการ (อัปเดต 1.12 ส้ม) — คนที่ช่องชื่อมีตำแหน่งนำหน้าแจ้งข้อแดงข้างบนแล้ว ไม่นับซ้ำ
             _report_rank_qualifications(rep, abstract_committee_people(block),
                                         people_by_language.get(not heading_en), loc)
