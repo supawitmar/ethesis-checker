@@ -14526,3 +14526,147 @@ class Update1173EnglishDegreePrefix(unittest.TestCase):
         self.assertEqual(i18n.tr_en('เติมคำว่า "ปริญญา" หน้าชื่อปริญญา', pairs),
                          'Add the word "ปริญญา" (degree) before the degree name')
 
+
+class Update118AcknowledgementsOverOnePage(unittest.TestCase):
+    """กิตติกรรมประกาศเกิน 1 หน้า = ส้มรอยืนยัน บอกช่วงหน้า · นับตามลำดับส่วน ไม่ใช่เลขหน้า
+    (อัปเดต 1.18 เจ้าของ 1 ธ.ค. 2569 · ข้อมูลสมมติ)"""
+
+    ROMAN = ("i", "ii", "iii", "iv", "v", "vi", "vii")
+    NAME = "Somchai Example"
+    COVER = NEWLINE.join(["MADE-UP TITLE OF A STUDY", "SOMCHAI EXAMPLE",
+                          "A THESIS SUBMITTED IN PARTIAL FULFILLMENT OF THE REQUIREMENTS FOR THE DEGREE OF",
+                          "MASTER OF SCIENCE (MADE-UP STUDIES)", "FACULTY OF GRADUATE STUDIES", "MAHIDOL UNIVERSITY",
+                          "2026", "COPYRIGHT OF MAHIDOL UNIVERSITY"])
+
+    def _book(self, ack_pages=1, second_heading=None):
+        def signature(committee):
+            return ["Thesis", "MADE-UP TITLE OF A STUDY",
+                    "was submitted to the Faculty of Graduate Studies, Mahidol University",
+                    "for the degree of Master of Science (Made-up Studies)", "on October 1, 2026",
+                    f"Thesis {committee} Committee", f"Mr. {self.NAME}", "Candidate"]
+        thanks = "The author thanks the made-up advisors for their help."
+        front = [signature("Advisory"), signature("Examination")]
+        if ack_pages == 1:
+            front.append(["ACKNOWLEDGEMENTS", thanks, self.NAME])
+        else:
+            front.append(["ACKNOWLEDGEMENTS", thanks])
+            front.append(([second_heading] if second_heading else []) + ["More thanks to family.", self.NAME])
+        front.append(["MADE-UP TITLE OF A STUDY", "M.Sc. (MADE-UP STUDIES)", "THESIS ADVISORY COMMITTEE: JANE DOE, Ph.D.",
+                      "ABSTRACT", "This study looks at made-up things.", "KEY WORDS: MADE-UP / STUDY"])
+        front.append(["TABLE OF CONTENTS", "ACKNOWLEDGEMENTS", "ABSTRACT (ENGLISH)", "CHAPTER I INTRODUCTION 1",
+                      "REFERENCES 2", "BIOGRAPHY 3"])
+        pages = [self.COVER] + [NEWLINE.join([self.ROMAN[k]] + lines) for k, lines in enumerate(front)]
+        pages += [NEWLINE.join(["1", "CHAPTER I", "INTRODUCTION", "Made-up body text."]),
+                  NEWLINE.join(["2", "REFERENCES", "Doe J. Made-up. 2020."]),
+                  NEWLINE.join(["3", "BIOGRAPHY", f"NAME Mr. {self.NAME}"])]
+        return pages
+
+    @staticmethod
+    def _issues(pages, approved=None):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_pages(pages))
+            result = checker_module.run_check(str(path), approved or {}, "free")
+        return [dict(issue, zone=zone) for zone in ("RED", "ORANGE", "YELLOW")
+                for issue in result["issues_by_zone"].get(zone, [])]
+
+    @staticmethod
+    def _ack(issues):
+        return [issue for issue in issues if issue.get("rule_id") == "FRONT.ACKNOWLEDGEMENTS"]
+
+    def test_two_pages_is_one_orange_with_the_page_range(self):
+        [item] = self._ack(self._issues(self._book(2)))
+        self.assertEqual(item["zone"], "ORANGE")
+        self.assertEqual(item["location"], "กิตติกรรมประกาศ (หน้า iii - iv)")
+        self.assertEqual(str(item["found"]), "กิตติกรรมประกาศมี 2 หน้า (หน้า iii - iv)")
+        self.assertEqual(item["expected"], "กิตติกรรมประกาศต้องไม่เกิน 1 หน้า")
+        self.assertEqual(item["fix"], "ตัดเนื้อหาให้เหลือ 1 หน้า")
+        self.assertEqual(self._ack(self._issues(self._book(1))), [])      # หน้าเดียว = ไม่มีข้อนี้
+
+    def test_the_shifted_page_numbers_add_nothing_else(self):
+        """ลำดับส่วน: เล่มเดียวกันที่กิตติกรรมประกาศยาว 2 หน้า (เลขหน้าส่วนนำเลื่อนไปหนึ่ง) ได้ข้อเดิมทุกข้อ + ส้มข้อนี้ข้อเดียว
+        (ตำแหน่งของข้อเดิมเลื่อนตามเลขหน้าที่พิมพ์จริง)"""
+        def shape(issues):
+            return sorted((i["zone"], i.get("rule_id"), str(i.get("found"))) for i in issues
+                          if i.get("rule_id") != "FRONT.ACKNOWLEDGEMENTS")
+        self.assertEqual(shape(self._issues(self._book(2))), shape(self._issues(self._book(1))))
+
+    def test_a_repeated_heading_on_the_second_page_still_counts(self):
+        """หน้าที่สองพิมพ์หัวข้อซ้ำ — เดิม span_of หยุดที่หน้านั้น นับได้ 1 หน้าแล้วไม่แจ้ง · หัวข้อ "(continued)" ก็นับ"""
+        for heading in ("ACKNOWLEDGEMENTS", "ACKNOWLEDGEMENTS (continued)"):
+            [item] = self._ack(self._issues(self._book(2, heading)))
+            self.assertEqual(str(item["found"]), "กิตติกรรมประกาศมี 2 หน้า (หน้า iii - iv)", heading)
+
+    def test_the_author_on_the_second_page_is_found(self):
+        """ชื่อผู้เขียนท้ายกิตติกรรมประกาศอ่านทั้งช่วงเดียวกัน — ชื่ออยู่หน้าที่สองที่พิมพ์หัวข้อซ้ำ ต้องไม่ขึ้นว่าไม่พบ"""
+        issues = self._issues(self._book(2, "ACKNOWLEDGEMENTS"), {"student_name": f"Mr. {self.NAME}"})
+        self.assertEqual([i for i in issues if i.get("rule_id") == "FRONT.ACK_AUTHOR"], [])
+
+    def test_the_page_range_wording(self):
+        span = checker_module.page_span_text
+        self.assertEqual(span("หน้า iii", "หน้า iv"), "หน้า iii - iv")
+        self.assertEqual(span("หน้า ค", "หน้า ง"), "หน้า ค - ง")
+        self.assertEqual(span("หน้า iii", "หน้าไม่ระบุเลข (แผ่นที่ 6 ของไฟล์)"),
+                         "หน้า iii ถึง หน้าไม่ระบุเลข (แผ่นที่ 6 ของไฟล์)")
+        self.assertEqual(span("หน้า iii", "หน้า iii"), "หน้า iii")
+        self.assertEqual(checker_module.ACK_LENGTH_ZONE, "ORANGE")
+        self.assertEqual(checker_module.rule_zone("FRONT.ACKNOWLEDGEMENTS"), "ORANGE")
+
+    def test_an_abstract_over_two_pages_stays_red(self):
+        source = inspect.getsource(checker_module.run_check)
+        branch = source.split('elif grp_pages:', 1)[1].split("if abs_th_drawn is not None:", 1)[0]
+        self.assertIn('rep.add("RED", "front_matter", front_span_location(gname', branch)
+        self.assertIn('"FRONT.ABSTRACT")', branch)
+
+    def test_english_wording(self):
+        import tools.check_i18n as i18n
+        _block, pairs = i18n.load_tr()
+        for thai, english in (
+                ("กิตติกรรมประกาศ (หน้า iii - iv)", "Acknowledgements (pages iii - iv)"),
+                ("กิตติกรรมประกาศมี 2 หน้า (หน้า iii - iv)", "The acknowledgements take 2 pages (pages iii - iv)"),
+                ("กิตติกรรมประกาศมี 2 หน้า (หน้า iii ถึง หน้าไม่ระบุเลข (แผ่นที่ 6 ของไฟล์))",
+                 "The acknowledgements take 2 pages (page iii to page with no page number (sheet 6 of the file))"),
+                ("กิตติกรรมประกาศต้องไม่เกิน 1 หน้า", "The acknowledgements must not exceed 1 page(s)"),
+                ("ตัดเนื้อหาให้เหลือ 1 หน้า", "Shorten the content to 1 page(s)")):
+            self.assertEqual(i18n.tr_en(thai, pairs), english)
+            self.assertIsNotNone(i18n.whole_rule(thai, pairs), thai)
+
+
+class Update118PrintedReport(unittest.TestCase):
+    """รายงานที่พิมพ์: ส่วนหัว + ข้อความสรุปเท่านั้น (อัปเดต 1.18 เจ้าของสั่ง 27 พ.ย. ยืนยัน 1 ธ.ค. 2569)"""
+
+    HTML = (Path(__file__).resolve().parents[1] / "templates" / "report.html").read_text(encoding="utf-8")
+
+    def _print_css(self):
+        import re
+        return "\n".join(re.findall(r"@media print \{(.*?)\n  \}", self.HTML, re.S))
+
+    def test_only_the_header_and_the_summary_print(self):
+        css = self._print_css()
+        self.assertIn(".body > :not(.copybox) { display:none !important; }", css)
+        self.assertIn(".copy-sum > button, .copy-hint, .copy-error { display:none !important; }", css)
+        self.assertIn(".appver { display:none !important; }", css)
+        # ส่วนหัว (.hero/.result-card) อยู่นอก .body จึงพิมพ์เสมอ · ทุกส่วนที่ต้องซ่อนเป็นลูกตรงของ .body
+        page = self.HTML.split('<main class="page">', 1)[1]
+        head, body = page.split('<div class="body">', 1)
+        self.assertIn('<div class="hero">', head)
+        self.assertIn('<section class="panel result-card">', head)
+        for stat in ('id="stat-red"', 'id="stat-orange"', 'id="stat-yellow"'):
+            self.assertIn(stat, head)
+        for hidden in ('<section class="panel tone-blue">', '<section class="panel zone-panel', '<section class="panel tone-purple">',
+                       '<section class="panel tone-lavender">', '<section class="panel tone-teal">',
+                       '<section class="panel tone-slate">', '<div class="actions">', '<div class="sheet-row">',
+                       '{% if sheet_enabled %}<p class="sheet-msg"'):
+            self.assertIn("\n    " + hidden, body, hidden)            # ลูกตรงของ .body (ย่อหน้า 4 ช่อง)
+        # กล่องสรุป: ข้อความสำหรับพิมพ์คือสำเนาที่ renderSummary เขียนทุกครั้ง (หลังกดปุ่ม/แนบข้อกำหนด/สลับภาษา)
+        self.assertIn(".copy-print { display:block;", css)
+        self.assertIn("printable.textContent = text;", self.HTML)
+
+    def test_the_copyable_hint_is_its_own_span(self):
+        summary = self.HTML.split('<summary class="copy-sum">', 1)[1].split("</summary>", 1)[0]
+        self.assertIn('<span data-th="สรุปจุดที่ต้องแก้ + วิธีแก้" data-en="Summary of fixes">', summary)
+        self.assertIn('<span class="copy-hint" data-th="(คัดลอกได้)" data-en="(copyable)">(คัดลอกได้)</span>', summary)
+        for button in ('id="req-btn"', 'id="copy-btn"', 'id="sheet-btn"'):
+            self.assertIn(button, summary)                                 # ปุ่มทุกปุ่มเป็นลูกตรงของ summary
+

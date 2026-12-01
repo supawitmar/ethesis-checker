@@ -385,6 +385,16 @@
     .vf-row { padding:4px 14px 4px 28px; }
     .copybox { margin-top:10px; }
   }
+  /* อัปเดต 1.18 (เจ้าของสั่ง 27 พ.ย. 2569 "ปรับแก้ไขรายงานที่ปริ้นออกจากระบบ ให้แสดงแค่ส่วนหัวกับส่วนข้อความสรุปที่ให้แก้
+     แค่นั้น" · ยืนยัน 1 ธ.ค. คงตัวเลข ต้องแก้/รอยืนยัน/ข้อสังเกต ไว้ · แบบพิมพ์สั้นอย่างเดียว)
+     พิมพ์ = ชื่อรายงาน (.hero) + การ์ดผล (.result-card) + กล่องข้อความสรุป (.copy-print ข้อความล่าสุดที่ renderSummary เขียน)
+     ส่วนอื่นใต้ .body ซ่อนทั้งหมด (ผลเทียบข้อมูลอนุมัติ การ์ดแดง/ส้ม/เหลือง สิ่งที่เจ้าหน้าที่ตัดสิน/ตรวจเอง ข้อมูลประกอบ
+     ข้อความบันทึกชีท ปุ่มท้ายหน้า) · ปุ่มทุกปุ่มในหัวกล่องสรุป และคำว่า "(คัดลอกได้)" ไม่ขึ้นบนกระดาษ */
+  @media print {
+    .body > :not(.copybox) { display:none !important; }
+    .copy-sum > button, .copy-hint, .copy-error { display:none !important; }
+    .appver { display:none !important; }   /* บรรทัดเวอร์ชันระบบท้ายหน้า */
+  }
 </style>
 </head>
 {# รหัสงานอยู่บน <body> ไม่ใช่ในสคริปต์ — สคริปต์หลักต้องเป็นจาวาสคริปต์ล้วน
@@ -486,7 +496,9 @@
     <script id="plain-summary-data" type="application/json">{{ report.plain_summary | tojson }}</script>
     <script id="requirements-data" type="application/json">{{ (requirements or none) | tojson }}</script>
     <details class="copybox" open data-verdict="{{ report.verdict }}" data-job="{{ job_id }}">
-      <summary class="copy-sum">📋 <span data-th="สรุปจุดที่ต้องแก้ + วิธีแก้ (คัดลอกได้)" data-en="Summary of fixes (copyable)">สรุปจุดที่ต้องแก้ + วิธีแก้ (คัดลอกได้)</span>
+      {# คำว่า "(คัดลอกได้)" แยกเป็นช่วงของตัวเอง ไม่ขึ้นบนกระดาษ (อัปเดต 1.18) #}
+      <summary class="copy-sum">📋 <span class="copy-title"><span data-th="สรุปจุดที่ต้องแก้ + วิธีแก้" data-en="Summary of fixes">สรุปจุดที่ต้องแก้ + วิธีแก้</span>
+        <span class="copy-hint" data-th="(คัดลอกได้)" data-en="(copyable)">(คัดลอกได้)</span></span>
         {# อัปเดต 1.6 (เจ้าของยืนยัน 22 ต.ค. 2569): แนบลิงก์ข้อกำหนดรูปเล่มอิเล็กทรอนิกส์เข้าข้อความสรุป กดซ้ำเอาออก
            ปุ่มเรียง แนบข้อกำหนด · คัดลอก · บันทึกผลการตรวจ · ป้ายสองสถานะอยู่ใน data-*-off / data-*-on #}
         <button type="button" class="req-btn" id="req-btn" aria-pressed="false" onclick="toggleRequirements(event, this)"
@@ -1665,6 +1677,14 @@ var TR = [
   [/^(กิตติกรรมประกาศ|บทคัดย่อ \(อังกฤษ\)|บทคัดย่อ \(ไทย\)) \(เริ่มหน้าไม่ระบุเลข \(แผ่นที่ (\d+) ของไฟล์\)\)$/g,
    '$1 (page with no page number (sheet $2 of the file))'],
   [/^(กิตติกรรมประกาศ|บทคัดย่อ \(อังกฤษ\)|บทคัดย่อ \(ไทย\)) \(เริ่มหน้า ([^\s()]+)\)$/g, '$1 (starting page $2)'],
+  // อัปเดต 1.18: กิตติกรรมประกาศเกิน 1 หน้า (ส้ม) — ตำแหน่ง/สิ่งที่พบบอกช่วงหน้า
+  [/^กิตติกรรมประกาศ \(หน้า ([^\s()]+) - ([^\s()]+)\)$/g, 'Acknowledgements (pages $1 - $2)'],
+  [/^กิตติกรรมประกาศ \((.+) ถึง (.+)\)$/g, 'Acknowledgements ($1 to $2)'],
+  [/^กิตติกรรมประกาศมี (\d+) หน้า \(หน้า ([^\s()]+) - ([^\s()]+)\)$/g,
+   'The acknowledgements take $1 pages (pages $2 - $3)'],
+  [/^กิตติกรรมประกาศมี (\d+) หน้า \((.+) ถึง (.+)\)$/g, 'The acknowledgements take $1 pages ($2 to $3)'],
+  [/^กิตติกรรมประกาศต้องไม่เกิน (\d+) หน้า$/g, 'The acknowledgements must not exceed $1 page(s)'],
+  [/^ตัดเนื้อหาให้เหลือ (\d+) หน้า$/g, 'Shorten the content to $1 page(s)'],
   [/^บทที่ (\d+) ในสารบัญ \(หน้าไม่ระบุเลข \(แผ่นที่ (\d+) ของไฟล์\)\) และในเนื้อหา \(หน้าไม่ระบุเลข \(แผ่นที่ (\d+) ของไฟล์\)\)$/g,
    'Chapter $1 in Table of contents (page with no page number (sheet $2 of the file)) and in the body (page with no page number (sheet $3 of the file))'],
   [/^บทที่ (\d+) ในสารบัญ \(หน้าไม่ระบุเลข \(แผ่นที่ (\d+) ของไฟล์\)\) และในเนื้อหา \(หน้า ([^\s()]+)\)$/g,

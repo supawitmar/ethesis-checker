@@ -40,6 +40,8 @@ BOLD_FAILURE_ZONE = rule_zone("FORMAT.BOLD", "ORANGE")
 ABSTRACT_BOLD_ZONE = rule_zone("FORMAT.ABSTRACT_BOLD", "YELLOW")
 BLANK_PAGE_ZONE = rule_zone("PAGE.BLANK", "YELLOW")
 UNCERTAIN_ZONE = rule_zone("UNCERTAIN.REVIEW", "ORANGE")
+# กิตติกรรมประกาศเกิน 1 หน้า = ส้มรอยืนยัน (อัปเดต 1.18 เจ้าของ 1 ธ.ค. 2569 — เดิมแดง)
+ACK_LENGTH_ZONE = rule_zone("FRONT.ACKNOWLEDGEMENTS", "ORANGE")
 TOC_PAGE_ZONE = rule_zone("FRONT.TOC_PAGE_REF", "YELLOW")
 # อัปเดต 1.7 (เจ้าของยืนยัน 27 ต.ค. 2569): หน้าว่างจริง · สารบัญระบุเลขหน้าเป็นช่วง — ส้ม กดไม่ผ่านแล้วใช้ fail_text
 EMPTY_PAGE_ZONE = rule_zone("PAGE.EMPTY", "ORANGE")
@@ -2192,6 +2194,18 @@ def _toc_target_page(toc_lines, toc_idx, terms, printed, pages, picture_pages=()
 def front_span_location(name, ref):
     """ตำแหน่งของข้อ "กินพื้นที่เกิน" ของส่วนนำ — check_i18n ตรวจคำแปลของรูปนี้โดยตรง (เล่มทดสอบไม่เข้าเงื่อนไข)"""
     return f"{name} (เริ่ม{ref})"
+
+
+def page_span_text(first_ref, last_ref):
+    """ช่วงหน้าจากตำแหน่งแบบ page_ref สองตำแหน่ง — "หน้า iii - iv" เมื่อพิมพ์เลขทั้งสองหน้า (อัปเดต 1.18)
+
+    หน้าใดไม่พิมพ์เลข ยกตำแหน่งเต็มทั้งสอง ("หน้า iii ถึง หน้าไม่ระบุเลข (แผ่นที่ 6 ของไฟล์)") แบบเดียวกับข้อหน้าว่าง
+    """
+    if first_ref == last_ref:
+        return first_ref
+    if all(ref.startswith("หน้า ") for ref in (first_ref, last_ref)):
+        return f"{first_ref} - {last_ref[len('หน้า '):]}"
+    return f"{first_ref} ถึง {last_ref}"
 
 
 def _report_signature_page_count(rep, sig_pages, scanned, label_style=None):
@@ -10646,16 +10660,34 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
         nxt = [b for b in boundaries if b > start] + [first_chapter]
         return max(1, min(nxt) - start)
 
+    def section_span(group):
+        """จำนวนหน้าของส่วน นับจากหน้าแรกถึงขอบเขตถัดไปที่ "ไม่ใช่หน้าของส่วนเดียวกัน" (อัปเดต 1.18)
+
+        span_of หยุดที่ขอบเขตถัดไปทุกชนิด — หน้าที่สองของกิตติกรรมประกาศที่พิมพ์หัวข้อซ้ำ (ACKNOWLEDGEMENTS บนทั้งสองหน้า)
+        ก็เป็นขอบเขต จึงนับได้ 1 หน้าแล้วไม่แจ้ง · นับตามลำดับส่วน ไม่ใช่เลขหน้าที่พิมพ์ (เจ้าของ 1 ธ.ค. 2569)
+        """
+        own = set(group)
+        nxt = [b for b in boundaries if b > group[0] and b not in own] + [first_chapter]
+        return max(1, min(nxt) - group[0])
+
     for grp_pages, gname, gmax in ((ack_pages, "กิตติกรรมประกาศ", 1),
                                     (abs_en_pages, "บทคัดย่อ (อังกฤษ)", 2),
                                     (abs_th_pages, "บทคัดย่อ (ไทย)", 2)):
-        if grp_pages:
+        if grp_pages and gname == "กิตติกรรมประกาศ":
+            # ส้มรอยืนยัน บอกจำนวนหน้าและช่วงหน้าที่พิมพ์จริง (อัปเดต 1.18 เจ้าของ 1 ธ.ค. 2569 "ถ้าเกิน 1 หน้าให้สีส้ม
+            # แจ้งเตือนไว้ ... แต่ก็ต้องแจ้งเลขหน้าด้วย") · เลขหน้าที่เลื่อนออกไปไม่ทำให้ข้ออื่นพลาด — ส่วนนำหาจากหัวข้อ
+            sp = section_span(grp_pages)
+            if sp > gmax:
+                span = page_span_text(page_ref(grp_pages[0]), page_ref(grp_pages[0] + sp - 1))
+                rep.add(ACK_LENGTH_ZONE, "front_matter", f"กิตติกรรมประกาศ ({span})",
+                        f"กิตติกรรมประกาศมี {sp} หน้า ({span})", f"กิตติกรรมประกาศต้องไม่เกิน {gmax} หน้า",
+                        f"ตัดเนื้อหาให้เหลือ {gmax} หน้า", "FRONT.ACKNOWLEDGEMENTS")
+        elif grp_pages:
             sp = span_of(grp_pages[0])
             if sp > gmax:
-                source_rule = "FRONT.ACKNOWLEDGEMENTS" if gname == "กิตติกรรมประกาศ" else "FRONT.ABSTRACT"
                 rep.add("RED", "front_matter", front_span_location(gname, page_ref(grp_pages[0])),
                         f"กินพื้นที่ {sp} หน้า", f"{gname}ต้องไม่เกิน {gmax} หน้า",
-                        "ตัดเนื้อหาให้สั้นลง", source_rule)
+                        "ตัดเนื้อหาให้สั้นลง", "FRONT.ABSTRACT")
     if abs_th_drawn is not None:
         # ส้มให้เจ้าหน้าที่ดูเอง ไม่มีข้อให้นักศึกษาแก้ (เจ้าของตัดสิน 25 พ.ย. 2569 "ขึ้นว่าไม่สามารถอ่านได้ ให้ staff ตรวจ สีส้ม")
         rep.add(UNCERTAIN_ZONE, "front_matter", f"บทคัดย่อภาษาไทย ({page_ref(abs_th_drawn)})",
@@ -11001,7 +11033,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
 
         if ack_pages and (student_name_th if thai_book else student_name):
             ack_start = ack_pages[0]
-            ack_page_indices = range(ack_start, min(ack_start + span_of(ack_start), n))
+            ack_page_indices = range(ack_start, min(ack_start + section_span(ack_pages), n))
             ack_lines = [
                 soft(line)
                 for page_idx in ack_page_indices
