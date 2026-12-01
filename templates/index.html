@@ -523,8 +523,9 @@
       <input type="hidden" name="restore_token" id="restore-token">
       <input type="hidden" name="form_state" id="form-state">
       <div id="committee-box" class="committee-box" style="display:none;">
-        <div class="committee-head">👥 <b>รายชื่อกรรมการจาก eThesis</b> (ใช้ตรวจชื่อและลำดับบนหน้าลงนาม)<br>
-          <span style="color:var(--ink-3);">อ่านจากข้อมูลนักศึกษา (pdf. จากระบบ) เท่านั้น แก้ไม่ได้ —
+        <!-- อัปเดต 1.20.1 (เจ้าของ 1 ธ.ค. 2569 "ก็แก้แค่ว่า เป็นรายชื่อชุดไหนพอ"): ไม่บอกแหล่งที่มา (eThesis หรือ MIS) บอกชุด บฑ.1 / บฑ.2 -->
+        <div class="committee-head">👥 <b>รายชื่อกรรมการ</b> (ใช้ตรวจชื่อและลำดับบนหน้าลงนาม)<br>
+          <span style="color:var(--ink-3);">อ่านจากข้อมูลที่นำเข้า แก้ไม่ได้ —
           เล่มภาษาอังกฤษระบบจะถอดชื่อเป็นอังกฤษให้เองตอนตรวจ</span></div>
         <div id="committee-summary" class="committee-summary"></div>
       </div>
@@ -606,10 +607,11 @@ function renderCommitteeSummary(committees) {
   }
   // ไม่มีรายชื่อกรรมการสอบ (หน้า MIS ไม่มี บฑ.2 — อัปเดต 1.16) ระบบไม่นับรายชื่อบนหน้าลงนาม 2 ต้องตรวจเทียบเอง
   const noExam = (committees.advisory || []).length && !(committees.exam || []).length
-    ? '<div class="committee-list"><b>กรรมการสอบ (บฑ.2)</b>ไม่มีในข้อมูลที่นำเข้า — ระบบจะไม่นับรายชื่อบนหน้าลงนาม 2 กรุณาตรวจเทียบ บฑ.2 เอง</div>'
+    // ข้อความขึ้นบรรทัดใหม่ใต้หัวชุดเหมือนแถวรายชื่อ (อัปเดต 1.20.1 — เดิมติดกับหัวชุดในบรรทัดเดียวกัน)
+    ? '<div class="committee-list"><b>กรรมการสอบ (บฑ.2)</b><div class="cm-row">ไม่มีในข้อมูลที่นำเข้า — ระบบจะไม่นับรายชื่อบนหน้าลงนาม 2 กรุณาตรวจเทียบ บฑ.2 เอง</div></div>'
     : '';
-  out.innerHTML = list('อาจารย์ที่ปรึกษา', committees.advisory)
-                + list('กรรมการสอบ', committees.exam) + noExam;
+  out.innerHTML = list('อาจารย์ที่ปรึกษา (บฑ.1)', committees.advisory)
+                + list('กรรมการสอบ (บฑ.2)', committees.exam) + noExam;
   box.style.display = '';
 }
 

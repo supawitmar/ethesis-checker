@@ -1105,9 +1105,40 @@ class Update161UploadFieldNames(unittest.TestCase):
     def test_the_source_system_is_still_called_ethesis(self):
         """ควบคุมเชิงลบ — คำว่า eThesis ที่หมายถึงระบบต้นทางคงไว้"""
         html = self.SOURCE.read_text(encoding="utf-8")
-        for kept in ("ช่องที่ระบบเติมจาก eThesis", "รายชื่อกรรมการจาก eThesis"):
+        for kept in ("ช่องที่ระบบเติมจาก eThesis",):
             self.assertIn(kept, html)
 
+
+
+class Update1201CommitteeBoxNamesTheList(unittest.TestCase):
+    """กล่องรายชื่อบอกชุด ไม่บอกแหล่งที่มา (อัปเดต 1.20.1 เจ้าของ 1 ธ.ค. 2569 "ก็แก้แค่ว่า เป็นรายชื่อชุดไหนพอ")
+
+    รายชื่อมาจากไฟล์ eThesis หรือหน้า MIS ก็ได้ (1.20) — หัวกล่องเดิม "จาก eThesis" / "pdf. จากระบบ" ผิดเมื่อมาจาก MIS
+    """
+
+    HTML = (Path(__file__).resolve().parents[1] / "templates" / "index.html").read_text(encoding="utf-8")
+
+    def test_the_heading_has_no_source(self):
+        box = self.HTML.split('<div id="committee-box"', 1)[1].split('<div id="committee-summary"', 1)[0]
+        self.assertIn("<b>รายชื่อกรรมการ</b> (ใช้ตรวจชื่อและลำดับบนหน้าลงนาม)", box)
+        self.assertIn("อ่านจากข้อมูลที่นำเข้า แก้ไม่ได้", box)
+        self.assertIn("เล่มภาษาอังกฤษระบบจะถอดชื่อเป็นอังกฤษให้เองตอนตรวจ", box)
+        for old in ("จาก eThesis", "pdf. จากระบบ", "อ่านจากข้อมูลนักศึกษา"):
+            self.assertNotIn(old, box, old)
+
+    def test_each_list_names_its_form(self):
+        script = self.HTML.split("function renderCommitteeSummary(committees) {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("list('อาจารย์ที่ปรึกษา (บฑ.1)', committees.advisory)", script)
+        self.assertIn("list('กรรมการสอบ (บฑ.2)', committees.exam)", script)
+        self.assertIn("<b>กรรมการสอบ (บฑ.2)</b><div class=\"cm-row\">ไม่มีในข้อมูลที่นำเข้า", script)    # ชื่อชุดเดียวกัน
+
+    def test_the_missing_note_is_on_its_own_line(self):
+        """ข้อความ "ไม่มีในข้อมูลที่นำเข้า" อยู่ในแถวของตัวเองใต้หัวชุด (คลาสเดียวกับแถวรายชื่อ) ไม่ติดกับหัวชุด"""
+        script = self.HTML.split("function renderCommitteeSummary(committees) {", 1)[1].split("\n}", 1)[0]
+        note = script.split("? '", 1)[1].split("'\n", 1)[0]
+        self.assertNotIn("</b>ไม่มี", note)
+        self.assertIn('<div class="cm-row">ไม่มีในข้อมูลที่นำเข้า', note)
+        self.assertIn('<div class="cm-row">', script.split("function list(", 1)[1])     # แถวรายชื่อใช้คลาสเดียวกัน
 
 class AnIncompleteFormIsNeverChecked(unittest.TestCase):
     """ไม่ครบ = ไม่ตรวจ (เจ้าหน้าที่สั่ง ก.ย. 2569 "ถ้าไม่ครบ ต้องไม่ตรวจนะ")
