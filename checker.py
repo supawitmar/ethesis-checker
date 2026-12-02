@@ -11944,10 +11944,11 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
 
     # ฟ้องหัวข้อ LIST OF ... ที่สะกดผิด เฉพาะที่กฎ FRONT.TOC_CONTENT ไม่ได้ฟ้องไปแล้ว
     # ต้องอยู่ท้ายสุด เพราะกฎนั้นทำงานหลังบล็อกที่เก็บรายการนี้ไว้
+    # อัปเดต 1.21.2 (เจ้าของ 2 ธ.ค. 2569 "ส้มด้วย"): สะกดหัวข้อในสารบัญผิด เล่มอังกฤษก็ส้มรอยืนยันเหมือนเล่มไทย (1.21.1) ถ้อยคำเดิม
     for _idx, _visible, _expected, _compared in toc_list_typos:
-        rep.add("RED", "front_matter", f"สารบัญ ({page_ref(_idx)})",
+        rep.add(TOC_HEADING_SPELLING_ZONE, "front_matter", f"สารบัญ ({page_ref(_idx)})",
                 mismatch_detail("หัวข้อสารบัญ", _compared, _expected),
-                f'ควรเป็น "{_expected}"', "แก้การสะกดหัวข้อสารบัญ", "FRONT.TOC")
+                f'ควรเป็น "{_expected}"', "แก้การสะกดหัวข้อสารบัญ", "FRONT.TOC_HEADING_SPELLING")
 
     _p("สรุปผล")
     return check_result(

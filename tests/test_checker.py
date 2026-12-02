@@ -5554,7 +5554,7 @@ class OneMisspelledTocHeadingIsOneFinding(unittest.TestCase):
         source = inspect.getsource(checker_module.run_check)
         tail = source.split("for _idx, _visible, _expected, _compared in toc_list_typos:",
                             1)[1][:400]
-        self.assertIn('"FRONT.TOC"', tail)
+        self.assertIn('"FRONT.TOC_HEADING_SPELLING"', tail)     # ส้ม ตั้งแต่ 1.21.2 (เดิม FRONT.TOC แดง)
         self.assertIn("แก้การสะกดหัวข้อสารบัญ", tail)
 
 
@@ -15306,4 +15306,53 @@ class Update1211TocHeadingSpellingIsOrange(unittest.TestCase):
                 'แก้ตัวสะกดในสารบัญเป็น "หัวข้อมาตรฐานสมมติ"', "FRONT.TOC_HEADING_SPELLING")
         [item] = rep.zones["ORANGE"]
         self.assertEqual(checker_module.sheet_columns_of(item), {"LoC"})
+
+
+class Update1212EnglishTocHeadingSpellingIsOrange(unittest.TestCase):
+    """หัวข้อ LIST OF … ในสารบัญสะกดผิด = ส้ม FRONT.TOC_HEADING_SPELLING เหมือนเล่มไทย (อัปเดต 1.21.2 เจ้าของ 2 ธ.ค. 2569
+    "ส้มด้วย") · ถ้อยคำเดิม · ทุกโหมด · ข้อมูลสมมติ"""
+
+    BODY = Update115OneLineChapterHeading.BODY
+
+    def _run(self, entry, mode="free"):
+        import tempfile
+        toc = [(300, 800, "iii", 12, False), (230, 770, "TABLE OF CONTENTS", 12, True),
+               (72, 740, entry, 12, False), (72, 724, "CHAPTER 1 INTRODUCTION 1", 12, False),
+               (72, 708, "CHAPTER 2 METHODS 2", 12, False)]
+        lot = [(300, 800, "iv", 12, False), (240, 770, "LIST OF TABLES", 12, True),
+               (72, 740, "Table 1.1 A made-up table 1", 12, False)]
+        pages = [toc, lot]
+        for number, (head, title) in enumerate((("CHAPTER 1", "INTRODUCTION"), ("CHAPTER 2", "METHODS")), start=1):
+            pages.append([(300, 800, str(number), 12, False), (255, 770, head, 14, True), (240, 752, title, 14, True),
+                          *[(72, 720 - 16 * k, self.BODY, 12, False) for k in range(3)]])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_styled_lines(pages))
+            result = checker_module.run_check(str(path), None, mode)
+        return [dict(i, zone=zone) for zone in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][zone]
+                if "TOC" in i["rule_id"]]
+
+    def test_a_misspelled_list_heading_is_orange_with_the_old_wording(self):
+        for mode in ("free", "strict"):
+            [item] = self._run("LIST OF TABLESS iv", mode)
+            self.assertEqual((item["zone"], item["rule_id"]), ("ORANGE", "FRONT.TOC_HEADING_SPELLING"), mode)
+            self.assertEqual(item["location"], "สารบัญ (หน้า iii)")
+            self.assertTrue(str(item["found"]).startswith('หัวข้อสารบัญในเล่มเขียนว่า "LIST OF TABLESS"'), item["found"])
+            self.assertEqual(item["expected"], 'ควรเป็น "LIST OF TABLES"')
+            self.assertEqual(item["fix"], "แก้การสะกดหัวข้อสารบัญ")
+            self.assertEqual(checker_module.sheet_columns_of(item), {"LoC"})
+        for entry in ("LIST OF TABEL iv", "LIST OF TABLES (If any) iv"):
+            self.assertEqual([(i["zone"], i["rule_id"]) for i in self._run(entry)],
+                             [("ORANGE", "FRONT.TOC_HEADING_SPELLING")], entry)
+
+    def test_a_correct_heading_has_no_item(self):
+        self.assertEqual(self._run("LIST OF TABLES iv"), [])
+
+    def test_no_red_is_left_for_toc_heading_spelling(self):
+        source = inspect.getsource(checker_module.run_check)
+        block = source.split("for _idx, _visible, _expected, _compared in toc_list_typos:", 1)[1].split("_p(", 1)[0]
+        self.assertIn("TOC_HEADING_SPELLING_ZONE", block)
+        self.assertIn('"FRONT.TOC_HEADING_SPELLING"', block)
+        self.assertNotIn('"RED"', block)
+        self.assertIn("1.21.2", __import__("ethesis_rules").RULE_CATALOG["FRONT.TOC_HEADING_SPELLING"]["references"][-1])
 
