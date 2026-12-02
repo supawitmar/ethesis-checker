@@ -619,5 +619,51 @@ class Update120MisExamCommittee(unittest.TestCase):
         self.assertEqual(data["committees"]["exam"], self.EXAM_LIST)
 
 
+class Update1203MisPasteWithoutTheIdLabel(unittest.TestCase):
+    """ข้อความที่วางขึ้นต้นด้วยรหัสนักศึกษาเปล่า ๆ ไม่มีป้าย (อัปเดต 1.20.3 เจ้าของ 2 ธ.ค. 2569
+    "ระบบ มันไม่ยอมอ่านและเติมข้อมูลลงฟอร์มให้") — แถวปุ่มเป็น "Submit…HyperLink" · ข้อมูลสมมติจากโครง 1.20"""
+
+    PROFILE = (Update120MisExamCommittee.PROFILE
+               .replace("รหัสนักศึกษา :\t6599999 GRXX/M\n", "6599999 GRXX/M\t\n")
+               .replace("ส่ง\tส่ง\tส่ง\tส่ง\tส่ง\tส่ง\n", "Submit\tSubmit\tSubmit\tSubmit\tSubmit\tSubmit\n")
+               .replace("ส่ง\tส่ง\tส่ง\tส่ง\tส่ง\tHyperLink\n", "Submit\tSubmit\tSubmit\tSubmit\tSubmit\tHyperLink\n"))
+    EXAM = Update120MisExamCommittee.EXAM
+
+    def _parse(self, text):
+        from ethesis_import import parse_mis_profile
+        return parse_mis_profile(text)
+
+    def test_the_bare_id_on_the_first_line_is_read(self):
+        self.assertTrue(self.PROFILE.startswith("6599999 GRXX/M\t\n"))
+        labelled = self._parse(Update120MisExamCommittee.PROFILE + self.EXAM)
+        for text in (self.PROFILE + self.EXAM, self.EXAM + self.PROFILE, "\n\n" + self.PROFILE):
+            data = self._parse(text)
+            self.assertEqual(data["student_id"], "6599999 GRXX/M")
+            expected = dict(labelled)
+            if "ประธานสอบ" not in text:
+                expected["committees"] = dict(labelled["committees"], exam=[])
+            self.assertEqual(data, expected)                      # ทุกช่องเท่ากับข้อความที่มีป้าย
+        self.assertEqual(self._parse(self.PROFILE)["committees"]["exam"], [])
+
+    def test_the_submit_rows_are_no_value(self):
+        data = self._parse(self.PROFILE + self.EXAM)
+        flat = repr(data)
+        self.assertNotIn("Submit", flat)
+        self.assertNotIn("HyperLink", flat)
+
+    def test_an_id_that_is_not_the_opening_line_is_not_taken(self):
+        """รหัสกลางข้อความ · บรรทัดแรกที่มีข้อความอื่นปน · เลข 7 หลักไม่มีรหัสหลักสูตร = ไม่ใช่รหัสนักศึกษา"""
+        body = self.PROFILE.split("\n", 1)[1]
+        for text in ("ประวัตินักศึกษา\n" + self.PROFILE,                          # รหัสไม่ใช่บรรทัดแรก
+                     body + "6599999 GRXX/M\n",                                   # รหัสอยู่ท้าย
+                     "รหัส 6599999 GRXX/M ของนักศึกษา\n" + body,                  # มีข้อความอื่นในบรรทัด
+                     "6599999\n" + body):                                         # ไม่มีรหัสหลักสูตร
+            data = self._parse(text)
+            self.assertNotIn("student_id", data, text[:40])
+
+    def test_the_other_labels_are_still_needed(self):
+        self.assertEqual(self._parse("6599999 GRXX/M\nชื่อ - นามสกุล :\tนายสมมติ ตัวอย่าง\n"), {})
+        self.assertEqual(self._parse("6599999 GRXX/M\n"), {})
+
 if __name__ == "__main__":
     unittest.main()

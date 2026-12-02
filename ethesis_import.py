@@ -648,6 +648,10 @@ _MIS_EXAM_LABEL = re.compile(
     r'(?P<ext>\s*\(?\s*(?:ผู้ทรงคุณวุฒิ)?ภายนอก\s*\)?)?'
     r'(?=[\s:：]|$)[\s:：]*(?P<rest>.*)$')
 # ชื่อกรรมการบรรทัดถัดไปขึ้นต้นด้วยตำแหน่งวิชาการ (_MIS_PERSON_START) หรือคำนำหน้านาม
+# รหัสนักศึกษาที่ไม่มีป้าย (อัปเดต 1.20.3 เจ้าของ 2 ธ.ค. 2569 "ระบบ มันไม่ยอมอ่านและเติมข้อมูลลงฟอร์มให้"): คัดลอกแล้วป้าย
+# "รหัสนักศึกษา :" ไม่ติดมา บรรทัดแรกเป็น "6838680 GRBS/M<แท็บ>" — รับเฉพาะเมื่อทั้งบรรทัดคือรหัส (7 หลัก + รหัสหลักสูตร)
+# และเป็นบรรทัดแรกที่ไม่ว่างของหน้าประวัติ ไม่รับรหัสที่โผล่กลางเนื้อหา
+_MIS_BARE_STUDENT_ID = re.compile(r'(\d{7})\s+([A-Z]{2,8}/[A-Z])')
 _MIS_HONORIFIC_START = re.compile(r'^\s*(?:นางสาว|นาง|นาย|น\.ส\.|(?:Mr|Mrs|Ms|Miss)\b\.?)')
 
 
@@ -853,6 +857,11 @@ def parse_mis_profile(text):
         if value and key not in first:
             first[key] = (value, index)
     student_id = _student_id(first.get('student_id', ('', 0))[0])
+    if not student_id:
+        opening = next((line.strip() for line in lines if line.strip()), '')
+        bare = _MIS_BARE_STUDENT_ID.fullmatch(opening)
+        if bare:
+            student_id = f'{bare.group(1)} {bare.group(2)}'
     if not student_id or len([key for key in first if key != 'student_id']) < 2:
         return {'committees': {'advisory': [], 'exam': exam}} if exam else {}
 
