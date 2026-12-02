@@ -15266,3 +15266,44 @@ class Update121LongTocTitles(unittest.TestCase):
         self.assertEqual(overflow("CHAPTER 2 METHODS 7", ["Background of the method 7"]), ("", None))  # มีเลขหน้าแล้ว
         self.assertEqual(overflow("CHAPTER 2 A", ["B", "C", "D 7"]), ("B C", None))             # ไม่เกิน 2 บรรทัด
 
+
+class Update1211TocHeadingSpellingIsOrange(unittest.TestCase):
+    """หัวข้อส่วนนำ/ส่วนท้ายในสารบัญสะกดผิด = ส้มรอยืนยัน ทุกกรณี ถ้อยคำเดิม (อัปเดต 1.21.1 เจ้าของ 2 ธ.ค. 2569
+    "ในความเห็นของผม ข้อ 1 ปรับเป็นสีส้มดีกว่าไหม … ความหมายมันก็เหมือนกัน") · ข้อมูลสมมติ"""
+
+    SOURCE = inspect.getsource(checker_module.run_check)
+
+    def test_the_rule_is_orange_in_the_catalogue(self):
+        catalog = __import__("ethesis_rules").RULE_CATALOG
+        self.assertEqual(catalog["FRONT.TOC_HEADING_SPELLING"]["failure_zone"], "ORANGE")
+        self.assertIn("ปรับเป็นสีส้มดีกว่าไหม", catalog["FRONT.TOC_HEADING_SPELLING"]["references"][0])
+        self.assertEqual(checker_module.TOC_HEADING_SPELLING_ZONE, "ORANGE")
+        self.assertNotIn("failure_zone", catalog["FRONT.TOC_CONTENT"])          # ข้ออื่นของ TOC_CONTENT ยังแดง
+
+    def test_the_misspelled_heading_uses_it_with_the_old_wording(self):
+        block = self.SOURCE.split("typo = _toc_misspelled_heading(toc_lines, section_label)", 1)[1].split("continue", 1)[0]
+        self.assertIn("found_msg = f'สารบัญสะกดหัวข้อนี้ผิด เขียนว่า \"{head}\"'", block)
+        self.assertIn("TOC_HEADING_SPELLING_ZONE, \"front_matter\", f\"สารบัญ ({page_ref(typo_idx)})\"", block)
+        self.assertIn("f'หัวข้อในสารบัญต้องสะกดว่า \"{section_label}\"'", block)
+        self.assertIn("f'แก้ตัวสะกดในสารบัญเป็น \"{section_label}\"'", block)
+        self.assertIn('"FRONT.TOC_HEADING_SPELLING"', block)
+        self.assertNotIn('"RED"', block)
+
+    def test_a_missing_heading_stays_red(self):
+        missing = self.SOURCE.split('f"เล่มมี{section_label}', 1)[0].rsplit("rep.add(", 1)[1]
+        self.assertIn('"RED", "front_matter"', missing)
+
+    def test_the_reader_matches_the_real_case(self):
+        """เล่มจริง: สารบัญ "คำอธิบายสัญลักษณ์และคำย่อ" กับหัวข้อ "คำอธิบายสัญลักษณ์/คำย่อ" — ตัวอ่านเดิมจับเป็นสะกดต่าง"""
+        lines = [(0, "สารบัญ"), (0, "คำอธิบายสัญลักษณ์และคำย่อสมมติ ซ"), (0, "บทที่ 1 บทนำ 1")]
+        self.assertEqual(checker_module._toc_misspelled_heading(lines, "คำอธิบายสัญลักษณ์/คำย่อสมมติ"),
+                         ("คำอธิบายสัญลักษณ์และคำย่อสมมติ", 0))
+
+    def test_an_orange_item_is_pending_in_the_summary_and_ticks_the_contents_column(self):
+        rep = checker_module.Report()
+        rep.add(checker_module.TOC_HEADING_SPELLING_ZONE, "front_matter", "สารบัญ (หน้า ซ)",
+                'สารบัญสะกดหัวข้อนี้ผิด เขียนว่า "หัวข้อสมมติ"', 'หัวข้อในสารบัญต้องสะกดว่า "หัวข้อมาตรฐานสมมติ"',
+                'แก้ตัวสะกดในสารบัญเป็น "หัวข้อมาตรฐานสมมติ"', "FRONT.TOC_HEADING_SPELLING")
+        [item] = rep.zones["ORANGE"]
+        self.assertEqual(checker_module.sheet_columns_of(item), {"LoC"})
+

@@ -62,6 +62,8 @@ DEGREE_PREFIX_ZONE = rule_zone("FORM.DEGREE_PREFIX", "ORANGE")
 CHAPTER_HEADING_LINES_ZONE = rule_zone("BODY.CHAPTER_HEADING_LINES", "ORANGE")
 # อัปเดต 1.21 (เจ้าของ 2 ธ.ค. 2569): สารบัญเขียนเลขบทแยกบรรทัดกับชื่อบท = ส้ม ข้อเดียวต่อสารบัญ ทุกโหมด
 TOC_CHAPTER_LINES_ZONE = rule_zone("FRONT.TOC_CHAPTER_LINES", "ORANGE")
+# อัปเดต 1.21.1 (เจ้าของ 2 ธ.ค. 2569): หัวข้อส่วนนำ/ส่วนท้ายในสารบัญสะกดผิด = ส้มรอยืนยัน ทุกกรณี (เดิมแดง FRONT.TOC_CONTENT)
+TOC_HEADING_SPELLING_ZONE = rule_zone("FRONT.TOC_HEADING_SPELLING", "ORANGE")
 # ชื่อบทในสารบัญกับในเนื้อหาไม่ตรงกัน: โหมด free = ส้มรอยืนยัน ให้เจ้าหน้าที่ดูด้วยตา · strict = แดง (กฎ FRONT.TOC)
 TOC_TITLE_FREE_ZONE = "ORANGE"
 CHAPTER_NEW_PAGE_ZONE = rule_zone("BODY.CHAPTER_NEW_PAGE", "RED")
@@ -11836,11 +11838,11 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                         toc_typos_reported.add(norm(head))
                         found_msg = found_with_diff(found_msg, analyze_diff(head, section_label))
                         rep.add(
-                            "RED", "front_matter", f"สารบัญ ({page_ref(typo_idx)})",
+                            TOC_HEADING_SPELLING_ZONE, "front_matter", f"สารบัญ ({page_ref(typo_idx)})",
                             found_msg,
                             f'หัวข้อในสารบัญต้องสะกดว่า "{section_label}"',
                             f'แก้ตัวสะกดในสารบัญเป็น "{section_label}"',
-                            "FRONT.TOC_CONTENT",
+                            "FRONT.TOC_HEADING_SPELLING",
                         )
                         continue
                     # หัวข้อทุกตัวในชุดนี้ "มีอยู่ในเล่ม" แล้ว (หาเจอจากหน้าจริง) จึงบอกแบบนั้น
