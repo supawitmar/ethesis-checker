@@ -15049,7 +15049,9 @@ class Update1204TocChapterNumberOnItsOwnLine(unittest.TestCase):
 
     @staticmethod
     def _toc_items(issues):
-        return [(i["rule_id"], str(i["found"])) for i in issues if i["rule_id"].startswith("FRONT.TOC")]
+        # ข้อส้มรูปแบบสารบัญ (FRONT.TOC_CHAPTER_LINES อัปเดต 1.21) แยกตรวจใน Update121 — ที่นี่ดูเรื่องอ่านรายการบทได้
+        return [(i["rule_id"], str(i["found"])) for i in issues
+                if i["rule_id"].startswith("FRONT.TOC") and i["rule_id"] != "FRONT.TOC_CHAPTER_LINES"]
 
     def test_a_book_whose_contents_split_the_chapter_number(self):
         issues = self._run(["CHAPTER 1", "INTRODUCTION 1", "CHAPTER 2", "METHODS 2"])
@@ -15075,4 +15077,192 @@ class Update1204TocChapterNumberOnItsOwnLine(unittest.TestCase):
         issues = self._run(["CHAPTER 1", "1.1 Background 1", "CHAPTER 2", "2.1 Design 2"])
         self.assertTrue([found for _rule, found in self._toc_items(issues)
                          if found.startswith("ชื่อบทในสารบัญมีเพียงเลขบท")], issues)
+
+
+class Update121TocSplitLinesAndFreeTitles(unittest.TestCase):
+    """อัปเดต 1.21 (เจ้าของ 2 ธ.ค. 2569) · ข้อมูลสมมติ
+    "การที่ชื่อบทในหน้าสารบัญแบ่งออกเป็น 2 บรรทัดตามกรณีนี้ ให้แจ้งสีส้มไว้ก่อน" → FRONT.TOC_CHAPTER_LINES ส้ม ข้อเดียวต่อสารบัญ ทุกโหมด
+    "ส่วนการที่ชื่อบทไม่ตรงกันในเล่ม สำหรับกลุ่มที่ตรวจด้วยเงื่อนไข free ให้ส้มก่อน" → ชื่อบทสารบัญ↔เนื้อหา โหมด free ส้ม · strict แดง"""
+
+    BODY = Update115OneLineChapterHeading.BODY
+
+    def _run(self, toc_pages, chapters=(("CHAPTER 1", "INTRODUCTION"), ("CHAPTER 2", "METHODS")), mode="free"):
+        import tempfile
+        pages = []
+        for label, head, rows in toc_pages:
+            toc = [(300, 800, label, 12, False), (230, 770, head, 12, True)]
+            toc += [(72, 740 - 16 * k, text, 12, False) for k, text in enumerate(rows)]
+            pages.append(toc)
+        for number, (head, title) in enumerate(chapters, start=1):
+            pages.append([(300, 800, str(number), 12, False), (255, 770, head, 14, True), (240, 752, title, 14, True),
+                          *[(72, 720 - 16 * k, self.BODY, 12, False) for k in range(3)]])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_styled_lines(pages))
+            result = checker_module.run_check(str(path), None, mode)
+        return [dict(i, zone=zone) for zone in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][zone]]
+
+    SPLIT = [("iii", "TABLE OF CONTENTS", ["CHAPTER 1", "INTRODUCTION 1", "CHAPTER 2", "METHODS 2"])]
+
+    @staticmethod
+    def _lines(issues):
+        return [i for i in issues if i["rule_id"] == "FRONT.TOC_CHAPTER_LINES"]
+
+    # ---------- ข้อ 1 สารบัญเขียนเลขบทแยกบรรทัด ----------
+    def test_one_orange_item_for_the_contents(self):
+        for mode in ("free", "strict"):
+            [item] = self._lines(self._run(self.SPLIT, mode=mode))
+            self.assertEqual(item["zone"], "ORANGE", mode)
+            self.assertEqual(item["location"], "สารบัญ (หน้า iii): บทที่ 1, บทที่ 2")
+            self.assertEqual(item["found"], 'ในสารบัญ เลขบท ("CHAPTER N") กับชื่อบทถูกแยกไว้คนละบรรทัด')
+            self.assertEqual(item["expected"], 'ตาม template สารบัญต้องเขียนเลขบท ชื่อบท และเลขหน้าไว้ในบรรทัดเดียวกัน '
+                                               '(เช่น "CHAPTER 1 INTRODUCTION ..... 1")')
+            self.assertEqual(item["fix"], 'ย้ายชื่อบทขึ้นไปต่อท้าย "CHAPTER N" ให้อยู่บรรทัดเดียวกัน')
+            # expected ไม่ลงท้ายด้วยเครื่องหมายคำพูด — ข้อความสรุปใช้ประโยคเต็ม ไม่ตัดเหลือแค่ตัวอย่าง
+            self.assertEqual(checker_module._corrected_value(item), "")
+            sentence = checker_module._summary_sentence(item)
+            self.assertIn("ตาม template สารบัญต้องเขียนเลขบท ชื่อบท และเลขหน้าไว้ในบรรทัดเดียวกัน", sentence)
+        self.assertEqual(__import__("ethesis_rules").RULE_CATALOG["FRONT.TOC_CHAPTER_LINES"]["failure_zone"], "ORANGE")
+
+    def test_only_the_split_chapters_are_named(self):
+        issues = self._run([("iii", "TABLE OF CONTENTS", ["CHAPTER 1 INTRODUCTION 1", "CHAPTER 2", "METHODS 2"])])
+        [item] = self._lines(issues)
+        self.assertEqual(item["location"], "สารบัญ (หน้า iii): บทที่ 2")
+        # สารบัญบรรทัดเดียวตาม template = ไม่มีข้อนี้ · ตามด้วยหัวข้อย่อย = ข้อเดิม "มีเพียงเลขบท" ไม่ใช่ข้อนี้
+        self.assertEqual(self._lines(self._run([("iii", "TABLE OF CONTENTS",
+                                                 ["CHAPTER 1 INTRODUCTION 1", "CHAPTER 2 METHODS 2"])])), [])
+        self.assertEqual(self._lines(self._run([("iii", "TABLE OF CONTENTS",
+                                                 ["CHAPTER 1", "1.1 Background 1", "CHAPTER 2", "2.1 Design 2"])])), [])
+
+    def test_every_contents_page_is_named(self):
+        issues = self._run([("iii", "TABLE OF CONTENTS", ["ACKNOWLEDGEMENTS ii", "CHAPTER 1", "INTRODUCTION 1"]),
+                            ("iv", "TABLE OF CONTENTS (Cont.)", ["CHAPTER 2", "METHODS 2", "REFERENCES 3"])])
+        [item] = self._lines(issues)
+        self.assertEqual(item["location"], "สารบัญ (หน้า iii และ หน้า iv): บทที่ 1, บทที่ 2")
+
+    def test_the_wording_for_a_thai_book_and_the_english_report(self):
+        source = inspect.getsource(checker_module.run_check)
+        self.assertIn('_english = all(norm(printed).startswith("CHAPTER")', source)
+        self.assertIn('"CHAPTER 1 INTRODUCTION ..... 1" if _english else "บทที่ 1 บทนำ ..... 1"', source)
+        import tools.check_i18n as i18n
+        _block, pairs = i18n.load_tr()
+        for thai, english in (
+                ("สารบัญ (หน้า ช): บทที่ 1, บทที่ 2, บทที่ 3", "Table of contents (page ช): Chapter 1, Chapter 2, Chapter 3"),
+                ("สารบัญ (หน้า ช และ หน้า ซ): บทที่ 5, บทที่ 6", "Table of contents (page ช and page ซ): Chapter 5, Chapter 6"),
+                ("สารบัญ (หน้าไม่ระบุเลข (แผ่นที่ 8 ของไฟล์)): บทที่ 1",
+                 "Table of contents (page with no page number (sheet 8 of the file)): Chapter 1"),
+                ('ในสารบัญ เลขบท ("บทที่ N") กับชื่อบทถูกแยกไว้คนละบรรทัด',
+                 'In the table of contents, the chapter number ("บทที่ N") and the chapter title are on separate lines'),
+                ('ตาม template สารบัญต้องเขียนเลขบท ชื่อบท และเลขหน้าไว้ในบรรทัดเดียวกัน (เช่น "บทที่ 1 บทนำ ..... 1")',
+                 'As in the template, the table of contents must give the chapter number, the chapter title and the page '
+                 'number on the same line (e.g. "บทที่ 1 บทนำ ..... 1")'),
+                ('ตาม template สารบัญต้องเขียนเลขบท ชื่อบท และเลขหน้าไว้ในบรรทัดเดียวกัน (เช่น "CHAPTER 1 INTRODUCTION ..... 1")',
+                 'As in the template, the table of contents must give the chapter number, the chapter title and the page '
+                 'number on the same line (e.g. "CHAPTER 1 INTRODUCTION ..... 1")'),
+                ('ย้ายชื่อบทขึ้นไปต่อท้าย "บทที่ N" ให้อยู่บรรทัดเดียวกัน',
+                 'Move the chapter title up to follow "บทที่ N" on the same line')):
+            self.assertIsNotNone(i18n.tr_whole(thai, pairs), thai)
+            self.assertEqual(i18n.tr_en(thai, pairs), english)
+
+    def test_the_sheet_ticks_the_contents_column_once_confirmed(self):
+        [item] = self._lines(self._run(self.SPLIT))
+        self.assertEqual(checker_module.sheet_columns_of(item), {"LoC"})
+        self.assertEqual(checker_module.summary_section(item), "สารบัญ")
+
+    # ---------- ข้อ 2 ชื่อบทไม่ตรงกัน โหมด free = ส้ม ----------
+    def test_a_title_mismatch_is_orange_in_free_mode(self):
+        toc = [("iii", "TABLE OF CONTENTS", ["CHAPTER 1 INTRODUCTION 1", "CHAPTER 2 RESEARCH METHODS 2"])]
+        titles = [i for i in self._run(toc) if i["rule_id"] == "FRONT.TOC"]
+        self.assertTrue(titles)
+        self.assertEqual({i["zone"] for i in titles}, {"ORANGE"}, titles)
+        self.assertTrue(all("ชื่อบท" in str(i["found"]) for i in titles), titles)
+
+    def test_the_chapter_count_stays_red_in_free_mode(self):
+        toc = [("iii", "TABLE OF CONTENTS", ["CHAPTER 1 INTRODUCTION 1", "CHAPTER 2 METHODS 2", "CHAPTER 3 RESULTS 3"])]
+        counts = [i for i in self._run(toc) if i["rule_id"] == "FRONT.TOC" and "สารบัญมี 3 บท" in str(i["found"])]
+        self.assertEqual([i["zone"] for i in counts], ["RED"])
+
+    def test_strict_mode_keeps_red(self):
+        source = inspect.getsource(checker_module.run_check)
+        self.assertIn('_toc_title_zone = TOC_TITLE_FREE_ZONE if chapters_mode == "free" else "RED"', source)
+        self.assertEqual(source.count("rep.add(_toc_title_zone,"), 2)       # ข้อชื่อไม่ตรงทั้งสองรูป
+        toc = [("iii", "TABLE OF CONTENTS", ["CHAPTER 1 INTRODUCTION 1", "CHAPTER 2 RESEARCH METHODS 2"])]
+        strict = [i for i in self._run(toc, mode="strict") if i["rule_id"] in ("FRONT.TOC", "BODY.OPTION1")]
+        self.assertTrue(strict)
+        self.assertEqual({i["zone"] for i in strict}, {"RED"}, strict)
+
+
+class Update121LongTocTitles(unittest.TestCase):
+    """ชื่อบทยาวในสารบัญต่อ 1-2 บรรทัด ไม่ใช่ "เลขบทแยกบรรทัด" (อัปเดต 1.21 เจ้าของ 2 ธ.ค. 2569
+    "หากชื่อบทยาวมากจนเกิน 1-2 บรรทัด มันจะแจ้งไหม ซึ่งถ้าแบบนั้นก็ไม่ผิด") · ข้อมูลสมมติ
+    ไม่มีส้ม FRONT.TOC_CHAPTER_LINES · อ่านชื่อเต็ม (ไม่มีข้อชื่อไม่ตรงเมื่อรวมแล้วตรงเนื้อหา) · เลขหน้าบรรทัดสุดท้าย (ไม่มี "ไม่มีเลขหน้า")"""
+
+    BODY = Update115OneLineChapterHeading.BODY
+
+    def _run(self, toc_rows, chapter2_title, mode="free"):
+        import tempfile
+        toc = [(300, 800, "iii", 12, False), (230, 770, "TABLE OF CONTENTS", 12, True)]
+        toc += [(72, 740 - 16 * k, text, 12, False) for k, text in enumerate(["CHAPTER 1 INTRODUCTION 1", *toc_rows])]
+        pages = [toc]
+        for number, (head, titles) in enumerate((("CHAPTER 1", ["INTRODUCTION"]), ("CHAPTER 2", chapter2_title)), start=1):
+            rows = [(300, 800, str(number), 12, False), (255, 770, head, 14, True)]
+            rows += [(150, 752 - 18 * k, t, 14, True) for k, t in enumerate(titles)]
+            rows += [(72, 680 - 16 * k, self.BODY, 12, False) for k in range(3)]
+            pages.append(rows)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_styled_lines(pages))
+            result = checker_module.run_check(str(path), None, mode)
+        return [dict(i, zone=zone) for zone in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][zone]
+                if i["rule_id"].startswith("FRONT.TOC")]
+
+    LONG = "RESEARCH DESIGN AND METHODS OF THE MADE-UP STUDY IN A SMALL MADE-UP TOWN"
+
+    def test_a_title_that_runs_on_for_one_or_two_lines(self):
+        for toc_rows in (["CHAPTER 2 RESEARCH DESIGN AND METHODS OF THE", "MADE-UP STUDY IN A SMALL MADE-UP TOWN 2"],
+                         ["CHAPTER 2 RESEARCH DESIGN AND METHODS", "OF THE MADE-UP STUDY IN A", "SMALL MADE-UP TOWN 2"]):
+            for body in ([self.LONG], ["RESEARCH DESIGN AND METHODS OF THE MADE-UP", "STUDY IN A SMALL MADE-UP TOWN"]):
+                for mode in ("free", "strict"):
+                    self.assertEqual(self._run(toc_rows, body, mode), [], (toc_rows, body, mode))
+
+    def test_the_page_number_on_the_first_line(self):
+        """เลขหน้าอยู่บรรทัดแรก ชื่อบทต่อบรรทัดถัดไปไม่มีเลขหน้า — บรรทัดต่อไม่เป็นรายการใหม่ ไม่ "ไม่มีเลขหน้า" """
+        for toc_rows in (["CHAPTER 2 RESEARCH DESIGN AND METHODS OF THE 2", "MADE-UP STUDY IN A SMALL MADE-UP TOWN"],
+                         ["CHAPTER 2 RESEARCH DESIGN AND METHODS 2", "OF THE MADE-UP STUDY IN A", "SMALL MADE-UP TOWN"]):
+            self.assertEqual(self._run(toc_rows, [self.LONG]), [], toc_rows)
+
+    def test_a_long_title_that_really_differs_is_still_reported(self):
+        items = self._run(["CHAPTER 2 RESEARCH DESIGN AND METHODS", "OF THE MADE-UP STUDY IN A", "BIG MADE-UP CITY 2"],
+                          [self.LONG])
+        self.assertTrue([i for i in items if i["rule_id"] == "FRONT.TOC" and "ชื่อบท" in str(i["found"])], items)
+        self.assertFalse([i for i in items if i["rule_id"] in ("FRONT.TOC_CHAPTER_LINES", "FRONT.TOC_PAGE_REF")], items)
+
+    def test_thai_titles_at_the_reader_level(self):
+        """PDF สมมติพิมพ์ได้แค่อักษรละติน — ไทยทดสอบที่ตัวอ่านโดยตรง (บรรทัดตามที่ตัวอ่านเห็นหลังตัดจุดนำ)"""
+        overflow, joined = checker_module.toc_title_overflow, checker_module.toc_title_joined
+        split = checker_module.toc_split_chapter
+        # เลขหน้าบรรทัดแรก ชื่อต่อบรรทัดถัดไป (ตัวอย่างของเจ้าของ)
+        first = "บทที่ 2 การทบทวนวรรณกรรม แนวคิด ทฤษฎี และงานวิจัย 7"
+        rest = "ที่เกี่ยวข้องกับการพัฒนาระบบสมมติ"
+        body = "การทบทวนวรรณกรรม แนวคิด ทฤษฎี และงานวิจัยที่เกี่ยวข้องกับการพัฒนาระบบสมมติ"
+        self.assertEqual(split(first, rest), "")
+        self.assertEqual(overflow(first, [rest, "2.1 แนวคิดสมมติ 8"]), (rest, None))
+        self.assertEqual(checker_module.norm(joined(checker_module._toc_chapter_title(first), rest, body)),
+                         checker_module.norm(body))
+        # ชื่อต่อ 2 บรรทัด เลขหน้าบรรทัดสุดท้าย
+        lines = ["บทที่ 2 การทบทวนวรรณกรรม แนวคิด", "ทฤษฎี และงานวิจัยที่เกี่ยวข้อง", "กับการพัฒนาระบบสมมติ 7"]
+        self.assertEqual(split(lines[0], lines[1]), "")
+        text, page = overflow(lines[0], lines[1:])
+        self.assertEqual(page, 7)
+        self.assertEqual(checker_module.norm(joined(checker_module._toc_chapter_title(lines[0]), text,
+                                                    "การทบทวนวรรณกรรม แนวคิด ทฤษฎี และงานวิจัยที่เกี่ยวข้องกับการพัฒนาระบบสมมติ")),
+                         checker_module.norm("การทบทวนวรรณกรรม แนวคิด ทฤษฎี และงานวิจัยที่เกี่ยวข้องกับการพัฒนาระบบสมมติ"))
+
+    def test_what_is_not_a_continuation(self):
+        overflow = checker_module.toc_title_overflow
+        self.assertEqual(overflow("CHAPTER 2 METHODS", ["2.1 Design 7"]), ("", None))           # หัวข้อย่อย
+        self.assertEqual(overflow("CHAPTER 2 METHODS", ["CHAPTER 3 RESULTS 9"]), ("", None))   # บทถัดไป
+        self.assertEqual(overflow("CHAPTER 5 SUMMARY", ["REFERENCES 40"]), ("", None))         # ส่วนอื่นของเล่ม
+        self.assertEqual(overflow("CHAPTER 2 METHODS 7", ["Background of the method 7"]), ("", None))  # มีเลขหน้าแล้ว
+        self.assertEqual(overflow("CHAPTER 2 A", ["B", "C", "D 7"]), ("B C", None))             # ไม่เกิน 2 บรรทัด
 

@@ -918,6 +918,16 @@ var TR = [
    'The chapter heading has $1 and the chapter title on the same line, aligned left instead of centred'],
   [/^หัวบทเขียน ("[^"]*") กับชื่อบทในบรรทัดเดียวกัน \(บทที่ ([\d,–\s]+) ชิดซ้าย ไม่อยู่กึ่งกลาง\)$/g,
    'The chapter heading has $1 and the chapter title on the same line (chapter $2 aligned left instead of centred)'],
+  // อัปเดต 1.21: สารบัญเขียนเลขบทแยกบรรทัดกับชื่อบท (FRONT.TOC_CHAPTER_LINES)
+  [/^สารบัญ \((.+)\): (บทที่ \d+(?:, บทที่ \d+)*)$/g, 'Table of contents ($1): $2'],
+  [/^(บทที่ \d+), (บทที่ \d+(?:, บทที่ \d+)*)$/g, '$1, $2'],
+  [/^((?:หน้า [^\s()]+|หน้าไม่ระบุเลข \(แผ่นที่ \d+ ของไฟล์\))(?:, (?:หน้า [^\s()]+|หน้าไม่ระบุเลข \(แผ่นที่ \d+ ของไฟล์\)))*) และ (หน้า [^\s()]+|หน้าไม่ระบุเลข \(แผ่นที่ \d+ ของไฟล์\))$/g, '$1 and $2'],
+  [/^((?:หน้า [^\s()]+|หน้าไม่ระบุเลข \(แผ่นที่ \d+ ของไฟล์\))), ((?:หน้า [^\s()]+|หน้าไม่ระบุเลข \(แผ่นที่ \d+ ของไฟล์\)).*)$/g, '$1, $2'],
+  [/^ในสารบัญ เลขบท \(("[^"]*")\) กับชื่อบทถูกแยกไว้คนละบรรทัด$/g,
+   'In the table of contents, the chapter number ($1) and the chapter title are on separate lines'],
+  [/^ตาม template สารบัญต้องเขียนเลขบท ชื่อบท และเลขหน้าไว้ในบรรทัดเดียวกัน \(เช่น ("[^"]*")\)$/g,
+   'As in the template, the table of contents must give the chapter number, the chapter title and the page number on the same line (e.g. $1)'],
+  [/^ย้ายชื่อบทขึ้นไปต่อท้าย ("[^"]*") ให้อยู่บรรทัดเดียวกัน$/g, 'Move the chapter title up to follow $1 on the same line'],
   // อัปเดต 1.14: บรรทัดชื่อปริญญาเล่มไทยไม่มีคำว่า "ปริญญา" นำหน้า (FORM.DEGREE_PREFIX)
   [/^บรรทัดชื่อปริญญาไม่มีคำว่า "ปริญญา" นำหน้า: ("[^"]*")$/g, 'The degree line does not start with the word "ปริญญา" (degree): $1'],
   [/^บรรทัดนี้ต้องเป็น ("[^"]*") ตาม template$/g, 'This line must read $1, as in the template'],

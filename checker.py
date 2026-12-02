@@ -60,6 +60,10 @@ SIG_TITLE_DOTS_ZONE = rule_zone("FRONT.APPROVAL_TITLE_DOTS", "RED")
 ABSTRACT_QUALIFICATION_ZONE = rule_zone("FRONT.ABSTRACT_QUALIFICATION", "ORANGE")
 DEGREE_PREFIX_ZONE = rule_zone("FORM.DEGREE_PREFIX", "ORANGE")
 CHAPTER_HEADING_LINES_ZONE = rule_zone("BODY.CHAPTER_HEADING_LINES", "ORANGE")
+# อัปเดต 1.21 (เจ้าของ 2 ธ.ค. 2569): สารบัญเขียนเลขบทแยกบรรทัดกับชื่อบท = ส้ม ข้อเดียวต่อสารบัญ ทุกโหมด
+TOC_CHAPTER_LINES_ZONE = rule_zone("FRONT.TOC_CHAPTER_LINES", "ORANGE")
+# ชื่อบทในสารบัญกับในเนื้อหาไม่ตรงกัน: โหมด free = ส้มรอยืนยัน ให้เจ้าหน้าที่ดูด้วยตา · strict = แดง (กฎ FRONT.TOC)
+TOC_TITLE_FREE_ZONE = "ORANGE"
 CHAPTER_NEW_PAGE_ZONE = rule_zone("BODY.CHAPTER_NEW_PAGE", "RED")
 # keyword เกิน 5 คำ = ข้อสังเกต ผ่านได้ (เจ้าหน้าที่สั่ง ก.ย. 2569) กฎอื่นของ
 # FRONT.ABSTRACT (ภาษาครบ จำนวนหน้า ชื่อเรื่อง รายชื่อกรรมการ) ยังเป็นแดงเหมือนเดิม
@@ -8877,6 +8881,31 @@ def toc_bare_chapter(line, next_line=""):
     return int(token) if token.isdigit() else _roman_to_int(token)
 
 
+def toc_title_overflow(line, following, limit=2):
+    """บรรทัดต่อของชื่อบทยาวในสารบัญ (ไม่เกิน 2 บรรทัด) → (ข้อความต่อรวมกัน, เลขหน้าบนบรรทัดต่อ หรือ None)
+
+    อัปเดต 1.21 (เจ้าของ 2 ธ.ค. 2569 "หากชื่อบทยาวมากจนเกิน 1-2 บรรทัด มันจะแจ้งไหม ซึ่งถ้าแบบนั้นก็ไม่ผิด"):
+    - บรรทัดบทยังไม่มีเลขหน้า ("CHAPTER 2 RESEARCH DESIGN AND METHODS" / "OF THE STUDY ..... 7") — ต่อจนถึงบรรทัดที่มีเลขหน้า
+      แล้วใช้เลขหน้านั้น (เดิมได้เหลือง "ไม่มีเลขหน้า")
+    - บรรทัดบทมีเลขหน้าแล้ว ("บทที่ 2 การทบทวน… 7" / "ที่เกี่ยวข้องกับ…") — ต่อเฉพาะบรรทัดที่ไม่มีเลขหน้า บรรทัดที่มีเลขหน้าคือรายการใหม่
+    บรรทัดต่อต้องผ่าน toc_title_continuation (ไม่ใช่หัวข้อย่อย บทอื่น ส่วนอื่นของเล่ม LIST OF)
+    """
+    has_page = bool(re.search(r'\d\s*$', line or ""))
+    parts, page = [], None
+    for text in following[:limit]:
+        text = (text or "").strip()
+        if not toc_title_continuation(text):
+            break
+        ends = re.search(r'(\d{1,3})\s*$', text)
+        if has_page and ends:
+            break
+        parts.append(text)
+        if ends:
+            page = int(ends.group(1))
+            break
+    return " ".join(parts), page
+
+
 def toc_split_chapter(line, next_line):
     """บรรทัดสารบัญ "บทที่ N" (ไม่มีชื่อบท ไม่มีเลขหน้า) ที่ชื่อบท+เลขหน้าอยู่บรรทัดถัดไป → บรรทัดรวม "บทที่ N <ชื่อบท> <หน้า>" หรือ ''
 
@@ -10280,6 +10309,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     toc_ch = []   # (chap_no, title_norm, page_no, raw_line, source_page_idx, next_line)
     toc_bare = []  # เลขบทของบรรทัดสารบัญที่มีแต่เลขบท ไม่มีชื่อบท (toc_bare_chapter)
     _toc_title_lines = set()   # บรรทัดชื่อบทที่รวมกับบรรทัด "บทที่ N" ข้างบนแล้ว (อัปเดต 1.20.4)
+    toc_split = []             # (เลขบท, "บทที่ N" ตามที่พิมพ์, หน้าสารบัญ) ที่เลขบทกับชื่อบทอยู่คนละบรรทัด (อัปเดต 1.21)
     for _k, (source_page_idx, line) in enumerate(toc_lines):
         if _k in _toc_title_lines:
             continue
@@ -10290,6 +10320,10 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
         _split = toc_split_chapter(raw, next_toc_line)
         if _split:
             # เลขบทกับชื่อบทคนละบรรทัด — อ่านเป็นรายการเดียว · บรรทัดต่อของชื่อบท (ชื่อยาว) = บรรทัดหลังชื่อบท กติกาเดิม
+            _split_head = _TOC_BARE_CHAPTER.match(raw)
+            _split_token = _split_head.group(1)
+            toc_split.append((int(_split_token) if _split_token.isdigit() else _roman_to_int(_split_token),
+                              soft(raw[:_split_head.end(1)]), source_page_idx))
             _toc_title_lines.add(_k + 1)
             raw = _split
             next_toc_line = toc_lines[_k + 2][1].strip() if _k + 2 < len(toc_lines) else ""
@@ -10327,9 +10361,11 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
             title_n = norm(m_r.group(2))
         if not title_n:
             continue
-        toc_ch.append((chap_no, title_n,
-                       int(m_pg.group(1)) if m_pg else None, raw,
-                       source_page_idx, next_toc_line))
+        # ชื่อบทยาวต่อ 1-2 บรรทัด (อัปเดต 1.21): เลขหน้าบนบรรทัดสุดท้ายของชื่อ · บรรทัดต่อทั้งหมดใช้เทียบชื่อกับเนื้อหา
+        _after = _k + 1 + sum(1 for _j in (_k + 1, _k + 2) if _j in _toc_title_lines)
+        _overflow, _overflow_page = toc_title_overflow(raw, [t for _i, t in toc_lines[_after:_after + 2]])
+        _page = int(m_pg.group(1)) if m_pg else _overflow_page
+        toc_ch.append((chap_no, title_n, _page, raw, source_page_idx, _overflow or next_toc_line))
 
     body_ch = []  # (chap_no, title_raw, pdf_idx, printed_no, next_line)
     non_arabic_heads = []   # (เลขบท, บรรทัดหัวบทตามที่พิมพ์, ดัชนีหน้า)
@@ -10446,6 +10482,19 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
 
     # มีแค่เลขบท = ข้อเดียว (เจ้าของ 31 ต.ค. 2569) · บางบทมีชื่อบางบทไม่มี บอกว่าบทไหน · บทพวกนี้อยู่ในสารบัญแล้ว ไม่นับว่าขาด
     _toc_bare_numbers = {number for number, _printed in toc_bare}
+    # เลขบทกับชื่อบทอยู่คนละบรรทัดในสารบัญ = ส้มข้อเดียว (อัปเดต 1.21 เจ้าของ 2 ธ.ค. 2569 "ให้แจ้งสีส้มไว้ก่อน")
+    # ตำแหน่งบอกหน้าสารบัญทุกหน้าที่มีรายการแบบนี้ และเฉพาะบทที่แยกบรรทัด
+    if toc_split:
+        _english = all(norm(printed).startswith("CHAPTER") for _n, printed, _i in toc_split)
+        _split_word = "CHAPTER N" if _english else "บทที่ N"
+        _split_example = "CHAPTER 1 INTRODUCTION ..... 1" if _english else "บทที่ 1 บทนำ ..... 1"
+        _split_pages = _join_and([page_ref(i) for i in sorted({i for _n, _p, i in toc_split})])
+        # ถ้อยคำเจ้าของเกลา (2 ธ.ค. 2569) · expected จงใจไม่ลงท้ายด้วยเครื่องหมายคำพูด — ข้อความสรุปไม่ตัดเหลือแค่ตัวอย่าง
+        rep.add(TOC_CHAPTER_LINES_ZONE, "front_matter",
+                f"สารบัญ ({_split_pages}): " + ", ".join(f"บทที่ {n}" for n in sorted({n for n, _p, _i in toc_split})),
+                f'ในสารบัญ เลขบท ("{_split_word}") กับชื่อบทถูกแยกไว้คนละบรรทัด',
+                f'ตาม template สารบัญต้องเขียนเลขบท ชื่อบท และเลขหน้าไว้ในบรรทัดเดียวกัน (เช่น "{_split_example}")',
+                f'ย้ายชื่อบทขึ้นไปต่อท้าย "{_split_word}" ให้อยู่บรรทัดเดียวกัน', "FRONT.TOC_CHAPTER_LINES")
     if toc_bare:
         # เจ้าของเกลาความ 31 ต.ค. 2569: เคสนี้คือมีแค่เลขบท ไม่ใช่ชื่อบทไม่เต็ม จึงยกตัวอย่างเลขบทตามที่เล่มพิมพ์
         _bare_list = _join_and([f'"{printed}"' for _number, printed in toc_bare])
@@ -10481,6 +10530,8 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 _want, _fix = "จำนวนบทต้องเท่ากัน", "อัปเดตสารบัญหรือเนื้อหา"
             rep.add("RED", "body", _where, _found, _want, _fix, "FRONT.TOC")
         toc_map = {c[0]: (c[1], c[2], c[3], c[4], c[5]) for c in toc_ch}
+        # ชื่อบทสารบัญ↔เนื้อหาไม่ตรงกัน: โหมด free ส้มรอยืนยัน (อัปเดต 1.21 เจ้าของ 2 ธ.ค. 2569 "ให้เจ้าหน้าที่เช็คด้วยตาก่อน")
+        _toc_title_zone = TOC_TITLE_FREE_ZONE if chapters_mode == "free" else "RED"
         for cn, title, ppage, pno, _next_line in body_ch:
             if cn in toc_map:
                 t_title_n, t_pno, t_raw, toc_page_idx, t_next = toc_map[cn]
@@ -10501,7 +10552,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                     if right is None:
                         # ไม่รู้ว่าฝั่งไหนถูก จึงห้ามชี้ว่า "ต้องเป็นเหมือนอีกฝั่ง"
                         # เพราะอาจไปสั่งให้แก้ฝั่งที่ถูกอยู่แล้ว
-                        rep.add("RED", "body", f"บทที่ {cn} ({page_ref(ppage)})",
+                        rep.add(_toc_title_zone, "body", f"บทที่ {cn} ({page_ref(ppage)})",
                                 f'ชื่อบทในสารบัญกับในเนื้อหาไม่ตรงกัน: '
                                 f'สารบัญพิมพ์ "{toc_title}" ส่วนเนื้อหาพิมพ์ "{title}"',
                                 "ชื่อบทในสารบัญกับในเนื้อหาต้องสะกดตรงกัน",
@@ -10519,7 +10570,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                         found_msg = found_with_diff(
                             f'ชื่อบทใน{wrong_side}เขียนว่า "{wrong_text}"',
                             analyze_diff(wrong_text, correct))
-                        rep.add("RED", "body", loc, found_msg,
+                        rep.add(_toc_title_zone, "body", loc, found_msg,
                                 f'ต้องแก้เป็น "{correct}"', "", "FRONT.TOC")
                 # เลิกตรวจเลขหน้าที่สารบัญอ้างถึงแล้ว (กติกา ส.ค. 2569) — ยังบันทึก
                 # ไว้เป็นข้อสังเกตสีเหลืองให้เจ้าหน้าที่เห็น แต่ไม่ทำให้เล่มไม่ผ่าน
