@@ -8,8 +8,8 @@
   "2": {
     "verdict": "ไม่ผ่าน",
     "red": 3,
-    "orange": 0,
-    "yellow": 3
+    "orange": 1,
+    "yellow": 2
   },
   "3": {
     "verdict": "ไม่ผ่าน",

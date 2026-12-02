@@ -78,13 +78,14 @@
   .zoom button:focus-visible, .zoom a:focus-visible, .viewer:focus-visible { outline:none; box-shadow:var(--ring); }
   .zoom button[disabled] { opacity:.4; cursor:default; }
   .zoom output { min-width:44px; text-align:center; font-size:.8rem; color:var(--ink-3); }
-  .viewer { overflow:auto; max-height:78vh; border:1px solid var(--line-2); border-radius:10px; background:#eef1f5;
-       overscroll-behavior:contain; }
+  .viewer { position:relative; overflow:auto; max-height:78vh; border:1px solid var(--line-2); border-radius:10px;
+       background:#eef1f5; overscroll-behavior:contain; }
   .viewer.zoomed { cursor:grab; }
   .viewer.dragging { cursor:grabbing; user-select:none; }
   .sig-page img { display:block; width:100%; height:auto; background:#fff; }
   /* ระหว่างรอภาพ (ระบบวาดภาพจากไฟล์ทีละหน้า ใช้เวลาสักครู่) แสดงกรอบขนาดหน้า A4 พร้อมบอกว่ากำลังโหลด */
-  .frame { position:relative; width:100%; }
+  /* ต่ำกว่า 100% ภาพอยู่กลางกรอบ (อัปเดต 1.22) — กว้างเกินกรอบ margin auto เป็น 0 เอง */
+  .frame { position:relative; width:100%; margin:0 auto; }
   .frame:not(.loaded) { aspect-ratio:210 / 297; background:#f3f6fa; }
   .frame:not(.loaded) img { position:absolute; inset:0; opacity:0; }
   .frame .state { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
@@ -434,51 +435,76 @@
   });
 })();
 // ---- ซูมภาพหน้าลงนาม: ขยายความกว้างของภาพในกรอบที่เลื่อนได้ ภาพจึงไม่ล้นหน้าจอ ----
+// อัปเดต 1.22 (เจ้าของ 2 ธ.ค. 2569 "zoom out ต่ำกว่า 100 ไม่ได้"): ย่อได้ 50% / 75% · "พอดีกรอบ" (ปุ่ม 0) = เห็นทั้งหน้าในกรอบ
+// (ย่อจนสูงไม่เกินกรอบ ไม่ต่ำกว่า 50% ไม่ขยายเกิน 100%) แสดง % จริง · −/+ ต่อจากค่านั้นไปขั้นที่ใกล้สุด
 (function(){
-  var STEPS = [1, 1.5, 2, 2.5, 3];
+  var STEPS = [0.5, 0.75, 1, 1.5, 2, 2.5, 3];
+  var MIN = STEPS[0], MAX = STEPS[STEPS.length - 1], EPS = 0.001;
   document.querySelectorAll('.sig-page').forEach(function(fig){
     var viewer = fig.querySelector('.viewer');
     var frame = fig.querySelector('.frame');
+    var img = fig.querySelector('img');
     var label = fig.querySelector('.zoom output');
     var btnOut = fig.querySelector('[data-zoom="out"]');
     var btnIn = fig.querySelector('[data-zoom="in"]');
-    var level = 0;
+    var scale = 1;
+    function stepFrom(dir){
+      if (dir > 0) {
+        for (var i = 0; i < STEPS.length; i++) if (STEPS[i] > scale + EPS) return STEPS[i];
+        return MAX;
+      }
+      for (var j = STEPS.length - 1; j >= 0; j--) if (STEPS[j] < scale - EPS) return STEPS[j];
+      return MIN;
+    }
+    function fitScale(){
+      // ความกว้างเต็มกรอบ (ไม่หักแถบเลื่อน — แถบหายเมื่อภาพพอดี) กับความสูงสูงสุดของกรอบ (78vh)
+      var cs = getComputedStyle(viewer);
+      var border = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+      var width = viewer.getBoundingClientRect().width - (parseFloat(cs.borderLeftWidth) || 0)
+                  - (parseFloat(cs.borderRightWidth) || 0);
+      var height = (parseFloat(cs.maxHeight) || window.innerHeight * 0.78) - border;
+      var ratio = (img.complete && img.naturalWidth) ? img.naturalHeight / img.naturalWidth : 297 / 210;
+      if (!(width > 0) || !(height > 0)) return 1;
+      var s = Math.floor(height / (width * ratio) * 100) / 100;
+      return Math.max(MIN, Math.min(1, s));
+    }
     function apply(next, cx, cy){
-      next = Math.max(0, Math.min(STEPS.length - 1, next));
-      if (next === level) return;
+      next = Math.max(MIN, Math.min(MAX, next));
+      if (Math.abs(next - scale) < EPS) return;
       // คงจุดที่กำลังดูไว้กลางกรอบ (หรือจุดที่เมาส์ชี้) หลังซูม
       var rect = viewer.getBoundingClientRect();
       var px = (cx == null) ? rect.width / 2 : cx - rect.left;
       var py = (cy == null) ? rect.height / 2 : cy - rect.top;
-      var fx = (viewer.scrollLeft + px) / (frame.offsetWidth || 1);
+      var fx = (viewer.scrollLeft + px - frame.offsetLeft) / (frame.offsetWidth || 1);
       var fy = (viewer.scrollTop + py) / (frame.offsetHeight || 1);
-      level = next;
-      frame.style.width = (STEPS[level] * 100) + '%';
-      viewer.classList.toggle('zoomed', level > 0);
-      viewer.scrollLeft = fx * frame.offsetWidth - px;
+      scale = next;
+      frame.style.width = (scale * 100) + '%';
+      // ลากดูได้เมื่อขยายเกิน 100% · ต่ำกว่า 100% ลากได้เฉพาะเมื่อภาพยังสูงเกินกรอบ
+      viewer.classList.toggle('zoomed', scale > 1 + EPS
+                              || (scale < 1 - EPS && viewer.scrollHeight > viewer.clientHeight + 1));
+      viewer.scrollLeft = fx * frame.offsetWidth + frame.offsetLeft - px;
       viewer.scrollTop = fy * frame.offsetHeight - py;
-      label.textContent = Math.round(STEPS[level] * 100) + '%';
-      btnOut.disabled = level === 0;
-      btnIn.disabled = level === STEPS.length - 1;
+      label.textContent = Math.round(scale * 100) + '%';
+      btnOut.disabled = scale <= MIN + EPS;
+      btnIn.disabled = scale >= MAX - EPS;
     }
-    btnOut.disabled = true;
-    btnOut.addEventListener('click', function(){ apply(level - 1); });
-    btnIn.addEventListener('click', function(){ apply(level + 1); });
-    fig.querySelector('[data-zoom="fit"]').addEventListener('click', function(){ apply(0); });
+    btnOut.addEventListener('click', function(){ apply(stepFrom(-1)); });
+    btnIn.addEventListener('click', function(){ apply(stepFrom(1)); });
+    fig.querySelector('[data-zoom="fit"]').addEventListener('click', function(){ apply(fitScale()); });
     viewer.addEventListener('wheel', function(e){
       if (!e.ctrlKey) return;                     // หมุนเมาส์ธรรมดา = เลื่อนดูตามปกติ
       e.preventDefault();
-      apply(level + (e.deltaY < 0 ? 1 : -1), e.clientX, e.clientY);
+      apply(stepFrom(e.deltaY < 0 ? 1 : -1), e.clientX, e.clientY);
     }, {passive: false});
     viewer.addEventListener('keydown', function(e){
-      if (e.key === '+' || e.key === '=') { e.preventDefault(); apply(level + 1); }
-      else if (e.key === '-') { e.preventDefault(); apply(level - 1); }
-      else if (e.key === '0') { e.preventDefault(); apply(0); }
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); apply(stepFrom(1)); }
+      else if (e.key === '-') { e.preventDefault(); apply(stepFrom(-1)); }
+      else if (e.key === '0') { e.preventDefault(); apply(fitScale()); }
     });
     // ลากเพื่อเลื่อนดูภาพที่ซูมแล้ว
     var drag = null;
     viewer.addEventListener('pointerdown', function(e){
-      if (level === 0 || e.button !== 0) return;
+      if (!viewer.classList.contains('zoomed') || e.button !== 0) return;
       drag = {x: e.clientX, y: e.clientY, left: viewer.scrollLeft, top: viewer.scrollTop};
       viewer.classList.add('dragging');
       viewer.setPointerCapture(e.pointerId);

@@ -4473,13 +4473,17 @@ class AbstractBoldTellsTheStudentTheRule(unittest.TestCase):
         self.assertNotIn("เจ้าหน้าที่", text)
 
     def test_the_checker_emits_exactly_this_wording(self):
-        """ถ้อยคำในเครื่องตรวจต้องตรงกับที่เทสต์ตรึงไว้ ไม่ใช่แค่ฟังก์ชันสรุปทำงานถูก"""
-        source = inspect.getsource(checker_module.run_check)
-        self.assertIn('"' + self.RULE + '"', source)
-        # ถ้อยคำของเจ้าหน้าที่เขียนคร่อมสองบรรทัดในซอร์ส จึงเทียบทีละท่อน
-        self.assertIn("เป็นข้อสังเกต เล่มยังผ่านได้ หัวข้อบทคัดย่อเป็นตัวหนา", source)
-        self.assertIn("ตาม template ได้ เจ้าหน้าที่พิจารณาว่าต้องแก้หรือไม่", source)
-        self.assertNotIn('"แจ้งเป็นข้อสังเกตเรื่องตัวหนา แต่เล่มยังผ่านได้"', source)
+        """ตั้งแต่ 1.22 ข้อเหลืองนี้ย้ายไปอยู่ใน FORMAT.FRONT_BOLD (ส้ม) — เจ้าของยืนยัน 2 ธ.ค. 2569
+
+        template ไม่ทำหัวข้อบทคัดย่อเป็นตัวหนา ข้อยกเว้นหัวข้อจึงเลิกใช้ ถ้อยคำใหม่ยังบอก
+        นักศึกษาว่า "หน้าบทคัดย่อต้องไม่มีตัวหนา" ตามที่เจ้าหน้าที่สั่งไว้เมื่อ ก.ย. 2569
+        """
+        run_source = inspect.getsource(checker_module.run_check)
+        self.assertNotIn('"' + self.RULE + '"', run_source)
+        self.assertNotIn('"FORMAT.ABSTRACT_BOLD"', run_source)
+        self.assertNotIn("เป็นข้อสังเกต เล่มยังผ่านได้ หัวข้อบทคัดย่อเป็นตัวหนา", run_source)
+        source = inspect.getsource(checker_module._report_front_bold)
+        self.assertIn('"ตาม template หน้าบทคัดย่อต้องไม่มีตัวหนา"', source)
 
     def test_it_stays_a_yellow_observation(self):
         """เจ้าหน้าที่สั่ง "แต่ให้เป็นข้อสังเกต" — ระดับของข้อต้องไม่เปลี่ยนเป็นต้องแก้"""
@@ -7733,7 +7737,7 @@ class TitleLanguageFindingsAreNotFiledAsTitleMismatch(unittest.TestCase):
 
     ISSUE = {"rule_id": "FRONT.TITLE_ONE_LANGUAGE", "location": "หน้าปก",
              "found": "หน้านี้มีชื่อเรื่องภาษาอังกฤษอยู่ด้วย",
-             "expected": "เล่มภาษาไทยต้องมีเฉพาะชื่อเรื่องภาษาไทย ทั้งบนหน้าปกและหน้าลงนาม"}
+             "expected": "เล่มภาษาไทยต้องมีเฉพาะชื่อเรื่องภาษาไทย"}
 
     def test_the_finding_lands_in_its_own_category(self):
         self.assertEqual(checker_module.classify(self.ISSUE), "ภาษาของชื่อเรื่อง")
@@ -15483,4 +15487,315 @@ class Update1213ExamPageAndAbstractConjunction(unittest.TestCase):
         self.assertIn('ชื่อกรรมการไม่ได้เป็นตัวพิมพ์ใหญ่ทั้งหมด: "somsri meesuk"', items)
         # ข้อเหลืองจุลภาคคงเดิม (ยกจาก block ตามที่พิมพ์)
         self.assertIn('ไม่มีจุลภาคคั่นหน้าชื่อ "AND somsri meesuk"', items)
+
+
+class Update1214UndottedDegrees(unittest.TestCase):
+    """1.22 — คุณวุฒิตัวย่อไม่มีจุด (FRCOST, MD …) ต่อจากคุณวุฒิของคนเดิม · เจ้าของ 2 ธ.ค. 2569 "ให้รับรู้เกี่ยวกับคุณวุฒิของหมอด้วย"
+    ชื่อทั้งหมดเป็นชื่อสมมุติ"""
+
+    EN = ("SOMCHAI JAIDEE, Ph.D., MANEE MEESUK, Ph.D., PRASIT DEEJAI MD., FRCOST, "
+          "WANNA SUKSAN, Ph.D.")
+    TH = "สมชาย ใจดี, ปร.ด., มานี มีสุข, Ph.D., ประสิทธิ์ ดีใจ, MD., FRCOST, วรรณา สุขสันต์, Ph.D."
+
+    def _abstract_items(self, block):
+        page = NEWLINE.join(["THESIS ADVISORY COMMITTEE: " + block, "ABSTRACT", "This study is made-up text."])
+        rep = checker_module.Report()
+        checker_module._check_abstract_committees(rep, {"advisory": []}, [0], [], [page], lambda i: f"หน้า {i}", "THESIS")
+        return [i for zone in ("RED", "ORANGE", "YELLOW") for i in rep.zones[zone]]
+
+    def test_english_block_counts_four_people_and_frcost_is_a_degree(self):
+        people = checker_module.abstract_committee_people(self.EN)
+        self.assertEqual(4, len(people))
+        self.assertEqual(("PRASIT DEEJAI", ["MD.", "FRCOST"]), people[2])
+        names, degrees = checker_module.split_abstract_committee(self.EN)
+        self.assertNotIn("FRCOST", names)
+
+    def test_thai_block_counts_four_people(self):
+        people = checker_module.abstract_committee_people(self.TH)
+        self.assertEqual(4, len(people))
+        self.assertEqual(("ประสิทธิ์ ดีใจ", ["MD.", "FRCOST"]), people[2])
+
+    def test_no_red_no_qualification_and_the_comma_item_stays(self):
+        items = self._abstract_items(self.EN)
+        found = [str(i["found"]) for i in items]
+        self.assertFalse([f for f in found if "ไม่มีคุณวุฒิต่อท้าย" in f], found)
+        self.assertFalse([f for f in found if "FRCOST" in f], found)
+        comma = [i for i in items if "PRASIT DEEJAI MD." in str(i["found"])]
+        self.assertEqual(1, len(comma))
+        self.assertIn('"PRASIT DEEJAI, MD."', str(comma[0]["expected"]))
+
+    def test_other_listed_undotted_degrees(self):
+        for deg in ("FRCST", "FRCPT", "FRCS", "FRCP", "FRCOG", "MRCP", "FRACS", "FACS", "FACP", "FICS", "FAMS",
+                    "MPH", "PhD", "DrPH", "MBBS", "DDS", "DVM", "PharmD", "MSc", "MBA", "DTM&H", "FRCOST (Orthopaedic)"):
+            people = checker_module.abstract_committee_people(f"SOMCHAI JAIDEE, M.D., {deg}, MANEE MEESUK, Ph.D.")
+            self.assertEqual([("SOMCHAI JAIDEE", ["M.D.", deg]), ("MANEE MEESUK", ["Ph.D."])], people, deg)
+        people = checker_module.abstract_committee_people("SOMCHAI JAIDEE, MD, PhD, MANEE MEESUK, MPH")
+        self.assertEqual([("SOMCHAI JAIDEE", ["MD", "PhD"]), ("MANEE MEESUK", ["MPH"])], people)
+
+    def test_only_after_a_degree_and_not_any_capital_word(self):
+        # คำเดียวตัวใหญ่ที่ไม่อยู่ในรายการยังเป็นชื่อ (ข้อ "ไม่มีคุณวุฒิ" ยังเห็น)
+        people = checker_module.abstract_committee_people("SOMCHAI JAIDEE, Ph.D., BOONMA, Ph.D.")
+        self.assertEqual(["SOMCHAI JAIDEE", "BOONMA"], [p[0] for p in people])
+        # ไม่มีคุณวุฒินำหน้า = ไม่นับ (ช่องแรกของรายการ)
+        self.assertEqual("FRCOST", checker_module.abstract_committee_people("FRCOST, SOMCHAI JAIDEE, Ph.D.")[0][0])
+        self.assertFalse(checker_module._is_undotted_degree("SOMCHAI JAIDEE MD"))
+        self.assertFalse(checker_module._is_undotted_degree("MDX"))
+
+    def test_thai_dotted_board_qualifications_still_degrees(self):
+        people = checker_module.abstract_committee_people("สมชาย ใจดี, พ.บ., วว., อว., มานี มีสุข, ปร.ด.")
+        self.assertEqual([("สมชาย ใจดี", ["พ.บ.", "วว.", "อว."]), ("มานี มีสุข", ["ปร.ด."])], people)
+
+    def test_rank_and_subject_rules_leave_frcost_alone(self):
+        self.assertFalse(checker_module.is_academic_rank_only("FRCOST"))
+        self.assertEqual([], checker_module.abstract_committee_bare_subjects(self.EN))
+
+    def test_entry_complete_after_undotted_degree(self):
+        self.assertTrue(checker_module._committee_entry_complete("PRASIT DEEJAI, MD., FRCOST"))
+        self.assertFalse(checker_module._committee_entry_complete("PRASIT DEEJAI"))
+        self.assertFalse(checker_module._committee_entry_complete("FRCOST"))
+
+
+class Update1214TemplateNameWord(unittest.TestCase):
+    """1.22 — คำ template "ชื่อ"/"NAME" ค้างหน้าชื่อกรรมการในบทคัดย่อ = แดง FRONT.ABSTRACT หน้าละข้อ
+    (เจ้าของ "ก. แดง ตามร่าง" 2 ธ.ค. 2569) · ชื่อสมมุติ"""
+
+    def _items(self, block, thai=False):
+        heading = "คณะกรรมการที่ปรึกษาวิทยานิพนธ์: " if thai else "THESIS ADVISORY COMMITTEE: "
+        page = NEWLINE.join([heading + block, "บทคัดย่อ" if thai else "ABSTRACT", "made-up text"])
+        rep = checker_module.Report()
+        en, th = ([], [0]) if thai else ([0], [])
+        checker_module._check_abstract_committees(rep, {"advisory": []}, en, th, [page], lambda i: "หน้า v", "THESIS")
+        return [(zone, i) for zone in ("RED", "ORANGE", "YELLOW") for i in rep.zones[zone]]
+
+    def test_thai_template_word_is_red_and_names_are_cleaned(self):
+        block = "ชื่อ สมชาย ใจดี, Dr.P.H., มานี มีสุข, ปร.ด."
+        self.assertEqual([("ชื่อ", "ชื่อ สมชาย ใจดี")], checker_module.abstract_committee_template_words(block))
+        self.assertEqual([("สมชาย ใจดี", ["Dr.P.H."]), ("มานี มีสุข", ["ปร.ด."])],
+                         checker_module.abstract_committee_people(block))
+        self.assertEqual(["สมชาย ใจดี", "มานี มีสุข"], checker_module.split_abstract_committee(block)[0])
+        items = self._items(block, thai=True)
+        hit = [(z, i) for z, i in items if "จาก template" in str(i["found"])]
+        self.assertEqual(1, len(hit), items)
+        zone, item = hit[0]
+        self.assertEqual("RED", zone)
+        self.assertEqual("FRONT.ABSTRACT", item["rule_id"])
+        self.assertEqual("บทคัดย่อไทย (หน้า v) รายชื่อคณะกรรมการที่ปรึกษา", item["location"])
+        self.assertEqual('มีคำว่า "ชื่อ" จาก template ค้างอยู่หน้าชื่อกรรมการ: "ชื่อ สมชาย ใจดี"', item["found"])
+        self.assertEqual("รูปแบบต้องเป็น 'ชื่อ นามสกุล, คุณวุฒิ' โดยไม่มีคำจาก template ค้างอยู่", item["expected"])
+        self.assertEqual('ลบคำว่า "ชื่อ" ที่อยู่หน้าชื่อกรรมการออก', item["fix"])
+
+    def test_english_uses_the_printed_word_and_no_other_item_repeats_it(self):
+        for block, word in (("NAME SOMCHAI JAIDEE, Ph.D., MANEE MEESUK, Ph.D.", "NAME"),
+                            ("Name: SOMCHAI JAIDEE, Ph.D., MANEE MEESUK, Ph.D.", "Name"),
+                            ("NAME. SOMCHAI JAIDEE, Ph.D., MANEE MEESUK, Ph.D.", "NAME")):
+            items = self._items(block)
+            found = [str(i["found"]) for _z, i in items]
+            self.assertEqual(1, sum("จาก template" in f for f in found), found)
+            self.assertIn(f'มีคำว่า "{word}" จาก template ค้างอยู่หน้าชื่อกรรมการ: "{block.split(",")[0]}"', found)
+            # ไม่มีข้ออื่น (ตัวพิมพ์ ตำแหน่ง ไม่มีคุณวุฒิ) ที่ยกคำนี้มาอีก
+            self.assertFalse([f for f in found if word in f and "จาก template" not in f], found)
+            self.assertEqual(["SOMCHAI JAIDEE", "MANEE MEESUK"],
+                             [p[0] for p in checker_module.abstract_committee_people(block)])
+
+    def test_one_item_per_page_lists_every_name(self):
+        items = self._items("NAME SOMCHAI JAIDEE, Ph.D., NAME MANEE MEESUK, Ph.D.")
+        hit = [i for _z, i in items if "จาก template" in str(i["found"])]
+        self.assertEqual(1, len(hit))
+        self.assertTrue(str(hit[0]["found"]).endswith('"NAME SOMCHAI JAIDEE", "NAME MANEE MEESUK"'))
+
+    def test_real_names_starting_with_the_letters_do_not_fire(self):
+        for block in ("ชื่อเสียง ใจดี, ปร.ด., มานี มีสุข, ปร.ด.",
+                      "NAMEER KHAN, Ph.D., MANEE MEESUK, Ph.D.",
+                      "SOMCHAI NAME, Ph.D., MANEE MEESUK, Ph.D.",
+                      "SOMCHAI JAIDEE, Ph.D., MANEE MEESUK, Ph.D."):
+            self.assertEqual([], checker_module.abstract_committee_template_words(block), block)
+            self.assertFalse([i for _z, i in self._items(block, thai=block.startswith("ชื่อ"))
+                              if "จาก template" in str(i["found"])], block)
+
+    def test_with_and_before_the_word(self):
+        block = "SOMCHAI JAIDEE, Ph.D. AND NAME MANEE MEESUK, Ph.D."
+        self.assertEqual([("NAME", "NAME MANEE MEESUK")], checker_module.abstract_committee_template_words(block))
+        self.assertEqual("MANEE MEESUK", checker_module.abstract_committee_people(block)[1][0])
+
+    def test_the_english_report_translates_it(self):
+        import tools.check_i18n as i18n
+        _block, pairs = i18n.load_tr()
+        for thai, english in (
+                ('มีคำว่า "ชื่อ" จาก template ค้างอยู่หน้าชื่อกรรมการ: "ชื่อ สมชาย ใจดี"',
+                 'The template word "ชื่อ" is left in front of a committee name: "ชื่อ สมชาย ใจดี"'),
+                ("รูปแบบต้องเป็น 'ชื่อ นามสกุล, คุณวุฒิ' โดยไม่มีคำจาก template ค้างอยู่",
+                 "The format must be 'First name Last name, Degree' with no words left over from the template"),
+                ('ลบคำว่า "NAME" ที่อยู่หน้าชื่อกรรมการออก', 'Remove the word "NAME" in front of the committee name')):
+            self.assertIsNotNone(i18n.tr_whole(thai, pairs), thai)
+            self.assertEqual(i18n.tr_en(thai, pairs), english)
+
+
+class Update1214TocRangesAndTitleWording(unittest.TestCase):
+    """1.22 — สารบัญระบุเลขหน้าเป็นช่วง: ไม่อ่านหน้าคำอธิบายสัญลักษณ์/คำย่อ และช่วง "ลำดับที่ 1–11" ไม่ใช่เลขหน้า
+    · ถ้อยคำชื่อเรื่องภาษาเดียวตัด "ทั้งบนหน้าปกและหน้าลงนาม" (เจ้าของ 2 ธ.ค. 2569)"""
+
+    def _ranges(self, sources, pages, n=40):
+        rep = checker_module.Report()
+        checker_module._report_toc_page_ranges(rep, sources, pages, lambda i: f"หน้า {'ซฏ'[i]}", n)
+        return rep.zones[checker_module.TOC_RANGE_ZONE]
+
+    def test_counted_numbers_are_not_page_ranges(self):
+        for line in ("KI01–KI11 รหัสแทนผู้ให้ข้อมูลหลัก (Key Informant) ลำดับที่ 1–11",
+                     "P1-P5 ผู้ให้ข้อมูล คนที่ 1-5", "Participants No. 1-12", "items 3-7"):
+            self.assertIsNone(checker_module.toc_entry_page_range(line, 120), line)
+        for line in ("บทคัดย่อภาษาไทย ง-จ", "สารบัญตาราง ฌ-ญ", "บทที่ 2 การทบทวนวรรณกรรม ...... 12-15"):
+            self.assertIsNotNone(checker_module.toc_entry_page_range(line, 120), line)
+
+    def test_report_keeps_the_toc_entries_and_only_names_the_toc(self):
+        toc = NEWLINE.join(["สารบัญ", "บทคัดย่อภาษาไทย ง-จ", "บทคัดย่อภาษาอังกฤษ ฉ-ช", "สารบัญตาราง ฌ-ญ", "บทที่ 1 บทนำ 1"])
+        abbr = NEWLINE.join(["คำอธิบายสัญลักษณ์/คำย่อ",
+                             "KI01–KI11 รหัสแทนผู้ให้ข้อมูลหลัก (Key Informant) ลำดับที่ 1–11"])
+        items = self._ranges([("สารบัญ", 0), ("คำอธิบายสัญลักษณ์/คำย่อ", 1)], [toc, abbr])
+        self.assertEqual(1, len(items))
+        self.assertEqual("สารบัญ (หน้า ซ)", items[0]["location"])
+        self.assertEqual('หัวข้อในสารบัญระบุเลขหน้าเป็นช่วง: "บทคัดย่อภาษาไทย ง-จ", "บทคัดย่อภาษาอังกฤษ ฉ-ช", '
+                         '"สารบัญตาราง ฌ-ญ"', items[0]["found"])
+
+    def test_the_caller_skips_abbreviation_list_pages(self):
+        for heading in ("คำอธิบายสัญลักษณ์/คำย่อ", "คำย่อ", "LIST OF ABBREVIATIONS", "LIST OF SYMBOLS AND ABBREVIATIONS"):
+            self.assertTrue(checker_module._is_abbreviation_list_heading(heading), heading)
+        for heading in ("สารบัญตาราง", "สารบัญรูปภาพ", "LIST OF TABLES", "LIST OF FIGURES"):
+            self.assertFalse(checker_module._is_abbreviation_list_heading(heading), heading)
+        source = inspect.getsource(checker_module.run_check)
+        self.assertIn("if _is_abbreviation_list_heading(name):\n            continue", source)
+        self.assertLess(source.index("if _is_abbreviation_list_heading(name):"),
+                        source.index("_report_toc_page_ranges(rep, range_sources, pages, page_ref, n)"))
+
+    def test_one_language_title_wording(self):
+        source = inspect.getsource(checker_module.run_check)
+        self.assertIn('f"เล่ม{book_word}ต้องมีเฉพาะชื่อเรื่อง{book_word}",', source)
+        self.assertNotIn('" ทั้งบนหน้าปกและหน้าลงนาม",', source)
+        import tools.check_i18n as i18n
+        _block, pairs = i18n.load_tr()
+        self.assertEqual(i18n.tr_en("เล่มภาษาไทยต้องมีเฉพาะชื่อเรื่องภาษาไทย", pairs),
+                         "A Thai-language document must carry the Thai title only")
+        self.assertEqual(i18n.tr_en("เล่มภาษาอังกฤษต้องมีเฉพาะชื่อเรื่องภาษาอังกฤษ", pairs),
+                         "An English-language document must carry the English title only")
+
+
+class Update1214FrontBold(unittest.TestCase):
+    """1.22 — ตัวหนาส่วนนำ FORMAT.FRONT_BOLD ส้ม หน้าละข้อ (เจ้าของ "เอาข้อ ก … มองเป็นหน้าๆ" 2 ธ.ค. 2569) · ข้อความสมมุติ"""
+
+    @staticmethod
+    def _lines(*rows):
+        return [{"text": text, "bold_ratio": ratio, "x0": 72.0, "bold_runs": list(runs)}
+                for text, ratio, *runs in rows]
+
+    SIG_TH = (("ก", 0.0), ("การค้นคว้าอิสระ", 1.0), ("เรื่อง", 1.0), ("การศึกษาสมมุติเรื่องหนึ่ง", 0.0),
+              ("ได้รับการพิจารณาให้นับเป็นส่วนหนึ่งของการศึกษาตามหลักสูตร", 0.0), ("ปริญญาศิลปศาสตรมหาบัณฑิต", 0.0),
+              ("วันที่ 7 พฤศจิกายน 2569", 0.0), ("คณะกรรมการที่ปรึกษาการค้นคว้าอิสระ", 1.0),
+              ("อาจารย์ที่ปรึกษาหลัก", 1.0), ("สมชาย ใจดี, มานี มีสุข,", 0.04), ("ผู้วิจัย Ph.D.", 0.0))
+
+    def test_signature_page_names_each_wrong_part_once(self):
+        found, expected = checker_module.front_bold_signature(self._lines(*self.SIG_TH))
+        self.assertEqual('ชื่อเรื่องไม่เป็นตัวหนา · "การค้นคว้าอิสระ", "เรื่อง" เป็นตัวหนา', found)
+        self.assertEqual('ตาม template ชื่อเรื่องต้องเป็นตัวหนา และ "การค้นคว้าอิสระ", "เรื่อง" ต้องไม่เป็นตัวหนา', expected)
+
+    def test_signature_page_as_in_the_template_passes(self):
+        rows = [(text, {"การค้นคว้าอิสระ": 0.0, "เรื่อง": 0.0, "การศึกษาสมมุติเรื่องหนึ่ง": 1.0}.get(text, ratio))
+                for text, ratio in self.SIG_TH]
+        self.assertIsNone(checker_module.front_bold_signature(self._lines(*rows)))
+
+    def test_signature_page_heading_and_date(self):
+        rows = [(text, {"คณะกรรมการที่ปรึกษาการค้นคว้าอิสระ": 0.0, "วันที่ 7 พฤศจิกายน 2569": 1.0,
+                        "การค้นคว้าอิสระ": 0.0, "เรื่อง": 0.0, "การศึกษาสมมุติเรื่องหนึ่ง": 1.0}.get(text, ratio))
+                for text, ratio in self.SIG_TH]
+        found, expected = checker_module.front_bold_signature(self._lines(*rows))
+        self.assertEqual('"คณะกรรมการที่ปรึกษาการค้นคว้าอิสระ" ไม่เป็นตัวหนา · "วันที่ 7 พฤศจิกายน 2569" เป็นตัวหนา', found)
+
+    def test_english_signature_page(self):
+        rows = (("Independent study", 1.0), ("entitled", 0.0), ("A MADE-UP STUDY TITLE", 1.0),
+                ("was submitted to the Faculty of Graduate Studies, Mahidol University", 0.0),
+                ("for the degree of Master of Science (Field)", 0.0), ("on 02 January 2026", 0.0),
+                ("Independent Study Advisory Committee", 1.0), ("Major Advisor", 0.0))
+        found, _expected = checker_module.front_bold_signature(self._lines(*rows))
+        self.assertEqual('"Major Advisor" ไม่เป็นตัวหนา · "Independent study" เป็นตัวหนา', found)
+
+    def test_cover_whole_page_and_one_line(self):
+        rows = (("การศึกษาสมมุติเรื่องหนึ่ง", 0.0), ("นายสมชาย ใจดี", 0.0), ("พ.ศ. 2569", 0.0))
+        self.assertEqual(("ทั้งหน้าไม่เป็นตัวหนา", "ทำข้อความทั้งหน้าเป็นตัวหนา"),
+                         checker_module.front_bold_whole_page(self._lines(*rows)))
+        rows = (("การศึกษาสมมุติเรื่องหนึ่ง", 1.0), ("นายสมชาย ใจดี", 0.0), ("พ.ศ. 2569", 1.0))
+        self.assertEqual(('"นายสมชาย ใจดี" ไม่เป็นตัวหนา', "ทำข้อความที่ยกมาเป็นตัวหนา"),
+                         checker_module.front_bold_whole_page(self._lines(*rows)))
+        self.assertIsNone(checker_module.front_bold_whole_page(self._lines(("การศึกษา", 1.0), ("ก", 0.0))))
+
+    def test_headings_and_abstract_runs(self):
+        self.assertEqual('"สารบัญ"', checker_module.front_bold_heading(self._lines(("สารบัญ", 0.0), ("หน้า", 1.0)), "สารบัญ"))
+        self.assertIsNone(checker_module.front_bold_heading(self._lines(("สารบัญ", 1.0)), "สารบัญ"))
+        lines = self._lines(("บทคัดย่อ", 1.0, "บทคัดย่อ"), ("สมชาย ใจดี,", 0.05, ","),
+                            ("คำสำคัญ: การศึกษา / สมมุติ", 0.1, "คำสำคัญ:"))
+        self.assertEqual(['"บทคัดย่อ"', '"คำสำคัญ:"'], checker_module.front_bold_abstract(lines))
+
+    def _report(self, page_rows, kinds):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "front.pdf"
+            path.write_bytes(_pdf_with_styled_lines(page_rows))
+            import pdfplumber
+            with pdfplumber.open(str(path)) as pdf:
+                pages = [checker_module._page_text(p) for p in pdf.pages]
+            rep = checker_module.Report()
+            checker_module._report_front_bold(
+                rep, str(path), pages, lambda i: f"หน้า {i + 1}", kinds.get("cover", 0), kinds.get("sig", []),
+                kinds.get("abstract", []), kinds.get("ack", []), kinds.get("toc", []), kinds.get("list", []))
+        return [(i["location"], i["found"]) for i in rep.zones[checker_module.FRONT_BOLD_ZONE]]
+
+    COVER = [(150, 700, "A MADE-UP STUDY TITLE", 16, False), (200, 650, "SOMCHAI JAIDEE", 16, False),
+             (180, 600, "MAHIDOL UNIVERSITY", 16, False)]
+    SIG = [(250, 760, "Independent study", 16, False), (270, 730, "entitled", 16, False),
+           (180, 700, "A MADE-UP STUDY TITLE", 16, True),
+           (100, 670, "was submitted to the Faculty of Graduate Studies, Mahidol University", 16, False),
+           (200, 640, "on 02 January 2026", 16, False), (180, 600, "Independent Study Advisory Committee", 16, True),
+           (100, 570, "Major Advisor", 16, True)]
+    ABSTRACT = [(72, 760, "A MADE-UP STUDY TITLE", 16, False), (270, 700, "ABSTRACT", 16, True),
+                (72, 670, "This made-up study has ordinary body text on the abstract page.", 16, False),
+                (72, 640, "KEYWORDS:", 16, True)]
+
+    def test_end_to_end_with_real_fonts(self):
+        items = self._report([self.COVER, self.SIG, self.ABSTRACT],
+                             {"cover": 0, "sig": [1], "abstract": [("บทคัดย่ออังกฤษ", 2)]})
+        self.assertEqual([("หน้าปก", "ทั้งหน้าไม่เป็นตัวหนา"),
+                          ("บทคัดย่ออังกฤษ (หน้า 3)", 'มีตัวหนา: "ABSTRACT", "KEYWORDS:"')], items)
+
+    def test_a_first_page_that_is_not_the_template_cover_is_not_judged(self):
+        """เล่มจริงที่พิมพ์ออกจาก Turnitin หน้าแรกเป็นหน้าปกของ Turnitin — ไม่มีชื่อมหาวิทยาลัย ไม่ตัดสินตัวหนา"""
+        other = [(72, 760, "Page 1 of 99 - Cover Page", 12, False), (72, 700, "Made-up file name", 12, False)]
+        self.assertEqual([], self._report([other, self.SIG], {"cover": 0, "sig": [1]}))
+
+    def test_no_bold_font_anywhere_is_not_judged(self):
+        plain = lambda rows: [(x, y, s, size, False) for x, y, s, size, _b in rows]
+        self.assertEqual([], self._report([plain(self.COVER), plain(self.SIG)], {"cover": 0, "sig": [1]}))
+
+    def test_the_old_yellow_item_is_gone_and_the_new_check_runs(self):
+        source = inspect.getsource(checker_module.run_check)
+        self.assertNotIn('"FORMAT.ABSTRACT_BOLD")', source)
+        self.assertIn("_report_front_bold(", source)
+        self.assertEqual("ORANGE", checker_module.FRONT_BOLD_ZONE)
+        self.assertEqual("ORANGE", rule_zone("FORMAT.FRONT_BOLD"))
+
+    def test_the_english_report_translates_it(self):
+        import tools.check_i18n as i18n
+        _block, pairs = i18n.load_tr()
+        for thai, english in (
+                ("ทั้งหน้าไม่เป็นตัวหนา", "The whole page is not in bold"),
+                ("ตาม template ข้อความบนหน้านี้ต้องเป็นตัวหนาทั้งหน้า", "Per the template, all text on this page must be bold"),
+                ('ชื่อเรื่องไม่เป็นตัวหนา · "การค้นคว้าอิสระ", "เรื่อง" เป็นตัวหนา',
+                 'The title is not in bold · In bold: "การค้นคว้าอิสระ", "เรื่อง"'),
+                ('ตาม template ชื่อเรื่องต้องเป็นตัวหนา และ "การค้นคว้าอิสระ", "เรื่อง" ต้องไม่เป็นตัวหนา',
+                 'Per the template, the title must be bold and "การค้นคว้าอิสระ", "เรื่อง" must not be bold'),
+                ('"สารบัญ" ไม่เป็นตัวหนา', 'Not in bold: "สารบัญ"'),
+                ('ตาม template "สารบัญ" ต้องเป็นตัวหนา', 'Per the template, "สารบัญ" must be bold'),
+                ('มีตัวหนา: "บทคัดย่อ", "คำสำคัญ:"', 'Bold text: "บทคัดย่อ", "คำสำคัญ:"'),
+                ("ตาม template หน้าบทคัดย่อต้องไม่มีตัวหนา", "Per the template, the abstract pages must have no bold text"),
+                ("เอาตัวหนาออกจากข้อความที่ยกมา", "Remove the bold from the quoted text"),
+                ("แก้ตัวหนาให้ตรง template ตามที่ระบุ", "Fix the bold formatting to match the template as listed"),
+                ("ทำข้อความทั้งหน้าเป็นตัวหนา", "Make all text on this page bold")):
+            self.assertIsNotNone(i18n.tr_whole(thai, pairs), thai)
+            self.assertEqual(english, i18n.tr_en(thai, pairs))
 

@@ -38,6 +38,8 @@ from thai_text import fix_thai_pua, fold_sara_am, fold_sara_am_in, strip_student
 FRONT_FAILURE_ZONE = FRONT_MATTER_RULES['failure_zone']
 BOLD_FAILURE_ZONE = rule_zone("FORMAT.BOLD", "ORANGE")
 ABSTRACT_BOLD_ZONE = rule_zone("FORMAT.ABSTRACT_BOLD", "YELLOW")
+# ตัวหนาส่วนนำ หน้าปก → สารบัญ หน้าละข้อ (อัปเดต 1.22 เจ้าของ "เอาข้อ ก" 2 ธ.ค. 2569) — รวมตัวหนาบนหน้าบทคัดย่อด้วย
+FRONT_BOLD_ZONE = rule_zone("FORMAT.FRONT_BOLD", "ORANGE")
 BLANK_PAGE_ZONE = rule_zone("PAGE.BLANK", "YELLOW")
 UNCERTAIN_ZONE = rule_zone("UNCERTAIN.REVIEW", "ORANGE")
 # กิตติกรรมประกาศเกิน 1 หน้า = ส้มรอยืนยัน (อัปเดต 1.18 เจ้าของ 1 ธ.ค. 2569 — เดิมแดง)
@@ -3490,7 +3492,9 @@ def _committee_entry_complete(line):
     tail = soft(line).rstrip()
     if tail.endswith((",", ";")):
         return False
-    return _is_degree_only(_committee_tokens(tail)[-1])
+    tokens = _committee_tokens(tail)
+    # ตัวย่อไม่มีจุดท้ายรายการ ("…, MD., FRCOST") ก็จบคนแล้ว — ชื่อคนไม่ใช่ตัวย่อคำเดียวตามรายการ (อัปเดต 1.22)
+    return _is_degree_only(tokens[-1]) or (len(tokens) > 1 and _is_undotted_degree(tokens[-1]))
 
 
 def abstract_committee_block(page_text):
@@ -3542,6 +3546,24 @@ _ABS_DEGREE_HEAD = re.compile(
 # คุณวุฒิหลายใบของคนเดียวเขียนต่อกันด้วย "และ" ได้ เช่น "พ.บ., ว.ว. และ อ.ว."
 _DEGREE_CONJUNCTION = re.compile(r'\s+(?:และ|and)\s+', re.I)
 
+# คุณวุฒิแบบตัวย่อไม่มีจุด — อัปเดต 1.22 เจ้าของ 2 ธ.ค. 2569 "ให้รับรู้เกี่ยวกับคุณวุฒิของหมอด้วย"
+# เล่มจริงพิมพ์ "…, TANAWAT AMPHANSAP MD., FRCOST, …" — "FRCOST" ไม่มีจุด เดิมจึงอ่านเป็นชื่อคนใหม่ ได้แดง
+# "ชื่อกรรมการไม่มีคุณวุฒิต่อท้าย" และนับกรรมการเกิน · ใช้รายการชัดเจน ไม่ใช่ "คำเดียวตัวใหญ่ = คุณวุฒิ"
+# (นามสกุลสั้นคำเดียวต้องยังเป็นชื่อ) · ราชวิทยาลัย/fellowship: FRC…/MRC… (FRCOST FRCST FRCPT FRCS FRCP FRCOG MRCP)
+# FRACS FACS FACP FICS FAMS · ปริญญาที่เขียนไม่มีจุด: MD MPH PhD DrPH MBBS DDS DVM PharmD MSc MBA DTM&H
+# ต่อท้ายด้วยสาขาในวงเล็บได้ ("FRCOST (Orthopaedic)")
+_UNDOTTED_DEGREE = re.compile(
+    r'^(?:[FM]RC[A-Z]{1,5}|FRACS|FACS|FACP|FICS|FAMS|MD|MPH|PhD|DrPH|MBBS|DDS|DVM|PharmD|MSc|MBA|DTM&H)'
+    r'\s*(?:\([^)]*\))?$', re.I)
+
+
+def _is_undotted_degree(text):
+    """ช่องนี้เป็นคุณวุฒิตัวย่อไม่มีจุดตามรายการ (_UNDOTTED_DEGREE) ทั้งช่อง — คำเดียว ไม่มีชื่อคนปน (อัปเดต 1.22)
+
+    ผู้เรียกต้องเช็คบริบทเอง: นับเป็นคุณวุฒิเฉพาะเมื่ออยู่ต่อจากคุณวุฒิของคนเดิม
+    """
+    return bool(_UNDOTTED_DEGREE.match((text or "").strip()))
+
 
 def _is_degree_only(text):
     """ก้อนนี้เป็น "คุณวุฒิล้วน" หรือไม่ (ไม่มีชื่อคนปนอยู่)
@@ -3576,7 +3598,7 @@ def split_abstract_committee(block):
     """
     names, degrees = [], []
     for kind, text, _ in _scan_abstract_committee(block):
-        (names if kind == "name" else degrees).append(_without_name_conjunction(text) if kind == "name" else text)
+        (names if kind == "name" else degrees).append(_committee_name_only(text) if kind == "name" else text)
     return names, degrees
 
 
@@ -3650,13 +3672,16 @@ def _scan_abstract_committee(block):
     """
     expect_name = True
     seen_name = False
+    last_kind = None
     tokens = [t for t in _committee_tokens(block) if t]
     for at, tok in enumerate(tokens):
         if expect_name:
             # คุณวุฒิตัวที่ 2 ของคนเดิม (เช่น "..., M.D., Ph.D., ชื่อคนถัดไป, ...")
             # ไม่ใช่ชื่อคนใหม่ ถ้านับผิดจะเลื่อนสลับ ชื่อ/คุณวุฒิ ไปทั้งชุด
-            if seen_name and _is_degree_only(tok):
+            # ตัวย่อไม่มีจุดตามรายการ ("MD., FRCOST") นับเฉพาะเมื่อช่องก่อนหน้าเป็นคุณวุฒิ (อัปเดต 1.22)
+            if seen_name and (_is_degree_only(tok) or (last_kind == "degree" and _is_undotted_degree(tok))):
                 yield "degree", tok, False
+                last_kind = "degree"
                 continue
             # ลืมจุลภาคระหว่าง "ชื่อ" กับ "คุณวุฒิของตัวเอง" เช่น
             # "WATCHARAPONG CHOOKAEW D. Eng." — ถ้าไม่แยก คุณวุฒิจะถูกนับเป็นส่วน
@@ -3670,14 +3695,17 @@ def _scan_abstract_committee(block):
                 yield "degree", dg, (tok, f"{_drop_separator_dot(nm)}, {dg}")
                 seen_name = True
                 expect_name = True
+                last_kind = "degree"
                 continue
             yield "name", tok, False
             seen_name = True
             expect_name = False
+            last_kind = "name"
             continue
         # ช่องคุณวุฒิที่เป็นชื่อคนถัดไป = คนก่อนไม่มีคุณวุฒิ (อัปเดต 1.19 — ข้อ "ไม่มีคุณวุฒิต่อท้าย" แจ้งแยก)
         if _is_person_in_degree_slot(tok):
             yield "name", tok, False
+            last_kind = "name"
             continue
         m = _ABS_DEGREE_HEAD.match(tok)
         rest = tok[m.end():].strip() if m else ""
@@ -3692,9 +3720,11 @@ def _scan_abstract_committee(block):
             # ทั้งก้อนคือคุณวุฒิ (รวมคุณวุฒิหลายท่อนอย่าง "Dr. rer. nat." และคุณวุฒิที่มีสาขาไม่มีวงเล็บ)
             yield "degree", tok, False
             expect_name = True
+            last_kind = "degree"
             continue
         yield "degree", tok[:m.end()].strip(), False
         yield "name", rest, True       # ขาดจุลภาคคั่น — ที่เหลือคือชื่อคนถัดไป
+        last_kind = "name"
 
 
 def abstract_committee_bare_subjects(block):
@@ -3724,12 +3754,43 @@ def _without_name_conjunction(name):
     return stripped if stripped.strip() else (name or '')
 
 
+# คำจาก template ที่ค้างหน้าชื่อกรรมการคนใดคนหนึ่ง (อัปเดต 1.22 · เจ้าของ "ก. แดง ตามร่าง" 2 ธ.ค. 2569) — เล่มจริงพิมพ์
+# "คณะกรรมการที่ปรึกษาวิทยานิพนธ์: ชื่อ ฉัตรภา หัตถโกศล, Dr. P.H., …" · ต้องเป็นคำเดี่ยวตามด้วยช่องว่าง/จุด/โคลอน
+# ("ชื่อเสียง" "NAMEER" ติดกันไม่ใช่) · ข้ออื่น (ตำแหน่ง ตัวพิมพ์ คุณวุฒิ จำนวน) ใช้ชื่อที่ตัดคำนี้แล้ว ไม่ฟ้องซ้อน
+_TEMPLATE_NAME_WORD = re.compile(r'^\s*(ชื่อ|ช่ือ|NAME)(?:\s*[.:]\s*|\s+)(?=\S)', re.I)
+
+
+def _template_name_word(name):
+    """คำ template ที่ค้างหน้าชื่อ ("ชื่อ" / "NAME" ตามที่พิมพ์) หรือ '' — ต้องมีชื่อเหลืออยู่หลังคำนั้น"""
+    m = _TEMPLATE_NAME_WORD.match(name or '')
+    return m.group(1) if m and (name or '')[m.end():].strip() else ''
+
+
+def _committee_name_only(name):
+    """ชื่อกรรมการในบทคัดย่อหลังตัดคำเชื่อม (AND/และ · 1.21.3) และคำ template ที่ค้าง ("ชื่อ"/"NAME" · 1.22)"""
+    name = _without_name_conjunction(name)
+    m = _TEMPLATE_NAME_WORD.match(name)
+    return name[m.end():] if m and name[m.end():].strip() else name
+
+
+def abstract_committee_template_words(block):
+    """[(คำ template, ชื่อตามที่พิมพ์)] ของชื่อกรรมการที่มีคำ template ค้างอยู่ข้างหน้า (อัปเดต 1.22)"""
+    out = []
+    for kind, text, _ in _scan_abstract_committee(block):
+        if kind == "name":
+            printed = _without_name_conjunction(text).strip()
+            word = _template_name_word(printed)
+            if word:
+                out.append((word, printed))
+    return out
+
+
 def abstract_committee_people(block):
     """[(ชื่อ, [คุณวุฒิ ...])] ตามลำดับ — คุณวุฒิทุกช่องที่ตามหลังชื่อคนนั้นจนถึงชื่อถัดไป"""
     people = []
     for kind, text, _ in _scan_abstract_committee(block):
         if kind == "name":
-            people.append((_without_name_conjunction(text).strip(), []))
+            people.append((_committee_name_only(text).strip(), []))
         elif people:
             people[-1][1].append(text.strip())
     return people
@@ -3999,6 +4060,15 @@ def _check_abstract_committees(rep, committees, abs_en_pages, abs_th_pages, page
                         f'ชื่อกรรมการมีคำนำหน้านาม: {shown}',
                         "รูปแบบต้องเป็นชื่อ-สกุลและคุณวุฒิเท่านั้น ไม่มีคำนำหน้านาม",
                         "ลบคำนำหน้านามออก", "FRONT.ABSTRACT")
+            # คำ template "ชื่อ"/"NAME" ค้างหน้าชื่อกรรมการ — แดง หน้าละข้อ (อัปเดต 1.22 เจ้าของ "ก. แดง ตามร่าง" 2 ธ.ค. 2569)
+            leftover = abstract_committee_template_words(block)
+            if leftover:
+                word = leftover[0][0]
+                shown = ", ".join(f'"{nm}"' for _w, nm in leftover)
+                rep.add("RED", "front_matter", loc,
+                        f'มีคำว่า "{word}" จาก template ค้างอยู่หน้าชื่อกรรมการ: {shown}',
+                        "รูปแบบต้องเป็น 'ชื่อ นามสกุล, คุณวุฒิ' โดยไม่มีคำจาก template ค้างอยู่",
+                        f'ลบคำว่า "{word}" ที่อยู่หน้าชื่อกรรมการออก', "FRONT.ABSTRACT")
             # ง. ชื่อที่ไม่มีคุณวุฒิต่อท้าย — แดง หน้าละข้อ (อัปเดต 1.19 เจ้าของ 1 ธ.ค. 2569 "แจ้งด้วย")
             no_qualification = [nm for nm, quals in abstract_committee_people(block) if not quals]
             if no_qualification:
@@ -8496,9 +8566,200 @@ def _font_lines(pdf_page, tolerance=2.5):
             len(re.sub(r'\s+', '', word.get('text', '')))
             for word in heading_words if _is_bold_font(word.get('fontname'))
         )
+        # ท่อนตัวหนาประกอบจาก chars ในช่วงของคำหนาเหมือนข้อความบรรทัด — คำจาก extract_words มีรหัส glyph
+        # ของฟอนต์ไทย (U+F70x) และช่องว่างปลอม ("คำสำคัญ :", "พ . ศ .") ยกไปแสดงในรายงานแล้วอ่านไม่ออก
+        runs, current = [], []
+        for word in line_words + [None]:
+            if word is not None and _is_bold_font(word.get('fontname')):
+                current.append(word)
+                continue
+            if current:
+                lo = float(current[0].get('x0', 0)) - 0.5
+                hi = float(current[-1].get('x1', 0)) + 0.5
+                piece = [c for c in row_chars
+                         if float(c.get('x0', 0)) >= lo and float(c.get('x1', 0)) <= hi]
+                runs.append(_compose_thai_line(piece) or ' '.join(w.get('text', '') for w in current))
+                current = []
         results.append({'text': text, 'bold_ratio': (bold / total if total else 0.0),
-                        'x0': min(float(w.get('x0', 0)) for w in line_words)})
+                        'x0': min(float(w.get('x0', 0)) for w in line_words),
+                        'bold_runs': [fold_sara_am(r).strip() for r in runs if r.strip()]})
     return results
+
+
+# ---------- ตัวหนาส่วนนำ (อัปเดต 1.22 · FORMAT.FRONT_BOLD ส้ม หน้าละข้อ) ----------
+# ยึด Electronic File template-2026 ทั้ง 18 ไฟล์ส่วนนำ (ไทย/อังกฤษ/นานาชาติ × 3 ประเภท × 2 รูปแบบ) อ่านจาก docx ตรง ๆ
+# (ไทยใช้ w:bCs อังกฤษใช้ w:b) — ทุกไฟล์ตรงกัน: หน้าปกหนาทั้งหน้า · หน้าลงนาม: ประเภทเล่ม "entitled/เรื่อง" ประโยค
+# "was submitted…/ได้รับการพิจารณา…" และวันที่ ไม่หนา · ชื่อเรื่อง หัวข้อคณะกรรมการ ป้ายบทบาทหนา · ชื่อ-คุณวุฒิในช่องไม่หนา
+# (ไม่ตรวจ — บรรทัดสองคอลัมน์ถูกอ่านรวมกัน) · หัวข้อกิตติกรรมประกาศ/สารบัญ/สารบัญตาราง/รูปภาพ/คำย่อหนา · หน้าบทคัดย่อไม่มีตัวหนาเลย
+# (รวมหัวข้อ "บทคัดย่อ"/"ABSTRACT" และ "คำสำคัญ:"/"KEYWORDS:")
+_LINE_BOLD = 0.6        # บรรทัดที่ตัวอักษรหนาตั้งแต่ 60% = หนา
+_LINE_PLAIN = 0.2       # ไม่เกิน 20% = ไม่หนา (จุลภาคหนาท้ายชื่อแบบ template ยังเป็น "ไม่หนา") · ระหว่างนั้น = ไม่ฟันธง
+_SIG_DOC_TYPES = {norm(w) for w in ("Thesis", "Thematic paper", "Independent study", "Dissertation",
+                                     "วิทยานิพนธ์", "สารนิพนธ์", "การค้นคว้าอิสระ")}
+_SIG_ENTITLED = {"ENTITLED", norm("เรื่อง")}
+_SIG_SUBMITTED = (norm("was submitted"), norm("ได้รับการพิจารณา"))
+_SIG_DATE = re.compile(r'^\s*(?:on\s+\d|วันที่)', re.I)
+_SIG_ROLE_HEADS = {norm(w) for w in ("Major Advisor", "Major advisor", "Chair", "Chairperson", "Chairman",
+                                     "อาจารย์ที่ปรึกษาหลัก", "ประธานคณะกรรมการ", "ประธานกรรมการ")}
+_SIG_COMMITTEE_HEAD = re.compile(r'COMMITTEES?\s*$|^\s*คณะกรรมการ(?:ที่ปรึกษา|สอบ)\S*\s*$', re.I)
+
+
+def _bold_quote(text, limit=40):
+    text = soft(text).replace('"', "'").strip()
+    return f'"{text if len(text) <= limit else text[:limit].rstrip() + "…"}"'
+
+
+def _bold_text_lines(lines):
+    """บรรทัดที่เป็นข้อความจริง — ตัดเลขหน้า/อักษรเลขหน้า เส้นประ และบรรทัดสั้นเกินไป"""
+    out = []
+    for line in lines:
+        text = soft(line['text'])
+        bare = norm(text)
+        if len(bare) < 2 or not re.search(r'[A-Za-zก-ฮ]', text) or _sig_is_dotted(text):
+            continue
+        out.append(line)
+    return out
+
+
+def front_bold_whole_page(lines):
+    """หน้าที่ต้องหนาทั้งหน้า (หน้าปก) → (ข้อความ found, fix) หรือ None"""
+    text_lines = _bold_text_lines(lines)
+    plain = [l for l in text_lines if l['bold_ratio'] <= _LINE_PLAIN]
+    if not text_lines or not plain:
+        return None
+    if len(plain) == len(text_lines):
+        return "ทั้งหน้าไม่เป็นตัวหนา", "ทำข้อความทั้งหน้าเป็นตัวหนา"
+    return (", ".join(_bold_quote(l['text']) for l in plain) + " ไม่เป็นตัวหนา",
+            "ทำข้อความที่ยกมาเป็นตัวหนา")
+
+
+def front_bold_signature(lines):
+    """หน้าลงนาม → (found, expected) หรือ None — ตรวจเฉพาะส่วนที่อ่านตำแหน่งได้แน่นอน (ชื่อ-คุณวุฒิในช่องไม่ตรวจ)"""
+    text_lines = _bold_text_lines(lines)
+    keys = [norm(l['text']) for l in text_lines]
+    must_bold, must_plain = [], []          # (ชื่อส่วน, บรรทัด)
+    entitled = next((i for i, k in enumerate(keys) if k in _SIG_ENTITLED), None)
+    submitted = next((i for i, k in enumerate(keys) if k.startswith(_SIG_SUBMITTED)), None)
+    for i, (line, key) in enumerate(zip(text_lines, keys)):
+        if key in _SIG_DOC_TYPES or key in _SIG_ENTITLED:
+            must_plain.append((_bold_quote(line['text']), line))
+        elif key in _SIG_ROLE_HEADS or (_SIG_COMMITTEE_HEAD.search(soft(line['text']))
+                                        and len(soft(line['text'])) <= 60):
+            must_bold.append((_bold_quote(line['text']), line))
+    if entitled is not None and submitted is not None and submitted > entitled + 1:
+        for line in text_lines[entitled + 1:submitted]:
+            must_bold.append(("ชื่อเรื่อง", line))
+    if submitted is not None:
+        # ประโยค "was submitted…/ได้รับการพิจารณา…" ถึงบรรทัดวันที่ (ไม่เกิน 4 บรรทัด)
+        end = next((j for j in range(submitted, min(submitted + 4, len(text_lines)))
+                    if _SIG_DATE.match(soft(text_lines[j]['text']))), None)
+        for line in text_lines[submitted:(end + 1) if end is not None else submitted + 1]:
+            label = (_bold_quote(line['text']) if _SIG_DATE.match(soft(line['text']))
+                     else _bold_quote(text_lines[submitted]['text'], 30))
+            must_plain.append((label, line))
+    missing = list(dict.fromkeys(name for name, l in must_bold if l['bold_ratio'] <= _LINE_PLAIN))
+    extra = list(dict.fromkeys(name for name, l in must_plain if l['bold_ratio'] >= _LINE_BOLD))
+    if not missing and not extra:
+        return None
+    title = "ชื่อเรื่อง" in missing
+    quoted_missing = [m for m in missing if m != "ชื่อเรื่อง"]
+    found, expected = [], []
+    if title:
+        found.append("ชื่อเรื่องไม่เป็นตัวหนา")
+        expected.append("ชื่อเรื่องต้องเป็นตัวหนา")
+    if quoted_missing:
+        found.append(", ".join(quoted_missing) + " ไม่เป็นตัวหนา")
+        expected.append(", ".join(quoted_missing) + " ต้องเป็นตัวหนา")
+    if extra:
+        found.append(", ".join(extra) + " เป็นตัวหนา")
+        expected.append(", ".join(extra) + " ต้องไม่เป็นตัวหนา")
+    return " · ".join(found), "ตาม template " + " และ ".join(expected)
+
+
+def front_bold_heading(lines, heading):
+    """หัวข้อหน้า (กิตติกรรมประกาศ/สารบัญ/…) ต้องหนา → ข้อความที่ยกมา หรือ None"""
+    want = norm(without_continuation(heading))
+    for line in _bold_text_lines(lines):
+        if norm(without_continuation(soft(line['text']))) == want:
+            return _bold_quote(line['text']) if line['bold_ratio'] <= _LINE_PLAIN else None
+    return None
+
+
+def front_bold_abstract(lines):
+    """ท่อนตัวหนาบนหน้าบทคัดย่อ ["บทคัดย่อ", "คำสำคัญ:", …] (ท่อนที่ไม่มีตัวอักษร เช่นจุลภาคหนา ไม่นับ)"""
+    runs = []
+    for line in lines:
+        for run in line.get('bold_runs') or ():
+            if re.search(r'[A-Za-zก-ฮ]', run):
+                runs.append(_bold_quote(run))
+    return list(dict.fromkeys(runs))
+
+
+def _report_front_bold(rep, pdf_path, pages, page_ref, cover_idx, sig_pages, abstract_pages,
+                       ack_pages, toc_pages, list_pages):
+    """ตัวหนาส่วนนำ หน้าปก → สารบัญ — ส้ม `FORMAT.FRONT_BOLD` หน้าละข้อ (อัปเดต 1.22 เจ้าของ 2 ธ.ค. 2569)
+
+    เจ้าของ: *"เขียนแจ้งให้กระชับและมองเป็นหน้าๆ มากกว่าแจ้งเป็นจุดๆ เช่น หน้าปก ทั้งหน้าไม่เป็นตัวหนา"*
+    abstract_pages = [(ชื่อบทคัดย่อ, ดัชนีหน้า)] รวมหน้าต่อ · ไฟล์ที่ไม่มีฟอนต์ชื่อบอกว่าหนาเลยในหน้าส่วนนำ (ตัวหนาเทียม
+    หรือชื่อฟอนต์ไม่มีความหมาย) ไม่ฟันธง — ไม่แจ้งข้อนี้ (ข้อสารบัญ FORMAT.BOLD แจ้ง "ตรวจด้วยตา" อยู่แล้ว)
+    ดูทั้งเล่ม ไม่ใช่ทีละหน้า: หน้าปกที่ไม่มีตัวหนาเลยมีฟอนต์ธรรมดาอย่างเดียวเสมอ ถ้าดูทีละหน้าจะไม่เคยแจ้งหน้าปก
+    """
+    checks = []                                  # (ดัชนีหน้า, ชนิด, ตำแหน่ง, ข้อมูลเสริม)
+    # หน้าแรกที่ไม่มีชื่อมหาวิทยาลัยเลยไม่ใช่หน้าปกตาม template (เล่มจริงที่สั่งพิมพ์จาก Turnitin มีหน้าปกของ Turnitin
+    # นำหน้า) — ไม่ตัดสินตัวหนา ข้อแดงข้อความบังคับบนหน้าปกแจ้งอยู่แล้ว
+    if (pages and 0 <= cover_idx < len(pages) and cover_idx not in sig_pages
+            and any(norm(w) in norm(pages[cover_idx])
+                    for w in ("มหาวิทยาลัยมหิดล", "MAHIDOL UNIVERSITY"))):
+        checks.append((cover_idx, "cover", "หน้าปก", None))
+    for k, idx in enumerate(sig_pages):
+        checks.append((idx, "signature", f"หน้าลงนาม {k + 1} ({page_ref(idx)})", None))
+    for idx in ack_pages[:1]:
+        checks.append((idx, "heading", f"กิตติกรรมประกาศ ({page_ref(idx)})", front_section_kind(pages[idx])[1]))
+    for label, idx in abstract_pages:
+        checks.append((idx, "abstract", f"{label} ({page_ref(idx)})", None))
+    for idx in toc_pages[:1]:
+        checks.append((idx, "heading", f"สารบัญ ({page_ref(idx)})", front_section_kind(pages[idx])[1]))
+    for idx in list_pages:
+        heading = front_section_kind(pages[idx])[1]
+        if without_continuation(heading) != heading:
+            continue                             # หน้าต่อ "(ต่อ)" — หัวข้อหลักอยู่หน้าแรกแล้ว
+        checks.append((idx, "heading", f"{soft(heading)} ({page_ref(idx)})", heading))
+    if not checks:
+        return
+    try:
+        with pdfplumber.open(pdf_path) as pdf:
+            wanted = sorted({idx for idx, *_ in checks if idx < len(pdf.pages)})
+            has_bold_font = any(_is_bold_font(c.get('fontname')) for i in wanted
+                                for c in (pdf.pages[i].chars or []) if (c.get('text') or '').strip())
+            if not has_bold_font:
+                return
+            lines = {i: _font_lines(pdf.pages[i]) for i in wanted}
+    except Exception:
+        return
+    for idx, kind, loc, extra in checks:
+        page_lines = lines.get(idx) or []
+        if kind == "cover":
+            hit = front_bold_whole_page(page_lines)
+            if hit:
+                rep.add(FRONT_BOLD_ZONE, "front_matter", loc, hit[0],
+                        "ตาม template ข้อความบนหน้านี้ต้องเป็นตัวหนาทั้งหน้า", hit[1], "FORMAT.FRONT_BOLD")
+        elif kind == "signature":
+            hit = front_bold_signature(page_lines)
+            if hit:
+                rep.add(FRONT_BOLD_ZONE, "front_matter", loc, hit[0], hit[1],
+                        "แก้ตัวหนาให้ตรง template ตามที่ระบุ", "FORMAT.FRONT_BOLD")
+        elif kind == "heading":
+            printed = front_bold_heading(page_lines, extra or "")
+            if printed:
+                rep.add(FRONT_BOLD_ZONE, "front_matter", loc, f"{printed} ไม่เป็นตัวหนา",
+                        f"ตาม template {printed} ต้องเป็นตัวหนา", "ทำหัวข้อเป็นตัวหนา", "FORMAT.FRONT_BOLD")
+        else:
+            runs = front_bold_abstract(page_lines)
+            if runs:
+                listed = ", ".join(runs[:8])
+                rep.add(FRONT_BOLD_ZONE, "front_matter", loc, f"มีตัวหนา: {listed}",
+                        "ตาม template หน้าบทคัดย่อต้องไม่มีตัวหนา", "เอาตัวหนาออกจากข้อความที่ยกมา",
+                        "FORMAT.FRONT_BOLD")
 
 
 _ABS_STUDENT_LINE = re.compile(r'\d{7}\s*\S*\s*/\s*\S')
@@ -8515,9 +8776,8 @@ def _report_abstract_title_format(rep, lines, loc):
     (สองเล่มนี้คือที่เจ้าหน้าที่ทักมา) · template ตั้ง `right` ไว้ก็จริง แต่เป็น
     บรรทัดจุดไข่ปลาเต็มความกว้าง ซึ่งจัดชิดไหนก็เห็นเหมือนกัน จึงไม่ใช่ข้อกำหนดจริง
 
-    **ตัวหนาไม่ตรวจที่นี่** — กฎ `FORMAT.ABSTRACT_BOLD` ฟ้องตัวหนาทั้งหน้าเป็น
-    สีเหลืองอยู่แล้ว และเจ้าหน้าที่สั่งว่า "หน้าบทคัดย่อไม่มีตัวหนา แต่ก็พอรับได้
-    เลยให้เป็นสีเหลือง" ถ้าตรวจซ้ำที่นี่จะได้สองข้อที่แก้จุดเดียวกัน
+    **ตัวหนาไม่ตรวจที่นี่** — กฎ `FORMAT.FRONT_BOLD` (1.22 · เดิม `FORMAT.ABSTRACT_BOLD` เหลือง) ฟ้องตัวหนา
+    ทั้งหน้าบทคัดย่ออยู่แล้ว ถ้าตรวจซ้ำที่นี่จะได้สองข้อที่แก้จุดเดียวกัน
 
     ระบบตรวจ PDF ไม่ใช่ไฟล์ Word จึงไม่มีค่า "การจัดย่อหน้า" ให้อ่านตรง ๆ ต้องอนุมาน
     จากพิกัด: เทียบขอบซ้ายของบรรทัดชื่อเรื่องกับขอบซ้ายของ "เนื้อความ" ในหน้าเดียวกัน
@@ -8615,6 +8875,10 @@ _TOC_DOT_LEADER = re.compile(
 
 
 _TOC_RANGE_TAIL = re.compile(rf'\s({_TOC_PAGE_TOKEN})\s*[-–—]\s*({_TOC_PAGE_TOKEN})\s*$', re.I)
+# คำบรรยายที่นำหน้าช่วงตัวเลข = ลำดับ/จำนวน ไม่ใช่เลขหน้า (อัปเดต 1.22 เจ้าของ 2 ธ.ค. 2569 "KI01–KI11 … ลำดับที่ 1–11
+# ส่วนนี้มันไม่ใช่เลขหน้านะ")
+_TOC_RANGE_NOT_PAGES_LEAD = re.compile(
+    r'(?:ลำดับที่|ที่|คนที่|ข้อที่|ครั้งที่|รายที่|อันดับที่|ลำดับ|No\.?|Nos\.?|numbers?|items?|cases?)', re.I)
 
 
 def toc_entry_page_range(line, n_pages):
@@ -8625,8 +8889,12 @@ def toc_entry_page_range(line, n_pages):
     แผ่นของไฟล์ — ชื่อหัวข้อที่ห่อบรรทัดแล้วจบด้วยช่วงปี ("ปี พ.ศ. 2560-2565") จึงไม่ถูกนับ
     (_toc_page_label ยังอ่านช่วงเลขหน้าแบบเดิม คือยึดหน้าแรก)
     """
-    match = _TOC_RANGE_TAIL.search(space_dot_leader(line))
+    text = space_dot_leader(line)
+    match = _TOC_RANGE_TAIL.search(text)
     if not match:
+        return None
+    before = text[:match.start()].split()
+    if before and _TOC_RANGE_NOT_PAGES_LEAD.fullmatch(before[-1]):
         return None
     first, last = match.group(1), match.group(2)
     (style, low), (style2, high) = [_page_label_order(str(int(t)) if t.isdigit() else t.lower())
@@ -8636,6 +8904,12 @@ def toc_entry_page_range(line, n_pages):
     if style == "arabic" and high > n_pages:
         return None
     return first, last
+
+
+def _is_abbreviation_list_heading(heading):
+    """หัวข้อหน้าคำอธิบายสัญลักษณ์/คำย่อ (LIST OF ABBREVIATIONS / SYMBOLS) — ไม่ใช่สารบัญ (อัปเดต 1.22)"""
+    n = norm(heading)
+    return any(word in n for word in (norm("คำย่อ"), norm("สัญลักษณ์"), "ABBREVIATION", "SYMBOL"))
 
 
 def _report_toc_page_ranges(rep, sources, pages, page_ref, n_pages):
@@ -10347,6 +10621,9 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
         if any(idx == list_start for _name, idx in range_sources):
             continue
         name = soft(front_section_kind(pages[list_start])[1]) or "สารบัญตาราง/รูปภาพ"
+        # หน้าคำอธิบายสัญลักษณ์/คำย่อไม่ใช่สารบัญ ไม่มีคอลัมน์เลขหน้า — ช่วงตัวเลขในคำอธิบายไม่ใช่เลขหน้า (อัปเดต 1.22)
+        if _is_abbreviation_list_heading(name):
+            continue
         later = [b for b in front_marks if b > list_start]
         for idx in _toc_continuation_pages(pages, list_start, min(later) if later else n):
             range_sources.append((name, idx))
@@ -11118,39 +11395,19 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                             rep, lines, f"{abs_label} ({page_ref(abs_page_idx)})")
                         _report_abstract_title_dots(
                             rep, lines, f"{abs_label} ({page_ref(abs_page_idx)})")
-                        bold_lines = [
-                            line['text'] for line in lines
-                            if line['bold_ratio'] > 0 and len(norm(line['text'])) >= 2
-                            and not _is_abstract_heading(line['text'])
-                        ]
-                        if bold_lines:
-                            examples = ", ".join(f'"{line}"' for line in bold_lines[:5])
-                            more = f" และอีก {len(bold_lines) - 5} บรรทัด" if len(bold_lines) > 5 else ""
-                            rep.add(ABSTRACT_BOLD_ZONE, "front_matter",
-                                    f"{abs_label} ({page_ref(abs_page_idx)})",
-                                    f"มีข้อความตัวหนา: {examples}{more}",
-                                    # บรรทัด "ควรเป็น" ต้องเป็นข้อกำหนดที่นักศึกษาอ่านแล้วรู้ว่า
-                                    # ต้องทำอะไร (เจ้าหน้าที่สั่ง ก.ย. 2569 "เพิ่มว่า ในหน้าบทคัดย่อ
-                                    # ต้องไม่มีตัวหนา") — ของเดิมเขียนว่า "แจ้งเป็นข้อสังเกต...
-                                    # แต่เล่มยังผ่านได้" ซึ่งเป็นบรรทัดของเจ้าหน้าที่ จึงถูกตัดออก
-                                    # จากข้อความสรุป นักศึกษาเห็นแค่ว่า "มีข้อความตัวหนา" ลอย ๆ
-                                    # โดยไม่มีบรรทัดบอกว่าต้องแก้เป็นอะไร
-                                    # ถ้อยคำสั้น ๆ ตามที่เจ้าหน้าที่เขียนมาเอง (ก.ย. 2569)
-                                    # "หน้าบทคัดย่อต้องไม่มีข้อความตัวหนา แต่ให้เป็นข้อสังเกต"
-                                    # ข้อยกเว้นเรื่องหัวข้อบทคัดย่อ (ซึ่ง template ตั้งหนาไว้เอง
-                                    # และ _is_abstract_heading ไม่นับอยู่แล้ว) ย้ายไปอยู่บรรทัด
-                                    # ของเจ้าหน้าที่แทน — นักศึกษาไม่ต้องตัดสินใจเรื่องนี้ เพราะ
-                                    # หัวข้อไม่เคยถูกฟ้องอยู่แล้ว ถ้าเขียนปนไว้ในบรรทัดที่ส่งไป
-                                    # นักศึกษาอาจไปแก้หัวข้อที่ถูกต้องอยู่แล้วให้ผิด
-                                    "หน้าบทคัดย่อต้องไม่มีข้อความตัวหนา",
-                                    "เป็นข้อสังเกต เล่มยังผ่านได้ หัวข้อบทคัดย่อเป็นตัวหนา"
-                                    "ตาม template ได้ เจ้าหน้าที่พิจารณาว่าต้องแก้หรือไม่",
-                                    "FORMAT.ABSTRACT_BOLD")
+                        # ตัวหนาบนหน้าบทคัดย่อ: ย้ายจากข้อเหลือง FORMAT.ABSTRACT_BOLD ไปกฎตัวหนาส่วนนำ
+                        # FORMAT.FRONT_BOLD (ส้ม หน้าละข้อ · อัปเดต 1.22 เจ้าของเลือก "ก" รวมบทคัดย่อ) — _report_front_bold
         except Exception:
             rep.add(UNCERTAIN_ZONE, "front_matter", "บทคัดย่อ",
                     "ระบบอ่านรูปแบบตัวหนาในบทคัดย่อไม่ได้",
                     "เจ้าหน้าที่ตรวจสอบรูปแบบตัวหนาในบทคัดย่อ",
                     "ตรวจด้วยตา", "UNCERTAIN.REVIEW")
+    # ตัวหนาส่วนนำ หน้าปก → สารบัญ หน้าละข้อ (อัปเดต 1.22 · FORMAT.FRONT_BOLD ส้ม) — บทคัดย่อนับหน้าต่อด้วย
+    _report_front_bold(
+        rep, pdf_path, pages, page_ref, cover_idx, sig_pages,
+        [(abstract_page_label(ai, abs_en_pages, abs_th_pages), p)
+         for ai in abstract_idxs for p in range(ai, min(ai + span_of(ai), n))],
+        ack_pages, toc_pages, list_pages)
 
     # ---------- เทียบข้อมูลอนุมัติ ----------
     _p("เทียบข้อมูลอนุมัติ (ชื่อเรื่อง/ชื่อนักศึกษา)")
@@ -11343,7 +11600,8 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
 
         # ---------- หน้าปกและหน้าลงนามต้องมีชื่อเรื่องภาษาเดียว ----------
         # เจ้าหน้าที่ระบุ (ก.ย. 2569): เล่มภาษาไทยให้มีเฉพาะชื่อเรื่องภาษาไทย
-        # เล่มภาษาอังกฤษให้มีเฉพาะชื่อเรื่องภาษาอังกฤษ ทั้งบนหน้าปกและหน้าลงนาม
+        # เล่มภาษาอังกฤษให้มีเฉพาะชื่อเรื่องภาษาอังกฤษ ตรวจทั้งหน้าปกและหน้าลงนาม ขึ้นทีละหน้า
+        # (ถ้อยคำตัด "ทั้งบนหน้าปกและหน้าลงนาม" ออก — อัปเดต 1.22 เจ้าของ 2 ธ.ค. 2569 "ลบคำว่า ทั้งบนหน้าปกและหน้าลงนาม")
         # (หน้าบทคัดย่อไม่เข้ากฎนี้ — เล่มสองภาษาต้องมีบทคัดย่อทั้งสองภาษาอยู่แล้ว)
         other_script = "en" if thai_book else "thai"
         other_lang_title = approved_title(A, other_script)
@@ -11360,8 +11618,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                     continue
                 rep.add("RED", "front_matter", spot_name,
                         f"หน้านี้มีชื่อเรื่อง{other_word}อยู่ด้วย",
-                        f"เล่ม{book_word}ต้องมีเฉพาะชื่อเรื่อง{book_word}"
-                        " ทั้งบนหน้าปกและหน้าลงนาม",
+                        f"เล่ม{book_word}ต้องมีเฉพาะชื่อเรื่อง{book_word}",
                         f"ลบชื่อเรื่อง{other_word}ออกจากหน้านี้",
                         "FRONT.TITLE_ONE_LANGUAGE")
 
