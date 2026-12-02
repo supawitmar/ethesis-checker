@@ -918,6 +918,11 @@ var TR = [
    'The chapter heading has $1 and the chapter title on the same line, aligned left instead of centred'],
   [/^หัวบทเขียน ("[^"]*") กับชื่อบทในบรรทัดเดียวกัน \(บทที่ ([\d,–\s]+) ชิดซ้าย ไม่อยู่กึ่งกลาง\)$/g,
    'The chapter heading has $1 and the chapter title on the same line (chapter $2 aligned left instead of centred)'],
+  // อัปเดต 1.21.3: หน้าลงนาม 2 (หน้ากรรมการสอบ) ที่หัวข้อพิมพ์ "คณะกรรมการที่ปรึกษา…"
+  [/^หัวข้อรายชื่อกรรมการเขียนว่า ("[^"]*")$/g, 'The committee list heading reads $1'],
+  [/^หน้าลงนาม 2 เป็นหน้าของคณะกรรมการสอบ หัวข้อต้องเป็น ("[^"]*")$/g,
+   'Signature page 2 is the examination committee page; the heading must be $1'],
+  [/^แก้หัวข้อบนหน้านี้เป็น ("[^"]*")$/g, 'Change the heading on this page to $1'],
   // อัปเดต 1.21: สารบัญเขียนเลขบทแยกบรรทัดกับชื่อบท (FRONT.TOC_CHAPTER_LINES)
   [/^สารบัญ \((.+)\): (บทที่ \d+(?:, บทที่ \d+)*)$/g, 'Table of contents ($1): $2'],
   [/^(บทที่ \d+), (บทที่ \d+(?:, บทที่ \d+)*)$/g, '$1, $2'],

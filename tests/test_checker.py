@@ -15356,3 +15356,131 @@ class Update1212EnglishTocHeadingSpellingIsOrange(unittest.TestCase):
         self.assertNotIn('"RED"', block)
         self.assertIn("1.21.2", __import__("ethesis_rules").RULE_CATALOG["FRONT.TOC_HEADING_SPELLING"]["references"][-1])
 
+
+class Update1213ExamPageAndAbstractConjunction(unittest.TestCase):
+    """อัปเดต 1.21.3 (เจ้าของ 2 ธ.ค. 2569 "แก้เลย") · ข้อมูลสมมติ
+    1) หน้าลงนาม 2 ที่คัดหัวข้อ "คณะกรรมการที่ปรึกษา…" มา แต่มีบทบาท "ประธานคณะกรรมการ" = หน้ากรรมการสอบ
+    2) บทคัดย่อ: "AND"/"และ" หน้าชื่อคนสุดท้ายไม่ใช่ส่วนของชื่อ"""
+
+    # ---------- 1) หน้ากรรมการสอบ ----------
+    EXAM_COPIED = ("ข\nการค้นคว้าอิสระ\nเรื่อง\nการศึกษาสมมติ\nได้รับการพิจารณาให้นับเป็นส่วนหนึ่งของการศึกษา\n"
+                   "คณะกรรมการที่ปรึกษาการค้นคว้าอิสระ\n"
+                   "นายสมมติ ตัวอย่าง ผู้ช่วยศาสตราจารย์ สมศักดิ์ ใจดี, ปร.ด.\nผู้วิจัย ประธานคณะกรรมการ\n"
+                   "อาจารย์ สมศรี มีสุข, ปร.ด.\nกรรมการ\n"
+                   "รองศาสตราจารย์ สมปอง สมมติ, ปร.ด.\nประธานหลักสูตร")
+
+    def test_an_exam_chair_role_makes_it_the_exam_page(self):
+        kind = checker_module._committee_page_kind
+        self.assertEqual(kind(self.EXAM_COPIED), "exam")
+        self.assertEqual(kind("คณะกรรมการสอบสมมติ\nประธานกรรมการ\nกรรมการ"), "exam")
+        self.assertEqual(kind("CHAIR\nMEMBER"), "exam")
+
+    def test_the_advisory_page_stays_advisory(self):
+        """ควบคุมเชิงลบ — หน้าที่ปรึกษาที่ช่องล่างขวาเป็นประธานหลักสูตร (ทุกรูปที่ใช้กัน) ยังเป็นหน้าที่ปรึกษา"""
+        kind = checker_module._committee_page_kind
+        for director in ("ประธานหลักสูตร", "ประธานกรรมการบริหารหลักสูตร", "ประธานคณะกรรมการประจำหลักสูตร",
+                         "ประธานคณะกรรมการบริหารหลักสูตร", "ประธานกรรมการที่ปรึกษา",
+                         "ประธานคณะกรรมการที่ปรึกษาวิทยานิพนธ์"):
+            page = ("ก\nคณะกรรมการที่ปรึกษาการค้นคว้าอิสระ\nอาจารย์ สมศักดิ์ ใจดี, ปร.ด.\nอาจารย์ที่ปรึกษาหลัก\n"
+                    f"รองศาสตราจารย์ สมปอง สมมติ, ปร.ด.\n{director}")
+            self.assertEqual(kind(page), "advisory", director)
+
+    def test_the_bottom_right_check_runs_for_the_copied_heading(self):
+        """เส้นทางมีรายชื่อ: heading_kind ต้องไม่ใช่ advisory จึงตรวจช่องคณบดี และไม่ขึ้นม่วง "อาจสลับหน้า" """
+        source = inspect.getsource(checker_module._check_committees)
+        self.assertIn('if kind == "exam" and heading_kind in ("", "exam"):', source)
+        self.assertIn("heading_kind = _committee_page_kind(pages[idx])", source)
+        self.assertEqual(checker_module._committee_page_kind(self.EXAM_COPIED), "exam")
+        # เส้นทางไม่มีรายชื่อใช้ตัวเดียวกัน
+        self.assertIn('if _committee_page_kind(pages[idx]) not in ("", kind):',
+                      inspect.getsource(checker_module._check_signature_heads_without_committees))
+
+    def test_the_faculty_slot_wording_is_unchanged(self):
+        rep = checker_module.Report()
+        checker_module._check_faculty_head_title(rep, "รองศาสตราจารย์ สมปอง สมมติ, ปร.ด.\nประธานหลักสูตร",
+                                                 "หน้าลงนาม 2 คณบดีคณะ (หน้า ข)", "")
+        found = [str(i["found"]) for zone in ("RED", "ORANGE", "YELLOW") for i in rep.zones[zone]]
+        self.assertTrue([f for f in found if 'ใช้ตำแหน่ง "ประธานหลักสูตร"' in f], found)
+
+    # ---------- 3) หัวข้อหน้าลงนาม 2 เป็นของหน้าที่ปรึกษา (เจ้าของ "ก. แดง ตามร่าง") ----------
+    ADVISORY_PAGE = ("ก\nการค้นคว้าอิสระ\nเรื่อง\nการศึกษาสมมติ\nคณะกรรมการที่ปรึกษาการค้นคว้าอิสระ\n"
+                     "อาจารย์ สมศักดิ์ ใจดี, ปร.ด.\nอาจารย์ที่ปรึกษาหลัก\nรองศาสตราจารย์ สมปอง สมมติ, ปร.ด.\nประธานหลักสูตร")
+
+    def _heading_items(self, pages, doc_type="INDEPENDENT STUDY"):
+        rep = checker_module.Report()
+        checker_module._report_exam_page_advisory_heading(rep, [0, 1], pages, lambda i: "หน้า " + "กข"[i], doc_type)
+        return [dict(i, zone=zone) for zone in ("RED", "ORANGE", "YELLOW") for i in rep.zones[zone]]
+
+    def test_the_copied_heading_is_red(self):
+        [item] = self._heading_items([self.ADVISORY_PAGE, self.EXAM_COPIED])
+        self.assertEqual((item["zone"], item["rule_id"]), ("RED", "FRONT.COMMITTEE"))
+        self.assertEqual(item["location"], "หน้าลงนาม 2 (หน้า ข)")
+        self.assertEqual(item["found"], 'หัวข้อรายชื่อกรรมการเขียนว่า "คณะกรรมการที่ปรึกษาการค้นคว้าอิสระ"')
+        self.assertEqual(item["expected"],
+                         'หน้าลงนาม 2 เป็นหน้าของคณะกรรมการสอบ หัวข้อต้องเป็น "คณะกรรมการสอบการค้นคว้าอิสระ"')
+        self.assertEqual(item["fix"], 'แก้หัวข้อบนหน้านี้เป็น "คณะกรรมการสอบการค้นคว้าอิสระ"')
+        # ประเภทเล่มตามข้อมูลอนุมัติ · ไม่รู้ประเภท = ส่วนท้ายของหัวข้อที่พิมพ์
+        [item] = self._heading_items([self.ADVISORY_PAGE, self.EXAM_COPIED], "THESIS")
+        self.assertEqual(item["fix"], 'แก้หัวข้อบนหน้านี้เป็น "คณะกรรมการสอบวิทยานิพนธ์"')
+        [item] = self._heading_items([self.ADVISORY_PAGE, self.EXAM_COPIED], None)
+        self.assertEqual(item["fix"], 'แก้หัวข้อบนหน้านี้เป็น "คณะกรรมการสอบการค้นคว้าอิสระ"')
+
+    def test_when_it_does_not_fire(self):
+        correct = self.EXAM_COPIED.replace("คณะกรรมการที่ปรึกษาการค้นคว้าอิสระ", "คณะกรรมการสอบการค้นคว้าอิสระ")
+        self.assertEqual(self._heading_items([self.ADVISORY_PAGE, correct]), [])              # หัวข้อถูก
+        self.assertEqual(self._heading_items([self.ADVISORY_PAGE, self.ADVISORY_PAGE]), [])   # สลับทั้งหน้า (ไม่มีประธานกรรมการ) = ม่วงเดิม
+        self.assertEqual(self._heading_items([self.EXAM_COPIED, self.ADVISORY_PAGE]), [])     # หน้า 1 ไม่ใช่หน้าสอบตามลำดับ
+        english = ("ii\nTHESIS ADVISORY COMMITTEE\nSOMCHAI JAIDEE, Ph.D.\nChair\nSOMSRI MEESUK, Ph.D.\nMember\n"
+                   "Program Director")
+        self.assertEqual(self._heading_items(["i\nTHESIS ADVISORY COMMITTEE\nMajor advisor", english]), [])  # เล่มอังกฤษ
+
+    def test_it_runs_without_approved_data_and_the_english_report_translates_it(self):
+        source = inspect.getsource(checker_module.run_check)
+        self.assertLess(source.index("_report_exam_page_advisory_heading(rep, sig_pages, pages, page_ref,"),
+                        source.index("    if approved:\n        A = approved"))
+        import tools.check_i18n as i18n
+        _block, pairs = i18n.load_tr()
+        for thai, english in (
+                ('หัวข้อรายชื่อกรรมการเขียนว่า "คณะกรรมการที่ปรึกษาการค้นคว้าอิสระ"',
+                 'The committee list heading reads "คณะกรรมการที่ปรึกษาการค้นคว้าอิสระ"'),
+                ('หน้าลงนาม 2 เป็นหน้าของคณะกรรมการสอบ หัวข้อต้องเป็น "คณะกรรมการสอบการค้นคว้าอิสระ"',
+                 'Signature page 2 is the examination committee page; the heading must be "คณะกรรมการสอบการค้นคว้าอิสระ"'),
+                ('แก้หัวข้อบนหน้านี้เป็น "คณะกรรมการสอบการค้นคว้าอิสระ"',
+                 'Change the heading on this page to "คณะกรรมการสอบการค้นคว้าอิสระ"')):
+            self.assertIsNotNone(i18n.tr_whole(thai, pairs), thai)
+            self.assertEqual(i18n.tr_en(thai, pairs), english)
+
+    # ---------- 2) AND หน้าชื่อในบทคัดย่อ ----------
+    def _items(self, block, english=True):
+        names, _degrees = checker_module.split_abstract_committee(block)
+        return names, checker_module.abstract_committee_people(block)
+
+    def test_and_is_not_part_of_the_name(self):
+        names, people = self._items("ASSOCIATE PROFESSOR SOMCHAI JAIDEE, Ph.D. AND ASSISTANT PROFESSOR SOMSRI MEESUK, Ph.D.")
+        self.assertEqual(names, ["ASSOCIATE PROFESSOR SOMCHAI JAIDEE", "ASSISTANT PROFESSOR SOMSRI MEESUK"])
+        self.assertEqual([nm for nm, _q in people], names)
+        self.assertEqual([checker_module.committee_name_prefixes(n)[1] for n in names], [True, True])
+        names, _p = self._items("สมชาย ใจดี, ปร.ด. และ ผู้ช่วยศาสตราจารย์ สมศรี มีสุข, ปร.ด.")
+        self.assertEqual(names, ["สมชาย ใจดี", "ผู้ช่วยศาสตราจารย์ สมศรี มีสุข"])
+        names, _p = self._items("ANDREW SMITHSON, Ph.D., SOMSRI MEESUK, Ph.D.")          # ANDREW ไม่ใช่ AND
+        self.assertEqual(names, ["ANDREW SMITHSON", "SOMSRI MEESUK"])
+
+    def _abstract_items(self, block):
+        page = NEWLINE.join(["THESIS ADVISORY COMMITTEE: " + block, "ABSTRACT", "This study is made-up text."])
+        rep = checker_module.Report()
+        checker_module._check_abstract_committees(rep, {"advisory": []}, [0], [], [page], lambda i: f"หน้า {i}", "THESIS")
+        return [i for zone in ("RED", "ORANGE", "YELLOW") for i in rep.zones[zone]]
+
+    def test_every_name_rule_sees_the_person_after_and(self):
+        rank = [str(i["found"]) for i in self._abstract_items(
+            "ASSOCIATE PROFESSOR SOMCHAI JAIDEE, Ph.D. AND ASSISTANT PROFESSOR SOMSRI MEESUK, Ph.D.")
+            if "ตำแหน่งทางวิชาการนำหน้า" in str(i["found"])]
+        self.assertEqual(rank, ['ชื่อกรรมการมีตำแหน่งทางวิชาการนำหน้า: "ASSOCIATE PROFESSOR SOMCHAI JAIDEE", '
+                                '"ASSISTANT PROFESSOR SOMSRI MEESUK"'])
+        items = [str(i["found"]) for i in self._abstract_items("SOMCHAI JAIDEE, Ph.D. AND MISS SOMSRI MEESUK, Ph.D.")]
+        self.assertIn('ชื่อกรรมการมีคำนำหน้านาม: "MISS SOMSRI MEESUK"', items)
+        items = [str(i["found"]) for i in self._abstract_items("SOMCHAI JAIDEE, Ph.D. AND somsri meesuk, Ph.D.")]
+        self.assertIn('ชื่อกรรมการไม่ได้เป็นตัวพิมพ์ใหญ่ทั้งหมด: "somsri meesuk"', items)
+        # ข้อเหลืองจุลภาคคงเดิม (ยกจาก block ตามที่พิมพ์)
+        self.assertIn('ไม่มีจุลภาคคั่นหน้าชื่อ "AND somsri meesuk"', items)
+

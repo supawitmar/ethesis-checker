@@ -1235,10 +1235,22 @@ def _right_box_words(band, mid):
     return out
 
 
+# บทบาทประธานกรรมการสอบบนหน้าลงนามไทย (อัปเดต 1.21.3) — ไม่ใช่ "ประธานหลักสูตร" / "ประธานกรรมการบริหารหลักสูตร" /
+# "ประธานคณะกรรมการประจำหลักสูตร" (ตำแหน่งช่องล่างขวาของหน้าที่ปรึกษา)
+# ไม่ใช่ "ประธานกรรมการที่ปรึกษา" ด้วย (QA หัวหน้า 2 ธ.ค. 2569 — บางเล่มใช้เรียกอาจารย์ที่ปรึกษาหลักบนหน้า ก)
+_EXAM_CHAIR_TH = re.compile(norm("ประธาน") + "(?:" + norm("คณะ") + ")?" + norm("กรรมการ")
+                            + "(?!" + norm("บริหาร") + "|" + norm("ประจำ") + "|" + norm("หลักสูตร") + "|" + norm("ที่ปรึกษา") + ")")
+
+
 def _committee_page_kind(page_text):
-    """หน้าลงนามนี้เป็นหน้าอาจารย์ที่ปรึกษา หรือหน้ากรรมการสอบ (คืน 'advisory'/'exam'/'')"""
+    """หน้าลงนามนี้เป็นหน้าอาจารย์ที่ปรึกษา หรือหน้ากรรมการสอบ (คืน 'advisory'/'exam'/'')
+
+    บทบาท "ประธานคณะกรรมการ"/"ประธานกรรมการ" มีแต่บนหน้ากรรมการสอบ จึงนับเป็นหน้าสอบก่อนดูคำ "ที่ปรึกษา"
+    (อัปเดต 1.21.3 เจ้าของ 2 ธ.ค. 2569 "แก้เลย" — เล่มจริงคัดหัวข้อ "คณะกรรมการที่ปรึกษา…" จากหน้า ก มาไว้หน้า ข
+    ระบบเห็นคำ "ที่ปรึกษา" เลยถือว่าสลับหน้า แล้วข้ามข้อช่องคณบดีมุมล่างขวาที่พิมพ์ "ประธานหลักสูตร")
+    """
     nl = norm(page_text)
-    if "EXAMINATION" in nl or norm("กรรมการสอบ") in nl or "CHAIR" in nl:
+    if "EXAMINATION" in nl or norm("กรรมการสอบ") in nl or "CHAIR" in nl or _EXAM_CHAIR_TH.search(nl):
         return "exam"
     if "ADVISORY" in nl or norm("ที่ปรึกษา") in nl or "MAJORADVISOR" in nl:
         return "advisory"
@@ -2995,6 +3007,43 @@ def _check_faculty_head_title(rep, bottom_text, loc, unit=""):
             notice=f'คณะใช้ "{heads[0]}" และสถาบันใช้ "{heads[1]}"\n{FACULTY_HEAD_CHECK_NOTICE}')
 
 
+_ADVISORY_HEADING_TH = re.compile(r'^\s*คณะกรรมการ\s*ที่\s*ปรึกษา\s*')
+
+
+def exam_page_advisory_heading(page_text):
+    """หัวข้อ "คณะกรรมการที่ปรึกษา…" ที่หน้ากรรมการสอบพิมพ์ไว้ — '' ถ้าไม่ใช่กรณีนี้ (อัปเดต 1.21.3)
+
+    หน้ากรรมการสอบจริง = มีบทบาท "ประธานคณะกรรมการ"/"ประธานกรรมการ" (_EXAM_CHAIR_TH ข้อ 1 ของรุ่นนี้) ·
+    หน้าที่สลับกันทั้งหน้า (หน้าที่ปรึกษาจริง ไม่มีประธานกรรมการ) ไม่ใช่กรณีนี้ — ยังเป็นรายการม่วง "อาจสลับหน้ากัน"
+    """
+    if not _EXAM_CHAIR_TH.search(norm(page_text)):
+        return ""
+    for line in (page_text or "").splitlines():
+        if _ADVISORY_HEADING_TH.match(line):
+            return soft(line).strip()
+    return ""
+
+
+def _report_exam_page_advisory_heading(rep, sig_pages, pages, page_ref, doc_type):
+    """หน้าลงนาม 2 (ยึดลำดับหน้า) ที่เป็นหน้ากรรมการสอบจริงแต่หัวข้อพิมพ์ "คณะกรรมการที่ปรึกษา…" = แดง เฉพาะเล่มไทย
+
+    อัปเดต 1.21.3 (เจ้าของ 2 ธ.ค. 2569 "ก. แดง ตามร่าง") — เล่มจริงคัดหัวข้อหน้า ก มาไว้หน้า ข · ประเภทเล่มตามข้อมูลอนุมัติ
+    (ไม่รู้ = ส่วนท้ายของหัวข้อที่พิมพ์) · หัวข้อไทยมีแต่ในเล่มไทย เล่มอังกฤษจึงไม่เข้ากฎนี้
+    """
+    for idx in sig_pages[:2]:
+        if signature_page_committee(sig_pages, idx) != "exam" or not 0 <= idx < len(pages):
+            continue
+        printed = exam_page_advisory_heading(pages[idx])
+        if not printed:
+            continue
+        kind_name = DOC_TYPE_NAME_TH.get(doc_type or "", "") or _ADVISORY_HEADING_TH.sub("", printed).strip()
+        want = f"คณะกรรมการสอบ{kind_name}"
+        rep.add("RED", "front_matter", f"{signature_page_position(sig_pages, idx)} ({page_ref(idx)})",
+                f'หัวข้อรายชื่อกรรมการเขียนว่า "{printed}"',
+                f'หน้าลงนาม 2 เป็นหน้าของคณะกรรมการสอบ หัวข้อต้องเป็น "{want}"',
+                f'แก้หัวข้อบนหน้านี้เป็น "{want}"', "FRONT.COMMITTEE")
+
+
 def _check_signature_heads_without_committees(rep, sig_pages, pages, pdf_path, page_ref, unit=""):
     """ตรวจตำแหน่งมุมล่างขวาของหน้าลงนาม 2 เมื่อไม่มีรายชื่อกรรมการจาก eThesis
 
@@ -3527,7 +3576,7 @@ def split_abstract_committee(block):
     """
     names, degrees = [], []
     for kind, text, _ in _scan_abstract_committee(block):
-        (names if kind == "name" else degrees).append(text)
+        (names if kind == "name" else degrees).append(_without_name_conjunction(text) if kind == "name" else text)
     return names, degrees
 
 
@@ -3664,12 +3713,23 @@ def abstract_committee_bare_subjects(block):
     return out
 
 
+# คำเชื่อมหน้าชื่อคนสุดท้าย ("…, Ph.D. AND ASSISTANT PROFESSOR …" / "… และ ผู้ช่วยศาสตราจารย์ …") ไม่ใช่ส่วนของชื่อ
+# (อัปเดต 1.21.3) — เดิมติดไปกับชื่อ ตัวตรวจคำนำหน้า/ตำแหน่ง/ตัวพิมพ์เลยไม่เห็นคนนั้น · "ANDREW" ไม่ใช่ AND (ต้องมีช่องว่างตาม)
+# ข้อเหลือง "ไม่มีจุลภาคคั่นหน้าชื่อ" อ่านจาก block โดยตรง ไม่ผ่านตัวนี้ จึงคงเดิม
+_NAME_CONJUNCTION = re.compile(r'^\s*(?:and\s+|และ\s*)', re.I)
+
+
+def _without_name_conjunction(name):
+    stripped = _NAME_CONJUNCTION.sub('', name or '')
+    return stripped if stripped.strip() else (name or '')
+
+
 def abstract_committee_people(block):
     """[(ชื่อ, [คุณวุฒิ ...])] ตามลำดับ — คุณวุฒิทุกช่องที่ตามหลังชื่อคนนั้นจนถึงชื่อถัดไป"""
     people = []
     for kind, text, _ in _scan_abstract_committee(block):
         if kind == "name":
-            people.append((text.strip(), []))
+            people.append((_without_name_conjunction(text).strip(), []))
         elif people:
             people[-1][1].append(text.strip())
     return people
@@ -11101,6 +11161,9 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     #   - ไฟล์ eThesis ผิดคน: เทียบตามข้อมูลที่ให้มาตามปกติ ชื่อ/รหัส/ชื่อเรื่องที่ไม่ตรง
     #     จะขึ้นแดงให้เห็นเองว่าเลือกไฟล์ผิด **ห้ามข้ามการเทียบเงียบ ๆ** — วัดกับเล่มจริง
     #     เล่ม 1 คู่กับไฟล์ของเล่ม 3 ถ้าข้ามโดยไม่มีการ์ด จะได้ "ผ่าน" ทั้งที่ไม่ได้เทียบอะไรเลย
+    # หน้าลงนาม 2 ที่หัวข้อเป็นหน้าที่ปรึกษา (อัปเดต 1.21.3) — กฎ template ไม่ต้องใช้ข้อมูลอนุมัติ ประเภทเล่มใช้ค่าอนุมัติถ้ามี
+    _report_exam_page_advisory_heading(rep, sig_pages, pages, page_ref,
+                                       (approved or {}).get("doc_type") or doc_type)
     if approved:
         A = approved
         program_language = A.get("program_language", "")
