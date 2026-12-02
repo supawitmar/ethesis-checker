@@ -8877,6 +8877,20 @@ def toc_bare_chapter(line, next_line=""):
     return int(token) if token.isdigit() else _roman_to_int(token)
 
 
+def toc_split_chapter(line, next_line):
+    """บรรทัดสารบัญ "บทที่ N" (ไม่มีชื่อบท ไม่มีเลขหน้า) ที่ชื่อบท+เลขหน้าอยู่บรรทัดถัดไป → บรรทัดรวม "บทที่ N <ชื่อบท> <หน้า>" หรือ ''
+
+    อัปเดต 1.20.4 (เจ้าของ 2 ธ.ค. 2569 "ส่วนสารบัญ ระบบไม่สามารถอ่านชื่อบทได้เนื่องจากบรรทัด … ควรแก้ไขให้รองรับกรณีแบบนี้ด้วย"):
+    เล่มจริงพิมพ์ "บทที่ 1" แล้ว "บทนำ ......... 1" บรรทัดถัดไปทุกบท — เดิมทิ้งทั้งสองบรรทัด ได้แดง "ไม่พบรายการบทในสารบัญ"
+    บรรทัดถัดไปต้องเป็นชื่อบทจริง (toc_title_continuation: ไม่ใช่หัวข้อย่อย "1.1" บทอื่น ส่วนอื่นของเล่ม หรือ LIST OF)
+    ไม่งั้นเป็นข้อเดิม "สารบัญมีแค่เลขบท" (toc_bare_chapter) · ไม่มีข้อแจ้งรูปแบบเพิ่ม
+    """
+    found = _TOC_BARE_CHAPTER.match(line or "")
+    if not found or found.group(2) or not toc_title_continuation(next_line):
+        return ""
+    return f"{(line or '').strip()} {(next_line or '').strip()}"
+
+
 def chapter_number_by_position(numbers):
     """{ตำแหน่ง: เลขบทที่ถูก} เมื่อเลขบทผิดตำแหน่งเดียวและเลขนั้นซ้ำกับบทอื่น — {} ถ้าไม่ชัด (ผิดหลายตำแหน่ง/บทอาจหายไปจริง)"""
     wrong = [k for k, number in enumerate(numbers) if number != k + 1]
@@ -10265,11 +10279,26 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     # ไม่ใช่ยอมรับทุกชื่อที่ "เป็นต้นของชื่อมาตรฐาน" (ดู _title_status)
     toc_ch = []   # (chap_no, title_norm, page_no, raw_line, source_page_idx, next_line)
     toc_bare = []  # เลขบทของบรรทัดสารบัญที่มีแต่เลขบท ไม่มีชื่อบท (toc_bare_chapter)
+    _toc_title_lines = set()   # บรรทัดชื่อบทที่รวมกับบรรทัด "บทที่ N" ข้างบนแล้ว (อัปเดต 1.20.4)
     for _k, (source_page_idx, line) in enumerate(toc_lines):
+        if _k in _toc_title_lines:
+            continue
         next_toc_line = toc_lines[_k + 1][1].strip() if _k + 1 < len(toc_lines) else ""
         raw = line.strip()
         if not raw:
             continue
+        _split = toc_split_chapter(raw, next_toc_line)
+        if _split:
+            # เลขบทกับชื่อบทคนละบรรทัด — อ่านเป็นรายการเดียว · บรรทัดต่อของชื่อบท (ชื่อยาว) = บรรทัดหลังชื่อบท กติกาเดิม
+            _toc_title_lines.add(_k + 1)
+            raw = _split
+            next_toc_line = toc_lines[_k + 2][1].strip() if _k + 2 < len(toc_lines) else ""
+            # ชื่อยาวที่เลขหน้าอยู่บรรทัดต่อ ("RESEARCH DESIGN AND" / "METHODS ..... 7") — รวมบรรทัดต่อด้วย ไม่งั้นรายการไม่มีเลขหน้า
+            if (not re.search(r'\d\s*$', raw) and toc_title_continuation(next_toc_line)
+                    and re.search(r'\d\s*$', next_toc_line)):
+                _toc_title_lines.add(_k + 2)
+                raw = f"{raw} {next_toc_line}"
+                next_toc_line = toc_lines[_k + 3][1].strip() if _k + 3 < len(toc_lines) else ""
         _bare = toc_bare_chapter(raw, next_toc_line)
         if _bare is not None:
             toc_bare.append((_bare, soft(raw[:_TOC_BARE_CHAPTER.match(raw).end(1)])))
@@ -10304,7 +10333,12 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
 
     body_ch = []  # (chap_no, title_raw, pdf_idx, printed_no, next_line)
     non_arabic_heads = []   # (เลขบท, บรรทัดหัวบทตามที่พิมพ์, ดัชนีหน้า)
+    _toc_source_pages = {c[4] for c in toc_ch} | set(toc_pages)    # บรรทัดสารบัญไม่ใช่หัวบท
     for i, t in enumerate(pages):
+        # หน้าสารบัญไม่ใช่หน้าแรกของบท (อัปเดต 1.20.4) — สารบัญที่เขียน "บทที่ 1" แล้วชื่อบทบรรทัดถัดไป หน้าตาเหมือนหัวบท 2 บรรทัด
+        # ถ้าอยู่ต้นหน้า (หน้าสารบัญต่อ) จะถูกนับเป็นบทในเนื้อหา · หัวบทบรรทัดเดียว/กลางหน้าข้ามหน้าสารบัญอยู่แล้ว (1.15, 1.17.1)
+        if i in _toc_source_pages:
+            continue
         tls = top_lines(t, BODY_RULES['heading_scan_lines'])
         for j, l in enumerate(tls):
             cn = _chapter_match(l)
@@ -10324,7 +10358,6 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 break
     # หัวบทบรรทัดเดียว "บทที่ N <ชื่อบท>" (อัปเดต 1.15) — เฉพาะหน้าที่บรรทัดนั้นหน้าตาเป็นหัวบท (กึ่งกลาง ตัวหนา/ใหญ่กว่าเนื้อหา)
     # ค้นทั้งหน้า ไม่ใช่แค่บรรทัดต้นหน้า: เล่มจริงขึ้นบทใหม่กลางหน้าต่อจากเนื้อหาบทก่อน · บทที่หาเจอแบบ 2 บรรทัดแล้วไม่นับซ้ำ
-    _toc_source_pages = {c[4] for c in toc_ch} | set(toc_pages)    # บรรทัดสารบัญไม่ใช่หัวบท
     # หัวบท 2 บรรทัดที่ขึ้นกลางหน้าลึกกว่า heading_scan_lines (อัปเดต 1.17.1) — เฉพาะบทที่วิธีเดิมหาไม่เจอ ค้นทั้งหน้า
     # รับเฉพาะบรรทัด "บทที่ N" ที่หน้าตาเป็นหัวบท (ข้อความตรงแถว) · ชื่อบท = บรรทัดถัดไป (กติกาเดิม) · ไม่ใช่เซลล์ตาราง ไม่ใช่ "(ต่อ)"
     for i in sorted(number_line_heads):

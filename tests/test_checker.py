@@ -15006,3 +15006,73 @@ class Update1202OneLineHeadingsNameEachChapter(unittest.TestCase):
                                             "บทที่ 4 (หน้า 20), บทที่ 5 (หน้า 30)"), sentence)
         self.assertIn('หัวบทเขียน "บทที่ N" กับชื่อบทในบรรทัดเดียวกัน', sentence)
 
+
+class Update1204TocChapterNumberOnItsOwnLine(unittest.TestCase):
+    """สารบัญเขียนเลขบทแยกบรรทัด "บทที่ 1" / "บทนำ ...... 1" (อัปเดต 1.20.4 เจ้าของ 2 ธ.ค. 2569
+    "ส่วนสารบัญ ระบบไม่สามารถอ่านชื่อบทได้เนื่องจากบรรทัด … ควรแก้ไขให้รองรับกรณีแบบนี้ด้วย") · ข้อมูลสมมติ"""
+
+    def test_the_two_lines_become_one_entry(self):
+        split = checker_module.toc_split_chapter
+        self.assertEqual(split("บทที่ 1", "บทนำ 1"), "บทที่ 1 บทนำ 1")
+        self.assertEqual(split("บทที่ 5", "การอภิปรายผลสมมติ 63"), "บทที่ 5 การอภิปรายผลสมมติ 63")
+        self.assertEqual(split("CHAPTER 2", "METHODS 7"), "CHAPTER 2 METHODS 7")
+        self.assertEqual(split("CHAPTER II", "LITERATURE REVIEW 7"), "CHAPTER II LITERATURE REVIEW 7")
+        self.assertEqual(split("บทที่ 2", "ทบทวนวรรณกรรมสมมติและ"), "บทที่ 2 ทบทวนวรรณกรรมสมมติและ")   # ชื่อยาวตัดบรรทัด
+
+    def test_the_old_bare_chapter_cases_are_left_alone(self):
+        """ข้อเดิม "สารบัญมีแค่เลขบท": บรรทัดถัดไปเป็นหัวข้อย่อย บทอื่น ส่วนอื่นของเล่ม · บรรทัดที่มีเลขหน้าแล้ว · มีชื่อบทอยู่แล้ว"""
+        split = checker_module.toc_split_chapter
+        for line, following in (("บทที่ 1", "1.1 ความเป็นมาสมมติ 1"), ("บทที่ 3", "บทที่ 4"), ("CHAPTER 6", "REFERENCES 100"),
+                                ("บทที่ 6", "บรรณานุกรม 74"), ("CHAPTER 2", "LIST OF TABLES"), ("CHAPTER 2 15", "METHODS 15"),
+                                ("บทที่ 1 บทนำ 1", "บทที่ 2"), ("บทที่ 1", ""), ("1.1 ความเป็นมา 1", "บทนำ 1")):
+            self.assertEqual(split(line, following), "", (line, following))
+            # ข้อเดิมยังนับเป็นบรรทัดเลขบทเปล่าเหมือนเดิม
+        self.assertEqual(checker_module.toc_bare_chapter("บทที่ 1", "1.1 ความเป็นมาสมมติ 1"), 1)
+        self.assertEqual(checker_module.toc_bare_chapter("CHAPTER 6", "REFERENCES 100"), 6)
+
+    # ---------- ทั้งเล่ม (PDF สมมติ เล่มอังกฤษ — ตัวอักษรในไฟล์สมมติเป็นละติน) ----------
+    BODY = Update115OneLineChapterHeading.BODY
+
+    def _run(self, toc_rows, chapters=(("CHAPTER 1", "INTRODUCTION"), ("CHAPTER 2", "METHODS"))):
+        import tempfile
+        toc = [(300, 800, "iii", 12, False), (230, 770, "TABLE OF CONTENTS", 12, True)]
+        toc += [(72, 740 - 16 * k, text, 12, False) for k, text in enumerate(toc_rows)]
+        pages = [toc]
+        for number, (head, title) in enumerate(chapters, start=1):
+            pages.append([(300, 800, str(number), 12, False), (255, 770, head, 14, True), (240, 752, title, 14, True),
+                          *[(72, 720 - 16 * k, self.BODY, 12, False) for k in range(3)]])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_styled_lines(pages))
+            result = checker_module.run_check(str(path), None, "free")
+        return [i for zone in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][zone]]
+
+    @staticmethod
+    def _toc_items(issues):
+        return [(i["rule_id"], str(i["found"])) for i in issues if i["rule_id"].startswith("FRONT.TOC")]
+
+    def test_a_book_whose_contents_split_the_chapter_number(self):
+        issues = self._run(["CHAPTER 1", "INTRODUCTION 1", "CHAPTER 2", "METHODS 2"])
+        self.assertEqual(self._toc_items(issues), [])                       # ไม่มี "ไม่พบรายการบทในสารบัญ"
+        # รูปเดิมบรรทัดเดียวได้ผลเท่ากัน (ควบคุม)
+        self.assertEqual(self._toc_items(self._run(["CHAPTER 1 INTRODUCTION 1", "CHAPTER 2 METHODS 2"])), [])
+
+    def test_the_titles_are_still_compared_with_the_body(self):
+        """อ่านชื่อบทจากบรรทัดถัดไปจริง — ชื่อที่ไม่ตรงกับเนื้อหายังแจ้ง (เล่มจริง: "การอภิปรายผล" กับ "อภิปรายผล")"""
+        issues = self._run(["CHAPTER 1", "INTRODUCTION 1", "CHAPTER 2", "RESEARCH METHODS 2"])
+        items = self._toc_items(issues)
+        self.assertTrue(items, issues)
+        self.assertFalse([found for _rule, found in items if "ไม่พบรายการบทในสารบัญ" in found], items)
+        self.assertTrue([found for _rule, found in items if "METHODS" in found], items)
+
+    def test_a_long_title_wrapped_over_two_lines(self):
+        issues = self._run(["CHAPTER 1", "INTRODUCTION 1", "CHAPTER 2", "RESEARCH DESIGN AND", "METHODS 2"],
+                           chapters=(("CHAPTER 1", "INTRODUCTION"), ("CHAPTER 2", "RESEARCH DESIGN AND METHODS")))
+        self.assertEqual(self._toc_items(issues), [])
+
+    def test_numbers_followed_by_subsections_are_still_bare(self):
+        """ควบคุมเชิงลบ — บรรทัดถัดไปเป็นหัวข้อย่อย = ข้อเดิม "ชื่อบทในสารบัญมีเพียงเลขบท" ถ้อยคำเดิม"""
+        issues = self._run(["CHAPTER 1", "1.1 Background 1", "CHAPTER 2", "2.1 Design 2"])
+        self.assertTrue([found for _rule, found in self._toc_items(issues)
+                         if found.startswith("ชื่อบทในสารบัญมีเพียงเลขบท")], issues)
+
