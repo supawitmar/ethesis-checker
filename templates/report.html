@@ -627,7 +627,10 @@
              (ข้อของ "บทที่ 6" ที่ต้องไปแก้ในสารบัญ ป้ายขึ้นว่า "ส่วนนำ" แต่กลุ่มคือ "สารบัญ") #}
           <div class="loc">{% if it.category %}<span class="cat tr-cat">{{ it.category }}</span>{% endif %} <span class="tr-dyn">{{ it.location }}</span></div>
           <div class="found"><span class="lbl" data-th="พบ: " data-en="Found: ">พบ: </span><span class="tr-dyn">{{ it.found }}</span></div>
-          <div class="expected"><span class="lbl" data-th="ควรเป็น: " data-en="Expected: ">ควรเป็น: </span><b class="tr-dyn">{{ it.expected }}</b></div>
+          {# อัปเดต 1.22.1: ตัวหนาส่วนนำ ข้อย่อยหลายบรรทัด — แยกทีละบรรทัดให้ตัวแปลเทียบทั้งบรรทัดได้ #}
+          {% if it.rule_id == 'FORMAT.FRONT_BOLD' %}<div class="expected"><span class="lbl" data-th="ควรเป็น: " data-en="Expected: ">ควรเป็น: </span>
+            {% for line in it.expected.split('\n') %}<div><b class="tr-dyn">{{ line }}</b></div>{% endfor %}</div>
+          {% else %}<div class="expected"><span class="lbl" data-th="ควรเป็น: " data-en="Expected: ">ควรเป็น: </span><b class="tr-dyn">{{ it.expected }}</b></div>{% endif %}
           {% if it.fix %}<div class="fix"><strong data-th="แนะนำการแก้ไข:" data-en="Suggested fix:">แนะนำการแก้ไข:</strong> <span class="tr-dyn">{{ it.fix }}</span></div>{% endif %}
           {# ขั้นตอนที่นักศึกษาต้องไปทำต่อนอกเล่ม — แยกทีละบรรทัด เพราะตัวแปลอังกฤษ
              เทียบ "ทั้งบรรทัด" กับกฎ ถ้ายัดหลายบรรทัดไว้ในก้อนเดียวจะไม่มีกฎไหนตรง #}
@@ -921,24 +924,22 @@ var TR = [
   // อัปเดต 1.22: ตัวหนาส่วนนำ (FORMAT.FRONT_BOLD) — ค่าที่ยกจากเล่มเป็นรายการในเครื่องหมายคำพูด คงเป็นไทย
   [/^("[^"]*")$/g, '$1'],
   [/^("[^"]*"), ((?:"[^"]*", )*"[^"]*")$/g, '$1, $2'],
-  [/^ทั้งหน้าไม่เป็นตัวหนา$/g, 'The whole page is not in bold'],
-  [/^ตาม template ข้อความบนหน้านี้ต้องเป็นตัวหนาทั้งหน้า$/g, 'Per the template, all text on this page must be bold'],
-  [/^ทำข้อความทั้งหน้าเป็นตัวหนา$/g, 'Make all text on this page bold'],
-  [/^ทำข้อความที่ยกมาเป็นตัวหนา$/g, 'Make the quoted text bold'],
-  [/^ชื่อเรื่องไม่เป็นตัวหนา$/g, 'The title is not in bold'],
-  [/^((?:"[^"]*", )*"[^"]*") ไม่เป็นตัวหนา$/g, 'Not in bold: $1'],
-  [/^((?:"[^"]*", )*"[^"]*") เป็นตัวหนา$/g, 'In bold: $1'],
-  [/^((?:ชื่อเรื่อง|(?:"[^"]*", )*"[^"]*" )(?:ไม่)?เป็นตัวหนา) · ((?:ชื่อเรื่อง|(?:"[^"]*", )*"[^"]*" )(?:ไม่)?เป็นตัวหนา(?: · (?:ชื่อเรื่อง|(?:"[^"]*", )*"[^"]*" )(?:ไม่)?เป็นตัวหนา)*)$/g, '$1 · $2'],
-  [/^ตาม template ((?:ชื่อเรื่อง|(?:"[^"]*", )*"[^"]*" )ต้อง(?:ไม่)?เป็นตัวหนา(?: และ (?:ชื่อเรื่อง|(?:"[^"]*", )*"[^"]*" )ต้อง(?:ไม่)?เป็นตัวหนา)*)$/g, 'Per the template, $1'],
-  [/^((?:ชื่อเรื่อง|(?:"[^"]*", )*"[^"]*" )ต้อง(?:ไม่)?เป็นตัวหนา) และ ((?:ชื่อเรื่อง|(?:"[^"]*", )*"[^"]*" )ต้อง(?:ไม่)?เป็นตัวหนา(?: และ (?:ชื่อเรื่อง|(?:"[^"]*", )*"[^"]*" )ต้อง(?:ไม่)?เป็นตัวหนา)*)$/g, '$1 and $2'],
-  [/^ชื่อเรื่องต้องเป็นตัวหนา$/g, 'the title must be bold'],
-  [/^((?:"[^"]*", )*"[^"]*") ต้องเป็นตัวหนา$/g, '$1 must be bold'],
-  [/^((?:"[^"]*", )*"[^"]*") ต้องไม่เป็นตัวหนา$/g, '$1 must not be bold'],
-  [/^แก้ตัวหนาให้ตรง template ตามที่ระบุ$/g, 'Fix the bold formatting to match the template as listed'],
-  [/^ทำหัวข้อเป็นตัวหนา$/g, 'Make the heading bold'],
-  [/^มีตัวหนา: ((?:"[^"]*", )*"[^"]*")$/g, 'Bold text: $1'],
-  [/^ตาม template หน้าบทคัดย่อต้องไม่มีตัวหนา$/g, 'Per the template, the abstract pages must have no bold text'],
-  [/^เอาตัวหนาออกจากข้อความที่ยกมา$/g, 'Remove the bold from the quoted text'],
+  // อัปเดต 1.22.1: หนึ่งหน้า = "<ตำแหน่ง> ใช้ตัวหนาไม่ตรงตาม template" + ข้อย่อย "- <ส่วนที่ผิด>: เปลี่ยนเป็น…"
+  [/^ใช้ตัวหนาไม่ตรงตาม template$/g, 'The bold formatting does not match the template'],
+  [/^(.+) ใช้ตัวหนาไม่ตรงตาม template$/g, '$1: the bold formatting does not match the template'],
+  [/^- (.+): เปลี่ยนเป็นตัวหนา$/g, '- $1: change to bold'],
+  [/^- (.+): เปลี่ยนเป็นตัวธรรมดา$/g, '- $1: change to regular (not bold)'],
+  [/^ข้อความทั้งหน้า$/g, 'All text on the page'],
+  [/^ข้อความประเภทงาน$/g, 'The document-type statement'],
+  [/^ชื่อบัณฑิตวิทยาลัยและมหาวิทยาลัย$/g, 'The Faculty of Graduate Studies and university name'],
+  [/^ข้อความลิขสิทธิ์$/g, 'The copyright line'],
+  [/^ปี พ\.ศ\.$/g, 'The year (B.E.)'],
+  [/^หัวข้อคณะกรรมการ$/g, 'The committee heading'],
+  [/^หัวข้อ ("[^"]*")$/g, 'The heading $1'],
+  [/^((?:"[^"]*", )*"[^"]*") ด้านบนชื่อเรื่อง$/g, '$1 above the title'],
+  [/^ประโยค ("[^"]*") และวันที่$/g, 'The sentence $1 and the date'],
+  [/^ประโยค ("[^"]*")$/g, 'The sentence $1'],
+  [/^วันที่$/g, 'The date'],
   // อัปเดต 1.22: คำ template "ชื่อ"/"NAME" ค้างหน้าชื่อกรรมการในบทคัดย่อ
   [/^มีคำว่า ("[^"]*") จาก template ค้างอยู่หน้าชื่อกรรมการ: (.+)$/g,
    'The template word $1 is left in front of a committee name: $2'],

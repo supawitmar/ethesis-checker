@@ -4476,14 +4476,16 @@ class AbstractBoldTellsTheStudentTheRule(unittest.TestCase):
         """ตั้งแต่ 1.22 ข้อเหลืองนี้ย้ายไปอยู่ใน FORMAT.FRONT_BOLD (ส้ม) — เจ้าของยืนยัน 2 ธ.ค. 2569
 
         template ไม่ทำหัวข้อบทคัดย่อเป็นตัวหนา ข้อยกเว้นหัวข้อจึงเลิกใช้ ถ้อยคำใหม่ยังบอก
-        นักศึกษาว่า "หน้าบทคัดย่อต้องไม่มีตัวหนา" ตามที่เจ้าหน้าที่สั่งไว้เมื่อ ก.ย. 2569
+        นักศึกษาว่า "หน้าบทคัดย่อต้องไม่มีตัวหนา" ตามที่เจ้าหน้าที่สั่งไว้เมื่อ ก.ย. 2569 · 1.22.1 (เจ้าของ 3 ธ.ค. 2569) บอกเป็น
+        ข้อย่อยต่อท่อนที่หนา '- "บทคัดย่อ": เปลี่ยนเป็นตัวธรรมดา'
         """
         run_source = inspect.getsource(checker_module.run_check)
         self.assertNotIn('"' + self.RULE + '"', run_source)
         self.assertNotIn('"FORMAT.ABSTRACT_BOLD"', run_source)
         self.assertNotIn("เป็นข้อสังเกต เล่มยังผ่านได้ หัวข้อบทคัดย่อเป็นตัวหนา", run_source)
-        source = inspect.getsource(checker_module._report_front_bold)
-        self.assertIn('"ตาม template หน้าบทคัดย่อต้องไม่มีตัวหนา"', source)
+        self.assertIn("front_bold_abstract(", inspect.getsource(checker_module._report_front_bold))
+        self.assertEqual(['- "ABSTRACT": เปลี่ยนเป็นตัวธรรมดา'],
+                         checker_module.front_bold_items([('"ABSTRACT"', False)]))
 
     def test_it_stays_a_yellow_observation(self):
         """เจ้าหน้าที่สั่ง "แต่ให้เป็นข้อสังเกต" — ระดับของข้อต้องไม่เปลี่ยนเป็นต้องแก้"""
@@ -15679,7 +15681,10 @@ class Update1214TocRangesAndTitleWording(unittest.TestCase):
 
 
 class Update1214FrontBold(unittest.TestCase):
-    """1.22 — ตัวหนาส่วนนำ FORMAT.FRONT_BOLD ส้ม หน้าละข้อ (เจ้าของ "เอาข้อ ก … มองเป็นหน้าๆ" 2 ธ.ค. 2569) · ข้อความสมมุติ"""
+    """1.22 — ตัวหนาส่วนนำ FORMAT.FRONT_BOLD ส้ม หน้าละข้อ (เจ้าของ "เอาข้อ ก … มองเป็นหน้าๆ" 2 ธ.ค. 2569) · ข้อความสมมุติ
+
+    1.22.1 (เจ้าของ 3 ธ.ค. 2569 "ดูไม่รู้เรื่อง" เลือกแบบข้อย่อย): ฟังก์ชันตรวจคืน [(ส่วนที่ผิด, ต้องหนาไหม)]
+    """
 
     @staticmethod
     def _lines(*rows):
@@ -15692,45 +15697,56 @@ class Update1214FrontBold(unittest.TestCase):
               ("อาจารย์ที่ปรึกษาหลัก", 1.0), ("สมชาย ใจดี, มานี มีสุข,", 0.04), ("ผู้วิจัย Ph.D.", 0.0))
 
     def test_signature_page_names_each_wrong_part_once(self):
-        found, expected = checker_module.front_bold_signature(self._lines(*self.SIG_TH))
-        self.assertEqual('ชื่อเรื่องไม่เป็นตัวหนา · "การค้นคว้าอิสระ", "เรื่อง" เป็นตัวหนา', found)
-        self.assertEqual('ตาม template ชื่อเรื่องต้องเป็นตัวหนา และ "การค้นคว้าอิสระ", "เรื่อง" ต้องไม่เป็นตัวหนา', expected)
+        self.assertEqual([("ชื่อเรื่อง", True), ('"การค้นคว้าอิสระ", "เรื่อง" ด้านบนชื่อเรื่อง', False)],
+                         checker_module.front_bold_signature(self._lines(*self.SIG_TH)))
 
     def test_signature_page_as_in_the_template_passes(self):
         rows = [(text, {"การค้นคว้าอิสระ": 0.0, "เรื่อง": 0.0, "การศึกษาสมมุติเรื่องหนึ่ง": 1.0}.get(text, ratio))
                 for text, ratio in self.SIG_TH]
-        self.assertIsNone(checker_module.front_bold_signature(self._lines(*rows)))
+        self.assertEqual([], checker_module.front_bold_signature(self._lines(*rows)))
 
-    def test_signature_page_heading_and_date(self):
-        rows = [(text, {"คณะกรรมการที่ปรึกษาการค้นคว้าอิสระ": 0.0, "วันที่ 7 พฤศจิกายน 2569": 1.0,
-                        "การค้นคว้าอิสระ": 0.0, "เรื่อง": 0.0, "การศึกษาสมมุติเรื่องหนึ่ง": 1.0}.get(text, ratio))
-                for text, ratio in self.SIG_TH]
-        found, expected = checker_module.front_bold_signature(self._lines(*rows))
-        self.assertEqual('"คณะกรรมการที่ปรึกษาการค้นคว้าอิสระ" ไม่เป็นตัวหนา · "วันที่ 7 พฤศจิกายน 2569" เป็นตัวหนา', found)
+    def test_signature_page_heading_sentence_and_date(self):
+        def parts(changes):
+            rows = [(text, {"การค้นคว้าอิสระ": 0.0, "เรื่อง": 0.0, "การศึกษาสมมุติเรื่องหนึ่ง": 1.0, **changes}.get(text, ratio))
+                    for text, ratio in self.SIG_TH]
+            return checker_module.front_bold_signature(self._lines(*rows))
+        self.assertEqual([('ประโยค "ได้รับการพิจารณา…" และวันที่', False), ("หัวข้อคณะกรรมการ", True)],
+                         parts({"คณะกรรมการที่ปรึกษาการค้นคว้าอิสระ": 0.0, "วันที่ 7 พฤศจิกายน 2569": 1.0,
+                                "ได้รับการพิจารณาให้นับเป็นส่วนหนึ่งของการศึกษาตามหลักสูตร": 1.0}))
+        self.assertEqual([("วันที่", False)], parts({"วันที่ 7 พฤศจิกายน 2569": 1.0}))
+        self.assertEqual([('"อาจารย์ที่ปรึกษาหลัก"', True)], parts({"อาจารย์ที่ปรึกษาหลัก": 0.0}))
 
     def test_english_signature_page(self):
         rows = (("Independent study", 1.0), ("entitled", 0.0), ("A MADE-UP STUDY TITLE", 1.0),
-                ("was submitted to the Faculty of Graduate Studies, Mahidol University", 0.0),
+                ("was submitted to the Faculty of Graduate Studies, Mahidol University", 1.0),
                 ("for the degree of Master of Science (Field)", 0.0), ("on 02 January 2026", 0.0),
                 ("Independent Study Advisory Committee", 1.0), ("Major Advisor", 0.0))
-        found, _expected = checker_module.front_bold_signature(self._lines(*rows))
-        self.assertEqual('"Major Advisor" ไม่เป็นตัวหนา · "Independent study" เป็นตัวหนา', found)
+        self.assertEqual([('"Independent study" ด้านบนชื่อเรื่อง', False), ('ประโยค "was submitted…"', False),
+                          ('"Major Advisor"', True)],
+                         checker_module.front_bold_signature(self._lines(*rows)))
 
-    def test_cover_whole_page_and_one_line(self):
+    def test_cover_whole_page_and_named_parts(self):
         rows = (("การศึกษาสมมุติเรื่องหนึ่ง", 0.0), ("นายสมชาย ใจดี", 0.0), ("พ.ศ. 2569", 0.0))
-        self.assertEqual(("ทั้งหน้าไม่เป็นตัวหนา", "ทำข้อความทั้งหน้าเป็นตัวหนา"),
-                         checker_module.front_bold_whole_page(self._lines(*rows)))
-        rows = (("การศึกษาสมมุติเรื่องหนึ่ง", 1.0), ("นายสมชาย ใจดี", 0.0), ("พ.ศ. 2569", 1.0))
-        self.assertEqual(('"นายสมชาย ใจดี" ไม่เป็นตัวหนา', "ทำข้อความที่ยกมาเป็นตัวหนา"),
-                         checker_module.front_bold_whole_page(self._lines(*rows)))
-        self.assertIsNone(checker_module.front_bold_whole_page(self._lines(("การศึกษา", 1.0), ("ก", 0.0))))
+        self.assertEqual([("ข้อความทั้งหน้า", True)], checker_module.front_bold_cover(self._lines(*rows)))
+        rows = (("การศึกษาสมมุติเรื่องหนึ่ง", 1.0), ("นายสมชาย ใจดี", 0.0),
+                ("สารนิพนธ์นี้เป็นส่วนหนึ่งของการศึกษาตามหลักสูตร", 1.0), ("ปริญญาศิลปศาสตรมหาบัณฑิต", 0.0),
+                ("บัณฑิตวิทยาลัย มหาวิทยาลัยมหิดล", 1.0), ("พ.ศ. 2569", 0.0), ("ลิขสิทธิ์ของมหาวิทยาลัยมหิดล", 0.0))
+        self.assertEqual([("ชื่อนักศึกษา", True), ("ชื่อปริญญา", True), ("ปี พ.ศ.", True), ("ข้อความลิขสิทธิ์", True)],
+                         checker_module.front_bold_cover(self._lines(*rows)))
+        rows = (("A MADE-UP STUDY TITLE", 0.0), ("SOMCHAI JAIDEE", 1.0),
+                ("A THEMATIC PAPER SUBMITTED IN PARTIAL FULFILLMENT", 0.0), ("MAHIDOL UNIVERSITY", 1.0), ("2026", 0.0))
+        # "2026" ไม่ถูกตัดสิน — สัดส่วนหนาของบรรทัดเลขล้วนเป็น 0 เสมอ (_font_lines ตัดเลขท้ายบรรทัด)
+        self.assertEqual([("ชื่อเรื่อง", True), ("ข้อความประเภทงาน", True)],
+                         checker_module.front_bold_cover(self._lines(*rows)))
+        self.assertEqual([], checker_module.front_bold_cover(self._lines(("การศึกษา", 1.0), ("ก", 0.0))))
 
     def test_headings_and_abstract_runs(self):
-        self.assertEqual('"สารบัญ"', checker_module.front_bold_heading(self._lines(("สารบัญ", 0.0), ("หน้า", 1.0)), "สารบัญ"))
-        self.assertIsNone(checker_module.front_bold_heading(self._lines(("สารบัญ", 1.0)), "สารบัญ"))
+        self.assertEqual([('หัวข้อ "สารบัญ"', True)],
+                         checker_module.front_bold_heading(self._lines(("สารบัญ", 0.0), ("หน้า", 1.0)), "สารบัญ"))
+        self.assertEqual([], checker_module.front_bold_heading(self._lines(("สารบัญ", 1.0)), "สารบัญ"))
         lines = self._lines(("บทคัดย่อ", 1.0, "บทคัดย่อ"), ("สมชาย ใจดี,", 0.05, ","),
                             ("คำสำคัญ: การศึกษา / สมมุติ", 0.1, "คำสำคัญ:"))
-        self.assertEqual(['"บทคัดย่อ"', '"คำสำคัญ:"'], checker_module.front_bold_abstract(lines))
+        self.assertEqual([('"บทคัดย่อ"', False), ('"คำสำคัญ:"', False)], checker_module.front_bold_abstract(lines))
 
     def _report(self, page_rows, kinds):
         import tempfile
@@ -15744,7 +15760,8 @@ class Update1214FrontBold(unittest.TestCase):
             checker_module._report_front_bold(
                 rep, str(path), pages, lambda i: f"หน้า {i + 1}", kinds.get("cover", 0), kinds.get("sig", []),
                 kinds.get("abstract", []), kinds.get("ack", []), kinds.get("toc", []), kinds.get("list", []))
-        return [(i["location"], i["found"]) for i in rep.zones[checker_module.FRONT_BOLD_ZONE]]
+        return [(i["location"], i["found"], i["expected"], i["fix"])
+                for i in rep.zones[checker_module.FRONT_BOLD_ZONE]]
 
     COVER = [(150, 700, "A MADE-UP STUDY TITLE", 16, False), (200, 650, "SOMCHAI JAIDEE", 16, False),
              (180, 600, "MAHIDOL UNIVERSITY", 16, False)]
@@ -15760,8 +15777,9 @@ class Update1214FrontBold(unittest.TestCase):
     def test_end_to_end_with_real_fonts(self):
         items = self._report([self.COVER, self.SIG, self.ABSTRACT],
                              {"cover": 0, "sig": [1], "abstract": [("บทคัดย่ออังกฤษ", 2)]})
-        self.assertEqual([("หน้าปก", "ทั้งหน้าไม่เป็นตัวหนา"),
-                          ("บทคัดย่ออังกฤษ (หน้า 3)", 'มีตัวหนา: "ABSTRACT", "KEYWORDS:"')], items)
+        self.assertEqual([("หน้าปก", "ใช้ตัวหนาไม่ตรงตาม template", "- ข้อความทั้งหน้า: เปลี่ยนเป็นตัวหนา", ""),
+                          ("บทคัดย่ออังกฤษ (หน้า 3)", "ใช้ตัวหนาไม่ตรงตาม template",
+                           '- "ABSTRACT": เปลี่ยนเป็นตัวธรรมดา\n- "KEYWORDS:": เปลี่ยนเป็นตัวธรรมดา', "")], items)
 
     def test_a_first_page_that_is_not_the_template_cover_is_not_judged(self):
         """เล่มจริงที่พิมพ์ออกจาก Turnitin หน้าแรกเป็นหน้าปกของ Turnitin — ไม่มีชื่อมหาวิทยาลัย ไม่ตัดสินตัวหนา"""
@@ -15779,23 +15797,120 @@ class Update1214FrontBold(unittest.TestCase):
         self.assertEqual("ORANGE", checker_module.FRONT_BOLD_ZONE)
         self.assertEqual("ORANGE", rule_zone("FORMAT.FRONT_BOLD"))
 
+
+class Update1221FrontBoldWording(unittest.TestCase):
+    """1.22.1 — ถ้อยคำตัวหนาส่วนนำแบบข้อย่อย (เจ้าของอ่านแล้ว "ดูไม่รู้เรื่อง" เลือกแบบข้อย่อย 3 ธ.ค. 2569)
+
+    เจ้าของ: "กฏนี้ปรับใช้กับหน้า ข และเล่มภาษาอังกฤษ และประเภทเล่มอื่นๆ ด้วย" · ข้อความสมมุติทั้งหมด
+    """
+
+    _lines = staticmethod(Update1214FrontBold._lines)
+
+    @staticmethod
+    def _summary(pages, **kw):
+        rep = checker_module.Report()
+        for loc, parts in pages:
+            checker_module.add_front_bold(rep, loc, parts)
+        report = checker_module.check_result(rep, {"front_label_style": "thai"})
+        return checker_module.plain_summary(report, with_closing=False, **kw)
+
+    def _sig(self, rows):
+        return checker_module.front_bold_signature(self._lines(*rows))
+
+    def test_the_owners_example_word_for_word(self):
+        """ตัวอย่างของเจ้าของทุกตัวอักษร (เลขข้อขึ้นกับจำนวนข้อก่อนหน้า)"""
+        parts = self._sig(Update1214FrontBold.SIG_TH)
+        block = ("หน้าลงนาม 1 (หน้า ก) ใช้ตัวหนาไม่ตรงตาม template\n"
+                 "   - ชื่อเรื่อง: เปลี่ยนเป็นตัวหนา\n"
+                 '   - "การค้นคว้าอิสระ", "เรื่อง" ด้านบนชื่อเรื่อง: เปลี่ยนเป็นตัวธรรมดา')
+        self.assertIn("\n1. " + block, self._summary([("หน้าลงนาม 1 (หน้า ก)", parts)]))
+        self.assertIn("\n1. " + block, self._summary([("หน้าลงนาม 1 (หน้า ก)", parts)], failed=["ORANGE:0"]))
+
+    def test_page_kho_and_other_document_types(self):
+        rows = [(("วิทยานิพนธ์" if text == "การค้นคว้าอิสระ" else text), ratio)
+                for text, ratio in Update1214FrontBold.SIG_TH]
+        text = self._summary([("หน้าลงนาม 2 (หน้า ข)", self._sig(rows))])
+        self.assertIn("1. หน้าลงนาม 2 (หน้า ข) ใช้ตัวหนาไม่ตรงตาม template\n"
+                      "   - ชื่อเรื่อง: เปลี่ยนเป็นตัวหนา\n"
+                      '   - "วิทยานิพนธ์", "เรื่อง" ด้านบนชื่อเรื่อง: เปลี่ยนเป็นตัวธรรมดา', text)
+
+    def test_english_book(self):
+        rows = (("THESIS", 1.0), ("entitled", 1.0), ("A MADE-UP STUDY TITLE", 0.0),
+                ("was submitted to the Faculty of Graduate Studies, Mahidol University", 0.0),
+                ("for the degree of Master of Science (Field)", 0.0), ("on 02 January 2026", 0.0),
+                ("Thesis Advisory Committees", 1.0), ("Major Advisor", 1.0))
+        text = self._summary([("หน้าลงนาม 1 (หน้า i)", self._sig(rows))])
+        self.assertIn("1. หน้าลงนาม 1 (หน้า i) ใช้ตัวหนาไม่ตรงตาม template\n"
+                      "   - ชื่อเรื่อง: เปลี่ยนเป็นตัวหนา\n"
+                      '   - "THESIS", "entitled" ด้านบนชื่อเรื่อง: เปลี่ยนเป็นตัวธรรมดา', text)
+        rows = (("Thematic paper", 0.0), ("entitled", 0.0), ("A MADE-UP STUDY TITLE", 1.0),
+                ("was submitted to the Faculty of Graduate Studies, Mahidol University", 1.0),
+                ("on 02 January 2026", 1.0), ("Thematic paper Examination Committees", 0.0), ("Chair", 1.0))
+        text = self._summary([("หน้าลงนาม 2 (หน้า ii)", self._sig(rows))])
+        self.assertIn("1. หน้าลงนาม 2 (หน้า ii) ใช้ตัวหนาไม่ตรงตาม template\n"
+                      '   - ประโยค "was submitted…" และวันที่: เปลี่ยนเป็นตัวธรรมดา\n'
+                      "   - หัวข้อคณะกรรมการ: เปลี่ยนเป็นตัวหนา", text)
+
+    def test_cover_heading_and_abstract_pages(self):
+        text = self._summary([("หน้าปก", [("ข้อความทั้งหน้า", True)]),
+                              ("กิตติกรรมประกาศ (หน้า ค)", [('หัวข้อ "กิตติกรรมประกาศ"', True)]),
+                              ("บทคัดย่อไทย (หน้า ง)", [('"บทคัดย่อ"', False)])])
+        for block in ("หน้าปก\n1. หน้าปก ใช้ตัวหนาไม่ตรงตาม template\n   - ข้อความทั้งหน้า: เปลี่ยนเป็นตัวหนา",
+                      '. กิตติกรรมประกาศ (หน้า ค) ใช้ตัวหนาไม่ตรงตาม template\n'
+                      '   - หัวข้อ "กิตติกรรมประกาศ": เปลี่ยนเป็นตัวหนา',
+                      '. บทคัดย่อไทย (หน้า ง) ใช้ตัวหนาไม่ตรงตาม template\n'
+                      '   - "บทคัดย่อ": เปลี่ยนเป็นตัวธรรมดา'):
+            self.assertIn(block, text)
+
+    def test_other_items_keep_their_format(self):
+        """ข้ออื่นในข้อความสรุปยังเป็นสามบรรทัดเดิม (ตำแหน่ง / ที่พบ / ที่ควรเป็น)"""
+        rep = checker_module.Report()
+        rep.add("ORANGE", "front_matter", "สารบัญ (หน้า ซ)", "พบสิ่งหนึ่ง", "ต้องเป็นอีกอย่าง", "", "FORMAT.BOLD")
+        checker_module.add_front_bold(rep, "หน้าปก", [("ข้อความทั้งหน้า", True)])
+        text = checker_module.plain_summary(checker_module.check_result(rep, {"front_label_style": "thai"}),
+                                            with_closing=False)
+        self.assertIn(". สารบัญ (หน้า ซ)\n   พบสิ่งหนึ่ง\n   ต้องเป็นอีกอย่าง", text)
+
+    def test_the_card_has_no_repeated_template_line(self):
+        rep = checker_module.Report()
+        checker_module.add_front_bold(rep, "หน้าปก", [("ข้อความทั้งหน้า", True)])
+        item = rep.zones[checker_module.FRONT_BOLD_ZONE][0]
+        self.assertEqual(("ใช้ตัวหนาไม่ตรงตาม template", "- ข้อความทั้งหน้า: เปลี่ยนเป็นตัวหนา", ""),
+                         (item["found"], item["expected"], item["fix"]))
+        source = inspect.getsource(checker_module)
+        for old in ("ตาม template ข้อความบนหน้านี้ต้องเป็นตัวหนาทั้งหน้า", "แก้ตัวหนาให้ตรง template ตามที่ระบุ",
+                    "ทำหัวข้อเป็นตัวหนา", "ทำข้อความที่ยกมาเป็นตัวหนา"):
+            self.assertNotIn(old, source)
+        html = (Path(checker_module.__file__).parent / "templates" / "report.html").read_text(encoding="utf-8")
+        self.assertIn("{% if it.rule_id == 'FORMAT.FRONT_BOLD' %}", html)
+
     def test_the_english_report_translates_it(self):
         import tools.check_i18n as i18n
         _block, pairs = i18n.load_tr()
         for thai, english in (
-                ("ทั้งหน้าไม่เป็นตัวหนา", "The whole page is not in bold"),
-                ("ตาม template ข้อความบนหน้านี้ต้องเป็นตัวหนาทั้งหน้า", "Per the template, all text on this page must be bold"),
-                ('ชื่อเรื่องไม่เป็นตัวหนา · "การค้นคว้าอิสระ", "เรื่อง" เป็นตัวหนา',
-                 'The title is not in bold · In bold: "การค้นคว้าอิสระ", "เรื่อง"'),
-                ('ตาม template ชื่อเรื่องต้องเป็นตัวหนา และ "การค้นคว้าอิสระ", "เรื่อง" ต้องไม่เป็นตัวหนา',
-                 'Per the template, the title must be bold and "การค้นคว้าอิสระ", "เรื่อง" must not be bold'),
-                ('"สารบัญ" ไม่เป็นตัวหนา', 'Not in bold: "สารบัญ"'),
-                ('ตาม template "สารบัญ" ต้องเป็นตัวหนา', 'Per the template, "สารบัญ" must be bold'),
-                ('มีตัวหนา: "บทคัดย่อ", "คำสำคัญ:"', 'Bold text: "บทคัดย่อ", "คำสำคัญ:"'),
-                ("ตาม template หน้าบทคัดย่อต้องไม่มีตัวหนา", "Per the template, the abstract pages must have no bold text"),
-                ("เอาตัวหนาออกจากข้อความที่ยกมา", "Remove the bold from the quoted text"),
-                ("แก้ตัวหนาให้ตรง template ตามที่ระบุ", "Fix the bold formatting to match the template as listed"),
-                ("ทำข้อความทั้งหน้าเป็นตัวหนา", "Make all text on this page bold")):
+                ("ใช้ตัวหนาไม่ตรงตาม template", "The bold formatting does not match the template"),
+                ("หน้าลงนาม 1 (หน้า ก) ใช้ตัวหนาไม่ตรงตาม template",
+                 None),
+                ("- ชื่อเรื่อง: เปลี่ยนเป็นตัวหนา", "- The thesis title: change to bold"),
+                ('- "การค้นคว้าอิสระ", "เรื่อง" ด้านบนชื่อเรื่อง: เปลี่ยนเป็นตัวธรรมดา',
+                 '- "การค้นคว้าอิสระ", "เรื่อง" above the title: change to regular (not bold)'),
+                ('- ประโยค "ได้รับการพิจารณา…" และวันที่: เปลี่ยนเป็นตัวธรรมดา',
+                 '- The sentence "ได้รับการพิจารณา…" and the date: change to regular (not bold)'),
+                ("- วันที่: เปลี่ยนเป็นตัวธรรมดา", "- The date: change to regular (not bold)"),
+                ("- หัวข้อคณะกรรมการ: เปลี่ยนเป็นตัวหนา", "- The committee heading: change to bold"),
+                ('- "Major Advisor": เปลี่ยนเป็นตัวหนา', '- "Major Advisor": change to bold'),
+                ("- ข้อความทั้งหน้า: เปลี่ยนเป็นตัวหนา", "- All text on the page: change to bold"),
+                ("- ชื่อนักศึกษา: เปลี่ยนเป็นตัวหนา", "- The student name: change to bold"),
+                ("- ชื่อปริญญา: เปลี่ยนเป็นตัวหนา", "- The degree name: change to bold"),
+                ("- ข้อความประเภทงาน: เปลี่ยนเป็นตัวหนา", "- The document-type statement: change to bold"),
+                ("- ชื่อบัณฑิตวิทยาลัยและมหาวิทยาลัย: เปลี่ยนเป็นตัวหนา",
+                 "- The Faculty of Graduate Studies and university name: change to bold"),
+                ("- ข้อความลิขสิทธิ์: เปลี่ยนเป็นตัวหนา", "- The copyright line: change to bold"),
+                ("- ปี พ.ศ.: เปลี่ยนเป็นตัวหนา", "- The year (B.E.): change to bold"),
+                ('- หัวข้อ "กิตติกรรมประกาศ": เปลี่ยนเป็นตัวหนา', '- The heading "กิตติกรรมประกาศ": change to bold'),
+                ('- "คำสำคัญ:": เปลี่ยนเป็นตัวธรรมดา', '- "คำสำคัญ:": change to regular (not bold)')):
             self.assertIsNotNone(i18n.tr_whole(thai, pairs), thai)
-            self.assertEqual(english, i18n.tr_en(thai, pairs))
-
+            translated = i18n.tr_en(thai, pairs)
+            if english:
+                self.assertEqual(english, translated)
+            self.assertEqual([], i18n.translation_problems(thai, translated), thai)

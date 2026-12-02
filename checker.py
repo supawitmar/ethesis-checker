@@ -6340,6 +6340,12 @@ def _summary_sentence(issue, skip_location=False):
                 out.append(line)
         return "\n".join(line and (SUMMARY_INDENT + line if i else line)
                          for i, line in enumerate(out))
+    if issue.get("rule_id") == "FORMAT.FRONT_BOLD":
+        # ตัวหนาส่วนนำ (อัปเดต 1.22.1 เจ้าของ 3 ธ.ค. 2569 เลือกแบบข้อย่อย): ตำแหน่งกับ "ใช้ตัวหนาไม่ตรงตาม template"
+        # บรรทัดเดียวกัน (หน้าปกก็พิมพ์ตำแหน่งแม้ซ้ำกับหัวกลุ่ม) แล้วข้อย่อย "- …: เปลี่ยนเป็น…" ทีละบรรทัด
+        subs = [line.strip() for line in (issue.get("expected") or "").split("\n") if line.strip()]
+        head = f'{_prose_location(issue.get("location"))} {issue.get("found")}'
+        return f"\n{SUMMARY_INDENT}".join([head] + subs)
     lines = [] if skip_location else [_prose_location(issue.get("location"))]
     found, steps = _found_and_steps(issue)
     value = _corrected_value(issue)
@@ -8621,78 +8627,135 @@ def _bold_text_lines(lines):
     return out
 
 
-def front_bold_whole_page(lines):
-    """หน้าที่ต้องหนาทั้งหน้า (หน้าปก) → (ข้อความ found, fix) หรือ None"""
+FRONT_BOLD_FOUND = "ใช้ตัวหนาไม่ตรงตาม template"
+_TO_BOLD = "เปลี่ยนเป็นตัวหนา"
+_TO_PLAIN = "เปลี่ยนเป็นตัวธรรมดา"
+
+# หน้าปก — ชื่อส่วนของบรรทัดที่ผิด (หน้าปกไม่มีป้ายกำกับ จึงดูจากถ้อยคำบังคับ แล้วนับบรรทัดก่อนข้อความประเภทงาน:
+# บรรทัดสุดท้ายก่อนหน้า = ชื่อนักศึกษา ก่อนหน้านั้น = ชื่อเรื่อง · หลังข้อความประเภทงาน = ชื่อปริญญา/สาขา)
+_COVER_COPYRIGHT = (norm("COPYRIGHT"), norm("ลิขสิทธิ์"))
+_COVER_WORK = (norm("SUBMITTED IN PARTIAL"), norm("OF THE REQUIREMENTS"), norm("FOR THE DEGREE OF"),
+               norm("เป็นส่วนหนึ่งของการศึกษา"))
+_COVER_SCHOOL = (norm("FACULTY OF GRADUATE"), norm("MAHIDOL UNIVERSITY"), norm("บัณฑิตวิทยาลัย"),
+                 norm("มหาวิทยาลัยมหิดล"))
+# ปีเลขล้วนของเล่มอังกฤษ ("2026") ไม่อยู่ในบรรทัดที่ตรวจ — _font_lines ตัดตัวเลขท้ายบรรทัดออกตอนนับตัวหนา (กันเลขหน้า)
+# บรรทัดที่มีแต่ปีจึงได้สัดส่วนหนา 0 เสมอ แม้ฟอนต์หนา (regress เล่ม 1, 2)
+_COVER_YEAR = re.compile(r'^\s*พ\s*\.?\s*ศ\s*\.?\s*\d{4}\s*$')
+
+
+def _cover_part(i, key, text, work_first):
+    if any(w in key for w in _COVER_COPYRIGHT):
+        return "ข้อความลิขสิทธิ์"
+    if any(w in key for w in _COVER_WORK):
+        return "ข้อความประเภทงาน"
+    if any(w in key for w in _COVER_SCHOOL):
+        return "ชื่อบัณฑิตวิทยาลัยและมหาวิทยาลัย"
+    if _COVER_YEAR.match(text):
+        return "ปี พ.ศ."
+    if work_first is None:
+        return _bold_quote(text)
+    if i < work_first - 1:
+        return "ชื่อเรื่อง"
+    if i == work_first - 1:
+        return "ชื่อนักศึกษา"
+    return "ชื่อปริญญา"
+
+
+def front_bold_cover(lines):
+    """หน้าปก (ต้องหนาทั้งหน้า) → [(ส่วนที่ผิด, ต้องหนาไหม)] ตามลำดับบนหน้า · ไม่หนาทั้งหน้า = [("ข้อความทั้งหน้า", True)]"""
     text_lines = _bold_text_lines(lines)
-    plain = [l for l in text_lines if l['bold_ratio'] <= _LINE_PLAIN]
+    plain = [i for i, l in enumerate(text_lines) if l['bold_ratio'] <= _LINE_PLAIN]
     if not text_lines or not plain:
-        return None
+        return []
     if len(plain) == len(text_lines):
-        return "ทั้งหน้าไม่เป็นตัวหนา", "ทำข้อความทั้งหน้าเป็นตัวหนา"
-    return (", ".join(_bold_quote(l['text']) for l in plain) + " ไม่เป็นตัวหนา",
-            "ทำข้อความที่ยกมาเป็นตัวหนา")
+        return [("ข้อความทั้งหน้า", True)]
+    keys = [norm(soft(l['text'])) for l in text_lines]
+    work = next((i for i, k in enumerate(keys) if any(w in k for w in _COVER_WORK)), None)
+    return list(dict.fromkeys((_cover_part(i, keys[i], soft(text_lines[i]['text']), work), True) for i in plain))
+
+
+def _sig_sentence_lead(text):
+    """ต้นประโยครับรองตามที่พิมพ์ ("was submitted…") — ประโยคไทยใช้คำตาม template"""
+    words = soft(text).split()
+    if norm(" ".join(words[:2])) == norm("was submitted"):
+        return '"' + " ".join(words[:2]) + '…"'
+    return '"ได้รับการพิจารณา…"'
 
 
 def front_bold_signature(lines):
-    """หน้าลงนาม → (found, expected) หรือ None — ตรวจเฉพาะส่วนที่อ่านตำแหน่งได้แน่นอน (ชื่อ-คุณวุฒิในช่องไม่ตรวจ)"""
+    """หน้าลงนาม → [(ส่วนที่ผิด, ต้องหนาไหม)] — ตรวจเฉพาะส่วนที่อ่านตำแหน่งได้แน่นอน (ชื่อ-คุณวุฒิในช่องไม่ตรวจ)
+
+    ลำดับตามตัวอย่างของเจ้าของ (3 ธ.ค. 2569): ชื่อเรื่อง → คำด้านบนชื่อเรื่อง → ประโยครับรอง/วันที่ → หัวข้อคณะกรรมการ
+    → ป้ายบทบาท
+    """
     text_lines = _bold_text_lines(lines)
     keys = [norm(l['text']) for l in text_lines]
-    must_bold, must_plain = [], []          # (ชื่อส่วน, บรรทัด)
     entitled = next((i for i, k in enumerate(keys) if k in _SIG_ENTITLED), None)
     submitted = next((i for i, k in enumerate(keys) if k.startswith(_SIG_SUBMITTED)), None)
-    for i, (line, key) in enumerate(zip(text_lines, keys)):
-        if key in _SIG_DOC_TYPES or key in _SIG_ENTITLED:
-            must_plain.append((_bold_quote(line['text']), line))
-        elif key in _SIG_ROLE_HEADS or (_SIG_COMMITTEE_HEAD.search(soft(line['text']))
-                                        and len(soft(line['text'])) <= 60):
-            must_bold.append((_bold_quote(line['text']), line))
+    is_bold = lambda l: l['bold_ratio'] >= _LINE_BOLD
+    is_plain = lambda l: l['bold_ratio'] <= _LINE_PLAIN
+    parts = []
     if entitled is not None and submitted is not None and submitted > entitled + 1:
-        for line in text_lines[entitled + 1:submitted]:
-            must_bold.append(("ชื่อเรื่อง", line))
+        if any(is_plain(l) for l in text_lines[entitled + 1:submitted]):
+            parts.append(("ชื่อเรื่อง", True))
+    stop = submitted if submitted is not None else len(text_lines)
+    above = [l for l, k in zip(text_lines[:stop], keys[:stop])
+             if (k in _SIG_DOC_TYPES or k in _SIG_ENTITLED) and is_bold(l)]
+    if above:
+        parts.append((", ".join(_bold_quote(l['text']) for l in above) + " ด้านบนชื่อเรื่อง", False))
     if submitted is not None:
         # ประโยค "was submitted…/ได้รับการพิจารณา…" ถึงบรรทัดวันที่ (ไม่เกิน 4 บรรทัด)
         end = next((j for j in range(submitted, min(submitted + 4, len(text_lines)))
                     if _SIG_DATE.match(soft(text_lines[j]['text']))), None)
-        for line in text_lines[submitted:(end + 1) if end is not None else submitted + 1]:
-            label = (_bold_quote(line['text']) if _SIG_DATE.match(soft(line['text']))
-                     else _bold_quote(text_lines[submitted]['text'], 30))
-            must_plain.append((label, line))
-    missing = list(dict.fromkeys(name for name, l in must_bold if l['bold_ratio'] <= _LINE_PLAIN))
-    extra = list(dict.fromkeys(name for name, l in must_plain if l['bold_ratio'] >= _LINE_BOLD))
-    if not missing and not extra:
-        return None
-    title = "ชื่อเรื่อง" in missing
-    quoted_missing = [m for m in missing if m != "ชื่อเรื่อง"]
-    found, expected = [], []
-    if title:
-        found.append("ชื่อเรื่องไม่เป็นตัวหนา")
-        expected.append("ชื่อเรื่องต้องเป็นตัวหนา")
-    if quoted_missing:
-        found.append(", ".join(quoted_missing) + " ไม่เป็นตัวหนา")
-        expected.append(", ".join(quoted_missing) + " ต้องเป็นตัวหนา")
-    if extra:
-        found.append(", ".join(extra) + " เป็นตัวหนา")
-        expected.append(", ".join(extra) + " ต้องไม่เป็นตัวหนา")
-    return " · ".join(found), "ตาม template " + " และ ".join(expected)
+        sentence = text_lines[submitted:end if end is not None else submitted + 1]
+        sentence_bold = any(is_bold(l) for l in sentence)
+        date_bold = end is not None and is_bold(text_lines[end])
+        lead = _sig_sentence_lead(text_lines[submitted]['text'])
+        if sentence_bold and date_bold:
+            parts.append((f"ประโยค {lead} และวันที่", False))
+        elif sentence_bold:
+            parts.append((f"ประโยค {lead}", False))
+        elif date_bold:
+            parts.append(("วันที่", False))
+    for line in text_lines:
+        text = soft(line['text'])
+        if is_plain(line) and _SIG_COMMITTEE_HEAD.search(text) and len(text) <= 60:
+            parts.append(("หัวข้อคณะกรรมการ", True))
+    for line, key in zip(text_lines, keys):
+        if is_plain(line) and key in _SIG_ROLE_HEADS:
+            parts.append((_bold_quote(line['text']), True))
+    return list(dict.fromkeys(parts))
 
 
 def front_bold_heading(lines, heading):
-    """หัวข้อหน้า (กิตติกรรมประกาศ/สารบัญ/…) ต้องหนา → ข้อความที่ยกมา หรือ None"""
+    """หัวข้อหน้า (กิตติกรรมประกาศ/สารบัญ/…) ต้องหนา → [('หัวข้อ "…"', True)] หรือ []"""
     want = norm(without_continuation(heading))
     for line in _bold_text_lines(lines):
         if norm(without_continuation(soft(line['text']))) == want:
-            return _bold_quote(line['text']) if line['bold_ratio'] <= _LINE_PLAIN else None
-    return None
+            return [(f"หัวข้อ {_bold_quote(line['text'])}", True)] if line['bold_ratio'] <= _LINE_PLAIN else []
+    return []
 
 
 def front_bold_abstract(lines):
-    """ท่อนตัวหนาบนหน้าบทคัดย่อ ["บทคัดย่อ", "คำสำคัญ:", …] (ท่อนที่ไม่มีตัวอักษร เช่นจุลภาคหนา ไม่นับ)"""
+    """ท่อนตัวหนาบนหน้าบทคัดย่อ → [('"บทคัดย่อ"', False), …] (ท่อนที่ไม่มีตัวอักษร เช่นจุลภาคหนา ไม่นับ) ไม่เกิน 8 ท่อน"""
     runs = []
     for line in lines:
         for run in line.get('bold_runs') or ():
             if re.search(r'[A-Za-zก-ฮ]', run):
-                runs.append(_bold_quote(run))
-    return list(dict.fromkeys(runs))
+                runs.append((_bold_quote(run), False))
+    return list(dict.fromkeys(runs))[:8]
+
+
+def front_bold_items(parts):
+    """[(ส่วนที่ผิด, ต้องหนาไหม)] → ข้อย่อย "- ชื่อเรื่อง: เปลี่ยนเป็นตัวหนา" (ถ้อยคำเจ้าของ 3 ธ.ค. 2569)"""
+    return [f"- {label}: {_TO_BOLD if bold else _TO_PLAIN}" for label, bold in parts]
+
+
+def add_front_bold(rep, loc, parts):
+    """หนึ่งหน้า = หนึ่งข้อ: พบ "ใช้ตัวหนาไม่ตรงตาม template" · ควรเป็น = ข้อย่อยทีละบรรทัด (ไม่มีบรรทัดวิธีแก้ซ้ำ)"""
+    if parts:
+        rep.add(FRONT_BOLD_ZONE, "front_matter", loc, FRONT_BOLD_FOUND, "\n".join(front_bold_items(parts)),
+                "", "FORMAT.FRONT_BOLD")
 
 
 def _report_front_bold(rep, pdf_path, pages, page_ref, cover_idx, sig_pages, abstract_pages,
@@ -8739,27 +8802,14 @@ def _report_front_bold(rep, pdf_path, pages, page_ref, cover_idx, sig_pages, abs
     for idx, kind, loc, extra in checks:
         page_lines = lines.get(idx) or []
         if kind == "cover":
-            hit = front_bold_whole_page(page_lines)
-            if hit:
-                rep.add(FRONT_BOLD_ZONE, "front_matter", loc, hit[0],
-                        "ตาม template ข้อความบนหน้านี้ต้องเป็นตัวหนาทั้งหน้า", hit[1], "FORMAT.FRONT_BOLD")
+            parts = front_bold_cover(page_lines)
         elif kind == "signature":
-            hit = front_bold_signature(page_lines)
-            if hit:
-                rep.add(FRONT_BOLD_ZONE, "front_matter", loc, hit[0], hit[1],
-                        "แก้ตัวหนาให้ตรง template ตามที่ระบุ", "FORMAT.FRONT_BOLD")
+            parts = front_bold_signature(page_lines)
         elif kind == "heading":
-            printed = front_bold_heading(page_lines, extra or "")
-            if printed:
-                rep.add(FRONT_BOLD_ZONE, "front_matter", loc, f"{printed} ไม่เป็นตัวหนา",
-                        f"ตาม template {printed} ต้องเป็นตัวหนา", "ทำหัวข้อเป็นตัวหนา", "FORMAT.FRONT_BOLD")
+            parts = front_bold_heading(page_lines, extra or "")
         else:
-            runs = front_bold_abstract(page_lines)
-            if runs:
-                listed = ", ".join(runs[:8])
-                rep.add(FRONT_BOLD_ZONE, "front_matter", loc, f"มีตัวหนา: {listed}",
-                        "ตาม template หน้าบทคัดย่อต้องไม่มีตัวหนา", "เอาตัวหนาออกจากข้อความที่ยกมา",
-                        "FORMAT.FRONT_BOLD")
+            parts = front_bold_abstract(page_lines)
+        add_front_bold(rep, loc, parts)
 
 
 _ABS_STUDENT_LINE = re.compile(r'\d{7}\s*\S*\s*/\s*\S')
