@@ -835,6 +835,9 @@ var TR = [
   // อัปเดต 1.12: คุณวุฒิของกรรมการบนหน้าบทคัดย่อเป็นตำแหน่งทางวิชาการ (FRONT.ABSTRACT_QUALIFICATION)
   [/^คุณวุฒิของกรรมการเป็นตำแหน่งทางวิชาการ ไม่ใช่วุฒิการศึกษา: ((?:"[^"]*"(?:, )?)+)$/g,
    'A committee member\'s qualification is an academic rank, not a degree: $1'],
+  // อัปเดต 1.25.1: มี "ดร." / "Dr." ในช่องคุณวุฒิ
+  [/^คุณวุฒิของกรรมการเป็นตำแหน่งทางวิชาการหรือคำนำหน้าชื่อ \(เช่น ดร\.\) ไม่ใช่วุฒิการศึกษา: ((?:"[^"]*"(?:, )?)+)$/g,
+   'A committee member\'s qualification is an academic rank or a name title (such as Dr.), not a degree: $1'],
   [/^รูปแบบต้องเป็น 'ชื่อ นามสกุล, คุณวุฒิ' โดยคุณวุฒิคือวุฒิการศึกษา เช่น Ph\.D\. หรือ ปร\.ด\. ไม่ใช่ตำแหน่งทางวิชาการ$/g,
    "The format must be 'First name Last name, Qualification', where the qualification is a degree such as \"Ph.D.\" or \"ปร.ด.\", not an academic rank"],
   [/^แก้เป็น ("[^"]*")$/g, 'Change it to $1'],

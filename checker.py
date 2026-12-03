@@ -4412,6 +4412,9 @@ def _qualifications_from(people, dotted):
     return out
 
 
+_DOCTOR_TITLE = re.compile(r'(?<![ก-๙A-Za-z])(?:ดร|[Dd][Rr])\.?(?![ก-๙A-Za-z])')
+
+
 def _report_rank_qualifications(rep, people, other_people, loc):
     """คุณวุฒิของกรรมการเป็นตำแหน่งทางวิชาการ — ส้ม ข้อเดียวต่อหน้า (อัปเดต 1.12 เจ้าของ 25 พ.ย. 2569)
 
@@ -4433,8 +4436,13 @@ def _report_rank_qualifications(rep, people, other_people, loc):
         corrected = ", ".join(f"{_drop_separator_dot(name)}, {quals}"
                               for (name, _q), quals in zip(people, _qualifications_from(other_people, dotted)))
         fix = f'แก้เป็น "{corrected}"'
+    # มี "ดร." / "Dr." ในช่องคุณวุฒิอย่างน้อยหนึ่งคน = ถ้อยคำที่บอกว่าเป็นคำนำหน้าชื่อด้วย (อัปเดต 1.25.1 เจ้าของ "ใช้ถ้อยคำใหม่ของทีม")
+    if any(_DOCTOR_TITLE.search(q) for _n, quals in wrong for q in quals if is_academic_rank_only(q)):
+        found = f"คุณวุฒิของกรรมการเป็นตำแหน่งทางวิชาการหรือคำนำหน้าชื่อ (เช่น ดร.) ไม่ใช่วุฒิการศึกษา: {shown}"
+    else:
+        found = f"คุณวุฒิของกรรมการเป็นตำแหน่งทางวิชาการ ไม่ใช่วุฒิการศึกษา: {shown}"
     rep.add(ABSTRACT_QUALIFICATION_ZONE, "front_matter", loc,
-            f"คุณวุฒิของกรรมการเป็นตำแหน่งทางวิชาการ ไม่ใช่วุฒิการศึกษา: {shown}",
+            found,
             "รูปแบบต้องเป็น 'ชื่อ นามสกุล, คุณวุฒิ' โดยคุณวุฒิคือวุฒิการศึกษา เช่น Ph.D. หรือ ปร.ด. ไม่ใช่ตำแหน่งทางวิชาการ",
             fix, "FRONT.ABSTRACT_QUALIFICATION")
 

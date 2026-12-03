@@ -13313,7 +13313,7 @@ class AcademicRankInTheQualificationSlot(unittest.TestCase):
         items, rep = self._run(self.EN, self.TH)
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["location"], "บทคัดย่อไทย (หน้า vi) รายชื่อคณะกรรมการที่ปรึกษา")
-        self.assertEqual(items[0]["found"], 'คุณวุฒิของกรรมการเป็นตำแหน่งทางวิชาการ ไม่ใช่วุฒิการศึกษา: '
+        self.assertEqual(items[0]["found"], 'คุณวุฒิของกรรมการเป็นตำแหน่งทางวิชาการหรือคำนำหน้าชื่อ (เช่น ดร.) ไม่ใช่วุฒิการศึกษา: '
                                             '"สมชาย ใจดี, รศ. ดร.", "มานี ดีใจ, ผศ. ดร."')
         self.assertEqual(items[0]["expected"], "รูปแบบต้องเป็น 'ชื่อ นามสกุล, คุณวุฒิ' โดยคุณวุฒิคือวุฒิการศึกษา "
                                                "เช่น Ph.D. หรือ ปร.ด. ไม่ใช่ตำแหน่งทางวิชาการ")
@@ -13325,7 +13325,7 @@ class AcademicRankInTheQualificationSlot(unittest.TestCase):
         items, _rep = self._run("THESIS ADVISORY COMMITTEE: SOMCHAI JAIDEE, Assoc. Prof. Dr., MANEE DEEJAI, Ph.D.",
                                 "คณะกรรมการที่ปรึกษาวิทยานิพนธ์: สมชาย ใจดี, ปร.ด., มานี ดีใจ, Ph.D.")
         self.assertEqual(len(items), 1)
-        self.assertEqual(items[0]["found"], 'คุณวุฒิของกรรมการเป็นตำแหน่งทางวิชาการ ไม่ใช่วุฒิการศึกษา: '
+        self.assertEqual(items[0]["found"], 'คุณวุฒิของกรรมการเป็นตำแหน่งทางวิชาการหรือคำนำหน้าชื่อ (เช่น ดร.) ไม่ใช่วุฒิการศึกษา: '
                                             '"SOMCHAI JAIDEE, Assoc. Prof. Dr."')
         self.assertEqual(items[0]["fix"], 'แก้เป็น "SOMCHAI JAIDEE, ปร.ด., MANEE DEEJAI, Ph.D."')
 
@@ -16759,3 +16759,46 @@ class Update125PublicationsIsOrange(unittest.TestCase):
         block = source.split("soft_spelling = all(chapter_title_orange_spelling(", 1)[1].split("# ---------- ส่วนท้ายเล่ม", 1)[0]
         self.assertIn('rep.add("ORANGE" if soft_spelling else "RED", part, where, found,', block)
         self.assertIn("f'ตามประกาศ 2569 ควรเป็น \"{expected_title}\"'", block)
+
+
+class Update1251DoctorTitleWording(unittest.TestCase):
+    """ข้อส้มคุณวุฒิกรรมการ: มี "ดร." / "Dr." ในช่องคุณวุฒิ = ถ้อยคำ "…หรือคำนำหน้าชื่อ (เช่น ดร.)…"
+    (อัปเดต 1.25.1 เจ้าของ 3 ธ.ค. 2569 "ใช้ถ้อยคำใหม่ของทีม") · ตำแหน่งทางวิชาการล้วน = ถ้อยคำเดิม · เนื้อหาสมมุติ"""
+
+    NEW = "คุณวุฒิของกรรมการเป็นตำแหน่งทางวิชาการหรือคำนำหน้าชื่อ (เช่น ดร.) ไม่ใช่วุฒิการศึกษา: "
+    OLD = "คุณวุฒิของกรรมการเป็นตำแหน่งทางวิชาการ ไม่ใช่วุฒิการศึกษา: "
+
+    def _found(self, block):
+        rep = checker_module.Report()
+        checker_module._report_rank_qualifications(rep, checker_module.abstract_committee_people(block), [],
+                                                   "บทคัดย่อไทย (หน้า v)")
+        [item] = rep.zones["ORANGE"]
+        self.assertEqual("FRONT.ABSTRACT_QUALIFICATION", item["rule_id"])
+        return item["found"]
+
+    def test_a_doctor_title_uses_the_new_wording(self):
+        for block, shown in (
+                ("สมมุติ ตัวอย่าง, ดร., ทดลอง สมมติ, ปร.ด.", '"สมมุติ ตัวอย่าง, ดร."'),
+                ("สมมุติ ตัวอย่าง, รศ.ดร., ทดลอง สมมติ, ผศ.", '"สมมุติ ตัวอย่าง, รศ.ดร.", "ทดลอง สมมติ, ผศ."'),
+                ("JOHN SAMPLE, Dr., JANE EXAMPLE, Ph.D.", '"JOHN SAMPLE, Dr."'),
+                ("JOHN SAMPLE, Assoc. Prof. Dr., JANE EXAMPLE, Ph.D.", '"JOHN SAMPLE, Assoc. Prof. Dr."')):
+            self.assertEqual(self.NEW + shown, self._found(block), block)
+
+    def test_academic_ranks_only_keep_the_old_wording(self):
+        for block, shown in (
+                ("สมมุติ ตัวอย่าง, รศ., ทดลอง สมมติ, ผศ.", '"สมมุติ ตัวอย่าง, รศ.", "ทดลอง สมมติ, ผศ."'),
+                ("JOHN SAMPLE, Assoc. Prof., JANE EXAMPLE, Ph.D.", '"JOHN SAMPLE, Assoc. Prof."')):
+            self.assertEqual(self.OLD + shown, self._found(block), block)
+
+    def test_a_real_degree_with_dr_does_not_count(self):
+        """"Dr.PH" เป็นวุฒิจริง ไม่อยู่ในข้อ — คนอื่นที่เป็นตำแหน่งล้วนยังได้ถ้อยคำเดิม"""
+        self.assertEqual(self.OLD + '"JANE EXAMPLE, Asst. Prof."',
+                         self._found("JOHN SAMPLE, Dr.PH, JANE EXAMPLE, Asst. Prof."))
+
+    def test_english_wording(self):
+        import tools.check_i18n as i18n
+        _block, pairs = i18n.load_tr()
+        self.assertEqual('A committee member\'s qualification is an academic rank or a name title (such as Dr.), '
+                         'not a degree: "สมมุติ ตัวอย่าง, ดร."', i18n.tr_en(self.NEW + '"สมมุติ ตัวอย่าง, ดร."', pairs))
+        self.assertEqual('A committee member\'s qualification is an academic rank, not a degree: "JOHN SAMPLE, Prof."',
+                         i18n.tr_en(self.OLD + '"JOHN SAMPLE, Prof."', pairs))
