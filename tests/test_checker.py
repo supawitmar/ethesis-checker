@@ -4288,11 +4288,12 @@ class TheExamPageHeadMustBeDeanOrDirector(unittest.TestCase):
             "Dean Faculty of Graduate Studies, Mahidol University Dean Faculty of Engineering")
         self.assertEqual(rep.zones["RED"], [])
 
-    def test_a_swapped_page_is_left_to_the_purple_warning(self):
-        """หัวข้อบนหน้าลำดับสองบอกว่าเป็นหน้าที่ปรึกษา = สลับหน้ากัน ไม่ฟ้อง (เหมือนใน _check_committees)"""
+    def test_a_swapped_heading_does_not_skip_the_check(self):
+        """หัวข้อบนหน้าลำดับสองบอกว่าเป็นหน้าที่ปรึกษา ยังตรวจตามลำดับหน้า (อัปเดต 1.25.2 เจ้าของ 3 ธ.ค. 2569
+        "คุณต้องรู้สิต่อจากหน้าปกต้องเป็นหน้าลงนาม 1 เสมอ" — เดิมไม่ฟ้อง ปล่อยให้รายการม่วง "อาจสลับหน้ากัน")"""
         rep = self._without_committees(
             self.NUTRITION, pages=["Thesis Examination Committee", "Thesis Advisory Committee"])
-        self.assertEqual(rep.zones["RED"], [])
+        self.assertEqual([i["location"] for i in rep.zones["RED"]], ["หน้าลงนาม 2 คณบดีคณะ (หน้า ii)"])
 
     def test_an_unreadable_book_does_not_break_the_run(self):
         def broken(_path):
@@ -15381,7 +15382,8 @@ class Update1213ExamPageAndAbstractConjunction(unittest.TestCase):
 
     def test_an_exam_chair_role_makes_it_the_exam_page(self):
         kind = checker_module._committee_page_kind
-        self.assertEqual(kind(self.EXAM_COPIED), "exam")
+        # หัวข้อที่ปรึกษา + บทบาทประธานกรรมการ = หลักฐานสองฝั่ง บอกไม่ได้ (อัปเดต 1.25.2) — ข้อตรวจยึดลำดับหน้าอยู่แล้ว
+        self.assertEqual(kind(self.EXAM_COPIED), "")
         self.assertEqual(kind("คณะกรรมการสอบสมมติ\nประธานกรรมการ\nกรรมการ"), "exam")
         self.assertEqual(kind("CHAIR\nMEMBER"), "exam")
 
@@ -15396,14 +15398,15 @@ class Update1213ExamPageAndAbstractConjunction(unittest.TestCase):
             self.assertEqual(kind(page), "advisory", director)
 
     def test_the_bottom_right_check_runs_for_the_copied_heading(self):
-        """เส้นทางมีรายชื่อ: heading_kind ต้องไม่ใช่ advisory จึงตรวจช่องคณบดี และไม่ขึ้นม่วง "อาจสลับหน้า" """
+        """ตรวจช่องคณบดีตามลำดับหน้าเสมอ และไม่ขึ้นม่วง "อาจสลับหน้า" (หลักฐานสองฝั่ง) · อัปเดต 1.25.2: หัวข้อไม่ทำให้ข้ามอีก"""
         source = inspect.getsource(checker_module._check_committees)
-        self.assertIn('if kind == "exam" and heading_kind in ("", "exam"):', source)
+        self.assertIn('if kind == "exam":\n', source)
+        self.assertNotIn('heading_kind in ("", "exam")', source)
         self.assertIn("heading_kind = _committee_page_kind(pages[idx])", source)
-        self.assertEqual(checker_module._committee_page_kind(self.EXAM_COPIED), "exam")
-        # เส้นทางไม่มีรายชื่อใช้ตัวเดียวกัน
-        self.assertIn('if _committee_page_kind(pages[idx]) not in ("", kind):',
-                      inspect.getsource(checker_module._check_signature_heads_without_committees))
+        self.assertEqual(checker_module._committee_page_kind(self.EXAM_COPIED), "")
+        # เส้นทางไม่มีรายชื่อก็ไม่ข้ามตามหัวข้อ
+        self.assertNotIn("_committee_page_kind",
+                         inspect.getsource(checker_module._check_signature_heads_without_committees))
 
     def test_the_faculty_slot_wording_is_unchanged(self):
         rep = checker_module.Report()
@@ -16802,3 +16805,90 @@ class Update1251DoctorTitleWording(unittest.TestCase):
                          'not a degree: "สมมุติ ตัวอย่าง, ดร."', i18n.tr_en(self.NEW + '"สมมุติ ตัวอย่าง, ดร."', pairs))
         self.assertEqual('A committee member\'s qualification is an academic rank, not a degree: "JOHN SAMPLE, Prof."',
                          i18n.tr_en(self.OLD + '"JOHN SAMPLE, Prof."', pairs))
+
+
+class Update1252SignaturePagesFollowPageOrder(unittest.TestCase):
+    """หน้าลงนามยึดลำดับหน้าเสมอ (อัปเดต 1.25.2 เจ้าของ 3 ธ.ค. 2569 "คุณต้องรู้สิต่อจากหน้าปกต้องเป็นหน้าลงนาม 1 เสมอ")
+
+    เล่มจริงหน้า i หัวข้อ "Thesis Advisory Committee" แต่คนแรกพิมพ์บทบาท "Chair" และช่องล่างขวาเป็นช่องคณบดีคณะ
+    (คัดมาจากหน้า ii ทั้งช่อง) — ระบบเห็น CHAIR ถือว่าเป็นหน้าสอบ (สลับหน้า) จึงข้ามข้อตำแหน่งช่องประธานหลักสูตร · เนื้อหาสมมุติ
+    """
+
+    PAGE_1 = ("Thesis\nentitled\nA MADE-UP STUDY\nThesis Advisory Committee\nMr. Made-up Student\nCandidate\n"
+              "Asst. Prof. Example Advisor, Ph.D.\nChair\nDr. Example Member, Ph.D.\nMajor advisor\n")
+    PAGE_2 = "Thesis\nentitled\nA MADE-UP STUDY\nThesis Examination Committee\nExample Chair, Ph.D.\nChair\n"
+    RIGHT = "Assoc. Prof. Example Head, Ph.D.\nDean\nFaculty of Example Engineering"
+    BOTTOM = checker_module.BottomText("Prof. Example Grad, Ph.D. Dean Faculty of Graduate Studies " + RIGHT, RIGHT)
+    DIRECTOR_RIGHT = "Assoc. Prof. Example Chair, Ph.D.\nProgram Director\nMaster of Science Program in Example"
+    GOOD_BOTTOM = checker_module.BottomText("Dean Faculty of Graduate Studies " + DIRECTOR_RIGHT, DIRECTOR_RIGHT)
+
+    def test_both_kinds_of_evidence_on_one_page_is_unknown(self):
+        kind = checker_module._committee_page_kind
+        self.assertEqual("", kind(self.PAGE_1))
+        self.assertEqual("", kind("คณะกรรมการที่ปรึกษาสมมุติ\nประธานคณะกรรมการ\nกรรมการ"))
+        # หลักฐานฝั่งเดียวเหมือนเดิม
+        self.assertEqual("exam", kind(self.PAGE_2))
+        self.assertEqual("advisory", kind("Thesis Advisory Committee\nMajor advisor\nCo-advisor"))
+        self.assertEqual("exam", kind("คณะกรรมการสอบสมมุติ\nประธานกรรมการ"))
+        self.assertEqual("", kind("A MADE-UP STUDY"))
+
+    def _committees(self, page_1=None, bottom_1=None, approved=None):
+        pages = [page_1 or self.PAGE_1, self.PAGE_2]
+        bottoms = [bottom_1 or self.BOTTOM, self.GOOD_BOTTOM.replace("Program Director", "Dean")]
+        bottoms[1] = checker_module.BottomText(bottoms[1], "Dean\nFaculty of Example Engineering")
+        calls = iter([({1: "A B"}, {1: "Ph.D."}, bottoms[0], {1: "A B"}),
+                      ({1: "C D"}, {1: "Ph.D."}, bottoms[1], {1: "C D"})])
+
+        class _Pdf:
+            pages = [object(), object()]
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        rep = Report()
+        approved = approved or {"degree_cover_en": "Master of Science (Example Studies)"}
+        with mock.patch.object(checker_module.pdfplumber, "open", lambda _p: _Pdf()), \
+                mock.patch.object(checker_module, "signature_committee_slots", lambda _pg: next(calls)), \
+                mock.patch.object(checker_module, "sig_visible_placeholders", lambda _pg: []):
+            checker_module._check_committees(rep, {"advisory": ["A B"], "exam": ["C D"]}, [0, 1], pages, "x.pdf",
+                                             lambda i: ["หน้า i", "หน้า ii"][i], "international", approved)
+        return rep
+
+    def test_the_programme_head_box_is_checked_by_page_order(self):
+        rep = self._committees()
+        reds = [(i["location"], i["found"]) for i in rep.zones["RED"] if "ใช้ตำแหน่ง" in i["found"]]
+        self.assertEqual([("หน้าลงนาม 1 ประธานหลักสูตร (หน้า i)", 'ช่องประธานหลักสูตร (มุมล่างขวา) ใช้ตำแหน่ง "Dean"')], reds)
+        # ช่องเป็นของคนอื่นทั้งช่อง = ไม่แจ้งส้มชื่อหลักสูตรของช่องเดียวกันซ้ำ
+        self.assertEqual([], [i for i in rep.zones["ORANGE"] if "ประธานหลักสูตร" in i["location"]])
+        # หลักฐานสองฝั่ง = ไม่ขึ้นม่วง "อาจสลับหน้ากัน"
+        self.assertEqual([], [h for h in rep.human_checklist if "สลับ" in h["why"]])
+
+    def test_a_correct_programme_head_box_still_gets_the_programme_name_check(self):
+        """ตำแหน่งถูก = ข้อชื่อหลักสูตร (ส้ม) ยังทำงานเหมือนเดิม — ชื่อสาขาไม่ตรง"""
+        rep = self._committees(bottom_1=self.GOOD_BOTTOM,
+                               approved={"degree_cover_en": "Master of Science (Different Field)"})
+        self.assertEqual([], [i for i in rep.zones["RED"] if "ใช้ตำแหน่ง" in i["found"] and "หน้า i)" in i["location"]])
+        self.assertTrue([i for i in rep.zones["ORANGE"] if i["location"].startswith("หน้าลงนาม 1 ประธานหลักสูตร")],
+                        rep.zones["ORANGE"])
+
+    def test_a_clearly_swapped_page_keeps_the_purple_note_and_the_check(self):
+        """หลักฐานฝั่งเดียวขัดลำดับหน้า = ม่วงเหมือนเดิม แต่ข้อตำแหน่งยังตรวจตามลำดับหน้า"""
+        rep = self._committees(page_1="Thesis\nentitled\nA MADE-UP STUDY\nThesis Examination Committee\nChair\n")
+        self.assertEqual(["หน้าลงนาม 1 (หน้า i)"], [h["item"] for h in rep.human_checklist if "สลับ" in h["why"]])
+        self.assertTrue([i for i in rep.zones["RED"] if i["location"] == "หน้าลงนาม 1 ประธานหลักสูตร (หน้า i)"])
+
+    def test_no_check_is_skipped_because_of_the_heading(self):
+        for fn in (checker_module._check_signature_heads_without_committees, checker_module._report_missing_signature_boxes):
+            self.assertNotIn("_committee_page_kind", inspect.getsource(fn), fn.__name__)
+        source = inspect.getsource(checker_module._check_committees)
+        self.assertNotIn('heading_kind in (', source)
+        self.assertIn("if not head_wrong and not", source)
+
+    def test_step_1_and_the_report_use_the_same_checks(self):
+        source = inspect.getsource(checker_module._signature_box_checks)
+        self.assertIn("_check_signature_boxes(", source)
+        self.assertEqual("program_head",
+                         checker_module.signature_box_of("หน้าลงนาม 1 ประธานหลักสูตร (หน้า i)", [0, 1]))

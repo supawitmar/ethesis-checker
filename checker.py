@@ -1605,11 +1605,13 @@ def _committee_page_kind(page_text):
     ระบบเห็นคำ "ที่ปรึกษา" เลยถือว่าสลับหน้า แล้วข้ามข้อช่องคณบดีมุมล่างขวาที่พิมพ์ "ประธานหลักสูตร")
     """
     nl = norm(page_text)
-    if "EXAMINATION" in nl or norm("กรรมการสอบ") in nl or "CHAIR" in nl or _EXAM_CHAIR_TH.search(nl):
-        return "exam"
-    if "ADVISORY" in nl or norm("ที่ปรึกษา") in nl or "MAJORADVISOR" in nl:
-        return "advisory"
-    return ""
+    exam = bool("EXAMINATION" in nl or norm("กรรมการสอบ") in nl or "CHAIR" in nl or _EXAM_CHAIR_TH.search(nl))
+    advisory = "ADVISORY" in nl or norm("ที่ปรึกษา") in nl or "MAJORADVISOR" in nl
+    # มีหลักฐานทั้งสองฝั่งบนหน้าเดียวกัน = บอกไม่ได้ (อัปเดต 1.25.2 — เล่มจริงหน้า i หัวข้อ "Thesis Advisory Committee"
+    # แต่คนแรกพิมพ์บทบาท "Chair" คัดมาจากหน้า ii) · ผลของฟังก์ชันนี้ใช้แค่รายการม่วง "อาจสลับหน้ากัน" ไม่ข้ามข้อตรวจใด
+    if exam and advisory:
+        return ""
+    return "exam" if exam else "advisory" if advisory else ""
 
 
 def _degree_subject(degree):
@@ -3291,7 +3293,7 @@ def _check_programme_head_title(rep, bottom_text, loc):
     """
     found = right_box_title(getattr(bottom_text, "right", ""))
     if not found or found[0] == "programme":
-        return
+        return False
     _kind, printed, lang = found
     want = "Program director" if lang == "en" else "ประธานหลักสูตร"
     rep.add("RED", "front_matter", loc,
@@ -3299,6 +3301,7 @@ def _check_programme_head_title(rep, bottom_text, loc):
             f'ตำแหน่งต้องเป็น "{want}" เท่านั้น',
             "ใช้ตำแหน่งของประธานหลักสูตร ส่วนคณบดี/ผู้อำนวยการลงนามในหน้าลงนาม 2",
             "FRONT.COMMITTEE", notice=FACULTY_HEAD_CHECK_NOTICE)
+    return True
 
 
 def _check_faculty_head_title(rep, bottom_text, loc, unit=""):
@@ -3417,9 +3420,8 @@ def _check_signature_heads_without_committees(rep, sig_pages, pages, pdf_path, p
                 if not 0 <= idx < min(len(_pl.pages), len(pages)):
                     continue
                 kind = signature_page_committee(sig_pages, idx)
+                # ยึดลำดับหน้าเสมอ หัวข้อ/บทบาทบนหน้าไม่ทำให้ข้าม (อัปเดต 1.25.2 เจ้าของ "ต่อจากหน้าปกต้องเป็นหน้าลงนาม 1 เสมอ")
                 if kind not in ("advisory", "exam"):
-                    continue
-                if _committee_page_kind(pages[idx]) not in ("", kind):
                     continue
                 bottom_text = signature_committee_slots(_pl.pages[idx])[2]
                 page_label = signature_page_position(sig_pages, idx)
@@ -3560,15 +3562,17 @@ def _check_committees(rep, committees, sig_pages, pages, pdf_path, page_ref,
                           "ระบบเทียบตามลำดับหน้าไว้ก่อน โปรดตรวจว่าหน้าลงนาม 1 "
                           "เป็นคณะกรรมการที่ปรึกษา และหน้าลงนาม 2 เป็นคณะกรรมการสอบ",
                           "UNCERTAIN.REVIEW")
-        # ตำแหน่งมุมล่างขวาของหน้าลงนาม 2 เป็นกฎของ template ไม่ต้องมีรายชื่อจาก eThesis
-        # จึงตรวจก่อนบรรทัดข้ามข้างล่าง — ถ้าหัวข้อบนหน้าบอกว่าเป็นหน้าที่ปรึกษา (สลับหน้ากัน)
-        # ไม่ฟ้อง เพราะหน้าที่ปรึกษาต้องมี Program Director อยู่แล้ว มีรายการสีม่วงเตือนเรื่องสลับหน้าแทน
-        if kind == "exam" and heading_kind in ("", "exam"):
+        # ตำแหน่งมุมล่างขวาของหน้าลงนาม 2 เป็นกฎของ template ไม่ต้องมีรายชื่อจาก eThesis จึงตรวจก่อนบรรทัดข้ามข้างล่าง
+        # ยึดลำดับหน้าเสมอ หัวข้อบนหน้าไม่ทำให้ข้าม (อัปเดต 1.25.2 เจ้าของ 3 ธ.ค. 2569 "คุณต้องรู้สิต่อจากหน้าปกต้องเป็น
+        # หน้าลงนาม 1 เสมอ" — เดิมหัวข้อที่ขัดลำดับหน้าทำให้ข้ามข้อนี้ เล่มจริงช่องประธานหลักสูตรเป็นช่องคณบดีจึงหลุด)
+        head_wrong = False
+        if kind == "exam":
             _check_faculty_head_title(rep, bottom_text, f"{page_label} คณบดีคณะ ({page_ref(idx)})",
                                       A.get("faculty", ""))
         # ตำแหน่งช่องล่างขวาของหน้าลงนาม 1 ก็เป็นกฎของ template เหมือนกัน (เจ้าของ 16 พ.ย. 2569)
-        if kind == "advisory" and heading_kind in ("", "advisory"):
-            _check_programme_head_title(rep, bottom_text, f"{page_label} ประธานหลักสูตร ({page_ref(idx)})")
+        if kind == "advisory":
+            head_wrong = _check_programme_head_title(rep, bottom_text,
+                                                     f"{page_label} ประธานหลักสูตร ({page_ref(idx)})")
         if not expected:
             continue
         handled_any = True
@@ -3604,7 +3608,8 @@ def _check_committees(rep, committees, sig_pages, pages, pdf_path, page_ref,
                         "เพิ่มบรรทัดคุณวุฒิใต้ชื่อกรรมการให้ครบทุกคน", "FRONT.COMMITTEE")
 
         # ช่องขวาหายทั้งช่อง = ข้อแดง _report_missing_signature_boxes แล้ว ไม่แจ้งส้มชื่อหลักสูตร/ชื่อคณะของช่องนั้นซ้ำ (อัปเดต 1.25)
-        if not {"programme", "faculty"} & set(missing_signature_boxes(kind, pages[idx])):
+        # ช่องประธานหลักสูตรใช้ตำแหน่งอื่น (แดงข้างบน) = ช่องเป็นของคนอื่นทั้งช่อง ไม่แจ้งส้มชื่อหลักสูตรซ้ำ (อัปเดต 1.25.2)
+        if not head_wrong and not {"programme", "faculty"} & set(missing_signature_boxes(kind, pages[idx])):
             _check_signature_institution(
                 rep, kind, bottom_text, A, english_book,
                 f"{page_label} ", f" ({page_ref(idx)})")
@@ -3665,7 +3670,7 @@ def _report_missing_signature_boxes(rep, sig_pages, pages, page_ref):
         if not 0 <= idx < len(pages):
             continue
         kind = signature_page_committee(sig_pages, idx)
-        if kind not in ("advisory", "exam") or _committee_page_kind(pages[idx]) not in ("", kind):
+        if kind not in ("advisory", "exam"):          # ยึดลำดับหน้าเสมอ (อัปเดต 1.25.2)
             continue
         missing = missing_signature_boxes(kind, pages[idx])
         if not missing:

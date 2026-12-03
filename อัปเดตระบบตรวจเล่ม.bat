@@ -1,12 +1,22 @@
 @echo off
 chcp 65001 >nul
-rem ดึงรุ่นใหม่ของระบบตรวจเล่มจาก GitHub (ดับเบิลคลิก) — งานจริงอยู่ที่ tools\run_local.py --update
+setlocal
 cd /d "%~dp0"
-where py >nul 2>nul
-if %errorlevel%==0 (
-  py -3 tools\run_local.py --update
-) else (
-  python tools\run_local.py --update
+call tools\find_python.cmd
+if not defined ETHESIS_PY (
+  pause
+  exit /b 1
 )
-if errorlevel 9009 echo ไม่พบ Python ในเครื่องนี้ — ติดตั้ง Python 3.10 ขึ้นไปจาก python.org แล้วเปิดใหม่
+(
+  "%ETHESIS_PY%" %ETHESIS_PY_ARGS% tools\run_local.py --update
+  pause
+  exit /b
+)
+rem ----------------------------------------------------------------------------------------------------------------------------------------------------------
 pause
+exit /b
+rem ดึงรุ่นใหม่ของระบบตรวจเล่มจาก GitHub (ดับเบิลคลิก) — งานจริงอยู่ที่ tools\run_local.py --update
+rem ---- ด้านบน: บรรทัดปิดท้ายสำหรับไฟล์รุ่นเก่า (1.25.1 ลงไป) ที่ถูกเขียนทับด้วยไฟล์นี้ระหว่างอัปเดต ----
+rem cmd อ่านไฟล์ .bat ทีละบรรทัดจากตำแหน่งเดิม — ไฟล์เก่าที่กำลังรันอยู่จะอ่านต่อตรงบรรทัดนั้นพอดี (อัปเดต 1.25.2)
+rem ไฟล์นี้เอง: หา Python ด้วย tools\find_python.cmd แล้วรันในวงเล็บเดียวกับ exit /b — cmd อ่านวงเล็บทั้งก้อนไว้แล้ว
+rem ไฟล์ถูกเขียนทับระหว่างรันก็ไม่อ่านต่อ

@@ -201,7 +201,7 @@ merge Pull request เข้า `main` เอง push จากเครื่�
 | `tests/` | unittest + สคริปต์ JS (ไม่ต้องใช้ PDF) |
 | `tools/` | ด่านตรวจ (`regress_books.py`, `check_i18n.py`, `smoke_web.py`, `baseline.json`) · สคริปต์ชีท (`sheet_webhook.gs`) · เอกสารแท็บผิดซ้ำ |
 | `CHANGELOG.md`, `tools/release.py`, `release_check.py` | บันทึกการอัปเดตที่เจ้าหน้าที่อ่าน + วิธีออกอัปเดต · ตัวตรวจแล้วติดแท็ก `v<เลข>` พร้อมแพ็กเกจ `dist/อัปเดต <เลข>.zip` · ตัวดูรุ่นใหม่และติดตั้ง |
-| `เปิดระบบตรวจเล่ม.bat`, `ปิดระบบตรวจเล่ม.bat`, `อัปเดตระบบตรวจเล่ม.bat`, `tools/run_local.py` | เปิด/อัปเดตระบบในเครื่อง (ฟังแค่ 127.0.0.1) — .bat ต้องเป็น CRLF (`.gitattributes`) · ไอคอนทางลัด `tools/ethesis-checker.ico` |
+| `เปิดระบบตรวจเล่ม.bat`, `ปิดระบบตรวจเล่ม.bat`, `อัปเดตระบบตรวจเล่ม.bat`, `tools/run_local.py` | เปิด/อัปเดตระบบในเครื่อง (ฟังแค่ 127.0.0.1) — .bat ต้องเป็น CRLF (`.gitattributes`) · ไอคอนทางลัด `tools/ethesis-checker.ico` · 1.25.2: .bat ทั้ง 4 ตัวหา Python ด้วย `tools/find_python.cmd` (py -3 → python → python.exe ที่ติดตั้งไว้ ลองเปิดจริงก่อน · เปิดไม่ได้เลยบอกแยก พบแต่เปิดไม่ได้ / รุ่นเก่า / ไม่พบ) · คำสั่งรันอยู่ในวงเล็บเดียวกับ `exit /b` เพราะตอนอัปเดตไฟล์ .bat ถูกเขียนทับขณะรัน (cmd อ่านต่อจากตำแหน่ง byte เดิม) · บรรทัดปิดท้ายสำหรับไฟล์รุ่น 1.25.1 ลงไปอยู่ที่ byte เดิมของแต่ละไฟล์ (`PythonFinderTests.OLD_RESUME`) — แก้ส่วนบนของไฟล์ต้องคงตำแหน่งนี้ไว้ |
 | `DEPLOY.md` | รันในเครื่อง (หัวข้อ 4)/ติดตั้งชีท/Render/CI/เวอร์ชัน · `README.md` ภาพรวมและด่านก่อน commit · `RULES_AND_SOURCES.md` นโยบายกติกา |
 | `.github/workflows/ci.yml`, `Dockerfile` | CI บน GitHub · image (ส่ง `GIT_COMMIT` ตอน build) |
 | `.claude/` | คู่มือสำหรับ Claude Code (`skills/ethesis-check/`) และ `launch.json` — เปิด Claude Code ที่โฟลเดอร์ `code/` |

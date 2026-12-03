@@ -1,2 +1,3 @@
 # ไฟล์ .bat ต้องเป็น CRLF ทุกเครื่อง — cmd อ่านไฟล์ท้ายบรรทัด LF แล้วทำงานเพี้ยนได้
 *.bat text eol=crlf
+*.cmd text eol=crlf

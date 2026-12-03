@@ -1175,6 +1175,95 @@ class BatchFileTests(unittest.TestCase):
     def test_gitattributes_keeps_them_crlf_on_every_machine(self):
         text = (CODE / ".gitattributes").read_text(encoding="utf-8")
         self.assertRegex(text, r"(?m)^\*\.bat\s+text\s+eol=crlf\s*$")
+        self.assertRegex(text, r"(?m)^\*\.cmd\s+text\s+eol=crlf\s*$")
+
+
+class PythonFinderTests(unittest.TestCase):
+    """ไฟล์ .bat ลอง Python ทางอื่นเองเมื่อทางแรกเปิดไม่ได้ (อัปเดต 1.25.2 เจ้าของสั่ง 3 ธ.ค. 2569 "ปรับเลย")
+
+    เครื่องเจ้าของ: Windows เปิดทางลัด py.exe ของ Python Install Manager ไม่ได้ชั่วคราว ("The system cannot execute the
+    specified program.") แล้วไฟล์ .bat เดิมเข้า `if errorlevel 9009` บอกผิดว่า "ไม่พบ Python" ทั้งที่มี Python 3.14
+    """
+
+    HELPER = CODE / "tools" / "find_python.cmd"
+    # ไฟล์ .bat รุ่น 1.25.1 ลงไป (ไม่เปลี่ยนตั้งแต่ ต.ค. 2569) อ่านต่อที่ byte นี้หลัง Python จบ — อัปเดตระบบตรวจเล่ม.bat
+    # ติดตั้งรุ่นใหม่ทับตัวเองระหว่างรัน cmd จึงอ่านไฟล์ใหม่ต่อจากตำแหน่งนี้ ต้องเป็นต้นบรรทัดปิดท้ายพอดี
+    OLD_RESUME = {"เปิดระบบตรวจเล่ม.bat": (354, b"exit /b\r\n"),
+                  "อัปเดตระบบตรวจเล่ม.bat": (385, b"pause\r\nexit /b\r\n"),
+                  "ปิดระบบตรวจเล่ม.bat": (378, b"timeout /t 3 >nul\r\nexit /b\r\n"),
+                  "ติดตั้งอัปเดตจากโฟลเดอร์นี้.bat": (589, b"pause\r\nexit /b\r\n")}
+
+    def test_the_helper_is_crlf_utf8_and_tries_in_order(self):
+        data = self.HELPER.read_bytes()
+        self.assertFalse(data.startswith(b"\xef\xbb\xbf"))
+        self.assertNotIn(b"\n", data.replace(b"\r\n", b""))
+        text = data.decode("utf-8")
+        order = [text.index(s) for s in ("call :try %_ETH_HAS% py -3", "call :try %_ETH_HAS% python\r\n",
+                                          r'"%LOCALAPPDATA%\Python\pythoncore-3.*"',
+                                          r'"%LOCALAPPDATA%\Programs\Python\Python3*"')]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("sys.version_info >= (3, 10)", text)
+        for message in ("ไม่พบ Python ในเครื่องนี้ — ติดตั้ง Python 3.10 ขึ้นไปจาก python.org แล้วเปิดใหม่",
+                        "พบ Python ในเครื่องนี้แต่ Windows เปิดไม่ได้ — ลองเปิดใหม่อีกครั้ง ถ้ายังไม่ได้ "
+                        "ให้ติดตั้ง Python 3.10 ขึ้นไปจาก python.org",
+                        "Python ในเครื่องนี้เป็นรุ่นเก่าเกินไป"):
+            self.assertIn(message, text)
+
+    def test_each_bat_runs_the_launcher_once_inside_one_block_that_exits(self):
+        for name, call in BatchFileTests.FILES.items():
+            with self.subTest(name=name):
+                text = (CODE / name).read_bytes().decode("utf-8")
+                self.assertNotIn("errorlevel 9009", text)
+                commands = [line for line in text.split("\r\n") if not line.startswith("rem")]
+                self.assertEqual(1, sum("call tools\\find_python.cmd" in line for line in commands))
+                self.assertEqual(1, sum(call in line for line in commands))
+                block = text.split("(\r\n", 2)[2].split("\r\n)\r\n", 1)[0]
+                self.assertTrue(block.lstrip().startswith(f'"%ETHESIS_PY%" %ETHESIS_PY_ARGS% {call}'), block)
+                self.assertTrue(block.rstrip().endswith("exit /b"), block)
+
+    def test_an_old_bat_rewritten_while_running_resumes_at_a_closing_line(self):
+        for name, (offset, closing) in self.OLD_RESUME.items():
+            with self.subTest(name=name):
+                data = (CODE / name).read_bytes()
+                self.assertEqual(b"\r\n", data[offset - 2:offset])
+                self.assertTrue(data[offset:].startswith(closing), data[offset:offset + 40])
+
+    @unittest.skipUnless(os.name == "nt", "cmd.exe")
+    def test_on_windows(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            sb = root / "ระบบ ทดสอบ (x)"
+            (sb / "tools").mkdir(parents=True)
+            shutil.copy(CODE / "เปิดระบบตรวจเล่ม.bat", sb)
+            shutil.copy(self.HELPER, sb / "tools")
+            (sb / "tools" / "run_local.py").write_text("import sys\nprint('RUN', sys.argv[1:])\n", encoding="utf-8")
+            broken, broken_py, good, old, empty = (root / n for n in ("broken", "broken_py", "good", "old", "empty"))
+            for d in (broken, broken_py, good, old, empty):
+                d.mkdir()
+            (broken / "py.cmd").write_bytes(b"@exit /b 9009\r\n")
+            (broken_py / "py.cmd").write_bytes(b"@exit /b 9009\r\n")
+            (broken / "python.cmd").write_bytes(b"@exit /b 14001\r\n")
+            (good / "python.cmd").write_bytes(f'@"{sys.executable}" %*\r\n'.encode("utf-8"))
+            (old / "py.cmd").write_bytes(b"@echo old\r\n")
+            system = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+
+            def run(path, *args):
+                env = dict(os.environ, PATH=path, LOCALAPPDATA=str(empty), ProgramFiles=str(empty))
+                done = subprocess.run(["cmd.exe", "/d", "/c", "call", str(sb / "เปิดระบบตรวจเล่ม.bat"), *args],
+                                      env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=120)
+                return done.returncode, (done.stdout + done.stderr).decode("utf-8", "replace")
+
+            # py เปิดไม่ได้ → ลอง python ต่อ แล้วรัน run_local ครั้งเดียวพร้อมอาร์กิวเมนต์เดิม
+            rc, out = run(f"{broken_py};{good};{system}", "--port", "a b")
+            self.assertEqual((0, 1), (rc, out.count("RUN")), out)
+            self.assertIn("RUN ['--port', 'a b']", out)
+            # ทั้ง py และ python เปิดไม่ได้ = พบแต่เปิดไม่ได้ (ไม่ใช่ "ไม่พบ Python")
+            rc, out = run(f"{broken};{system}")
+            self.assertIn("พบ Python ในเครื่องนี้แต่ Windows เปิดไม่ได้", out)
+            self.assertNotIn("RUN", out)
+            # ไม่มี Python เลย = ข้อความเดิม · รุ่นเก่า = บอกว่ารุ่นเก่าเกินไป
+            self.assertIn("ไม่พบ Python ในเครื่องนี้", run(system)[1])
+            self.assertIn("รุ่นเก่าเกินไป", run(f"{old};{system}")[1])
 
 
 if __name__ == "__main__":
