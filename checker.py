@@ -9,6 +9,8 @@ treats ำ as า. Section headings are detected from top-of-page lines only.
 """
 import re
 import difflib
+import hashlib
+import struct
 import datetime
 import threading
 import unicodedata
@@ -81,6 +83,11 @@ GLYPH_UNREADABLE_FIX = ("ระบบอ่านตัวอักษรบา�
                         "เปิดหน้านี้ดูด้วยตา ถ้าพิมพ์ถูกต้องให้กดผ่าน")
 MARKS_UNRELIABLE_FIX = ("ระบบอ่านวรรณยุกต์และสระจากไฟล์นี้ได้ไม่แน่นอน "
                         "เปิดหน้านี้ดูด้วยตา ถ้าพิมพ์ถูกต้องให้กดผ่าน")
+# บรรทัด "เหตุที่เป็นสีส้ม" บนการ์ดที่ลดจากแดงเพราะฟอนต์ของเล่มบันทึกวรรณยุกต์ไม่ครบ (Report.marks_unreliable) — ฝั่งเจ้าหน้าที่
+# เท่านั้น ไม่เข้าข้อความสรุปถึงนักศึกษา (อัปเดต 1.24 เจ้าของ "ทำแบบ ก" 3 ธ.ค. 2569) · "ตัวอักษรอื่นตรงทั้งหมด" จริงเสมอ
+# เพราะลดสีเฉพาะข้อที่ต่างกันแค่วรรณยุกต์/สระบน-ล่าง/การันต์/ำ (marks_only)
+FONT_MARKS_REASON = ("ฟอนต์ในไฟล์ PDF บันทึกวรรณยุกต์ไม่ครบ ระบบยืนยันวรรณยุกต์ไม่ได้ "
+                     "ตัวอักษรอื่นตรงทั้งหมด โปรดดูจากภาพ")
 # เลขหน้าที่เรียงไม่ต่อเนื่อง = ส้ม ตามที่เจ้าหน้าที่สั่ง (ก.ย. 2569) ทั้งส่วนนำและเนื้อหา
 # กฎอื่นของ PAGE.NUMBERING (ชนิดเลขหน้าผิด / ไม่มีเลขหน้า / เลขหน้าอารบิกไม่เริ่มที่บทที่ 1)
 # ยังเป็นแดงเหมือนเดิม จึงต้องแยกรหัสกฎ ไม่ใช่ใส่ failure_zone ให้ PAGE.NUMBERING ทั้งก้อน
@@ -223,8 +230,8 @@ def _page_text(page):
     if not chars:
         return page.extract_text() or ''
     out_lines = []
-    for row in _group_into_lines(_thai_chars(chars,
-                                             _fonts_missing_sara_aa(page))):
+    for row in _group_into_lines(_thai_chars(chars, _fonts_missing_sara_aa(page),
+                                             _outline_glyph_codes(page))):
         line = _compose_thai_line(row)
         if line:
             out_lines.append(line)
@@ -329,8 +336,10 @@ def font_damage_score(page, text=None):
     - อักขระจากฟอนต์สูตรคณิตศาสตร์ (x̄ ในตารางสถิติ ดู _MATH_FONT)
     """
     bad = formula_cids = page_cids = 0
-    # รหัสของฟอนต์ TH Sarabun New ที่ถอดกลับได้ตรงตัว (อัปเดต 1.12.1) ไม่ใช่ร่องรอยฟอนต์เพี้ยน
-    for c in _decode_sarabun_cids(getattr(page, 'chars', None) or []):
+    # รหัสของฟอนต์ TH Sarabun New ที่ถอดกลับได้ตรงตัว (อัปเดต 1.12.1) และวรรณยุกต์ของ TH SarabunPSK / Cordia New ที่ถอด
+    # จากรูปร่าง glyph ได้ (อัปเดต 1.24) ไม่ใช่ร่องรอยฟอนต์เพี้ยน
+    for c in _decode_outline_glyphs(_decode_sarabun_cids(getattr(page, 'chars', None) or []),
+                                      _outline_glyph_codes(page)):
         t = fix_thai_pua(c.get('text'))
         wide = float(c.get('x1', 0)) - float(c.get('x0', 0)) >= 0.5
         if _MATH_FONT.search(c.get('fontname') or ''):
@@ -478,6 +487,318 @@ def _decode_sarabun_cids(chars):
     return out
 
 
+# ---- วรรณยุกต์ที่ฟอนต์ย่อยส่งออกมาเป็นอักษรละติน/รหัสกว้างศูนย์ (อัปเดต 1.24 เจ้าของ "ทำแบบ ก" 3 ธ.ค. 2569) ----
+# เล่มจริง (PDF จาก macOS) ฟอนต์ย่อย TH SarabunPSK / Cordia New ตาราง ToUnicode ไม่มีรูปสำรองของวรรณยุกต์ (ตัวต่ำ/เยื้องซ้าย)
+# pdfminer จึงส่งรหัสไบต์ออกมาเป็นอักษรละติน ("ค%น" "ต7า" "หนึ/ง") หรือ "(cid:150)" แล้ว _thai_chars ทิ้งไป ข้อความขาดวรรณยุกต์
+# ทั้งเล่ม ข้อสะกดระดับวรรณยุกต์จึงลดเป็นส้มทั้งเล่ม — รหัสต่างกันทุกฟอนต์ย่อย (เลข glyph เรียงใหม่ ไม่มีชื่อ glyph ไม่มีตาราง post)
+# สิ่งเดียวที่ฟันธงได้คือรูปร่าง glyph ในฟอนต์ที่ฝังมา: ตรงกับ glyph ของฟอนต์ต้นฉบับทุกจุด = glyph ตัวเดียวกัน
+# _THAI_FONT_OUTLINES = รูปร่าง (sha1 ของจุดขอบ/จุดบนเส้น/พิกัด) ของ glyph ใน TH SarabunPSK 4 แบบ และ Cordia New 4 แบบ
+#   - สระบน-ล่างและวรรณยุกต์ทุกรูป: รูปปกติ รูปสำรองที่มีรหัส PUA (uni0E49.alt2 = U+F70B ฯลฯ) และรูปสำรองไม่มีชื่อของ Cordia
+#     ที่ตาราง GSUB แทนจาก ่ ้ ๊ ๋ ์ (glyph00201-205)
+#   - รูปสำรองอื่นที่ไม่มีรหัสของตัวเอง: รหัส PUA (ญ ฐ ไม่มีเชิง U+F70F / U+F700) และที่ตาราง GSUB แทนจากตัวที่มีรหัส
+#     (เลขรูปสำรองของ Cordia glyph00346-349 แทน 2-5) · glyph ปกติไม่อยู่ในตาราง (ToUnicode มีรหัสของมันอยู่แล้ว)
+# ถอดเมื่อ (1) ตัวกว้างศูนย์ที่ตามหลังอักษรไทยบนบรรทัดเดียวกัน และรูปร่างเป็นสระ/วรรณยุกต์ หรือ (2) pdfminer ไม่มีคำแปลเลย
+# ("(cid:N)" — เดิมอ่านไม่ได้อยู่แล้ว ถอดแล้วไม่เสียอะไร) · "(cid:N)" ของ glyph ที่ไม่มีเส้นขอบ หรือรหัสที่ไม่มีใน cmap = ช่องว่าง
+# ฟอนต์อื่น/รูปร่างไม่ตรง = ไม่แตะ
+_OUTLINE_FONT = re.compile(r'(?:^|\+)(?:THSarabunPSK|CordiaNew)(?:[-,]|$)', re.I)
+_THAI_FONT_OUTLINES = {
+    '2d95aab32cee87a4': '\u0030', 'a3515d38a38598f8': '\u0030', 'd4345557a0e277e4': '\u0030',
+    'f561a893a981f9c5': '\u0030', '202d0e252884ce25': '\u0031', '879ca5a9b2473ee8': '\u0031',
+    'bbfa358f0711dc8a': '\u0031', 'ef5b159b6403325e': '\u0031', '291916c186b20984': '\u0032',
+    '9050e0d96e4ca64f': '\u0032', 'b4b7fc6d47bd1f07': '\u0032', 'bab8eaa649abe8b2': '\u0032',
+    '1caa648a9f861767': '\u0033', '42fa1117e598d146': '\u0033', '8ec332db595315db': '\u0033',
+    'e077fac1580278c3': '\u0033', '169bde9d6f3ad287': '\u0034', '5fd94ea32560a6f6': '\u0034',
+    '769d3d5846bd5cd9': '\u0034', 'f787420ce624464a': '\u0034', '2bc37a8ee14b4dd8': '\u0035',
+    '4ced32580b5f40a4': '\u0035', '9eea67a7647fe465': '\u0035', 'b931ca7117a6cc0b': '\u0035',
+    '14aa4c4c204e3723': '\u0036', '3ea18ac0f6afd7a5': '\u0036', '681bd65e97042840': '\u0036',
+    'c8435c5008801e5b': '\u0036', '78fc4a041ca3c8cd': '\u0037', 'aa43f301a5fb9c0f': '\u0037',
+    'd9fed4356b8817b4': '\u0037', 'f1e97513cc1306ce': '\u0037', '1ad16e783ae1f210': '\u0038',
+    '5f6d8ebdfa5ea60b': '\u0038', '8374bcacb163ff9c': '\u0038', 'd652a3c3db398bd2': '\u0038',
+    '01b1a0eaa9b1176a': '\u0039', '43241189de1706bd': '\u0039', '6d146b8635f6e1a4': '\u0039',
+    'be8f31b611247255': '\u0039', '36bfde0d8d30261d': '\u0e0d', '5d6a4c38c4f993f5': '\u0e0d',
+    '5fdeb24dba3b54f1': '\u0e0d', '6d7a1299a8fde5fb': '\u0e0d', '769dccae5e32edd7': '\u0e0d',
+    '7ddacebadf4b1b32': '\u0e0d', 'bf574b9e9e7e6f99': '\u0e0d', 'd221f2cbed11c310': '\u0e0d',
+    '375b0fba45c2ac98': '\u0e10', '4de67df547ba5b59': '\u0e10', '4fc195546a65f8ae': '\u0e10',
+    'b6cd7634568d79a7': '\u0e10', 'c7dd6afcb9eea929': '\u0e10', 'd03cbc91b379b405': '\u0e10',
+    'd30c8c37f8bd96ff': '\u0e10', 'd85a4bbe69fbdaa5': '\u0e10', '43fba3a55eb5e8aa': '\u0e31',
+    '5e6f7f348a267f74': '\u0e31', '700143f3dd14b531': '\u0e31', '8351255fcd545ab3': '\u0e31',
+    'a5297b97671d929a': '\u0e31', 'a569841039738c0d': '\u0e31', 'a5a87624550bc273': '\u0e31',
+    'b4b4ba0783ed2d01': '\u0e31', 'dded79387dd24ff4': '\u0e31', 'e0e9d8d7d8c76bee': '\u0e31',
+    'e122bed8c8d12c5b': '\u0e31', 'e30215d7641775e2': '\u0e31', '6031826b9df11b65': '\u0e33',
+    'cd1e6145073b1b9c': '\u0e33', 'e795550c9436d675': '\u0e33', 'eded0e5239f1246a': '\u0e33',
+    '302bea324aa58be2': '\u0e34', '34204006a61284f0': '\u0e34', '43e67d200d3a135f': '\u0e34',
+    '4e511468e11603bf': '\u0e34', '4ef72108518dc639': '\u0e34', '6221c4b53dd8f05c': '\u0e34',
+    '696c1ec24977c4f8': '\u0e34', '713b5bbca43550cf': '\u0e34', '97afa92f1157093f': '\u0e34',
+    'a81a3ad924f40a09': '\u0e34', 'b96166eff1928ffc': '\u0e34', 'bcdbd6b4a253fcec': '\u0e34',
+    '33cae8afbb97f2d7': '\u0e35', '658a6e661f629a9a': '\u0e35', '6aae4fed908efb46': '\u0e35',
+    'b4c21c79648abcc5': '\u0e35', 'b8a1d1c061adcae0': '\u0e35', 'bb06875b18ef1f3e': '\u0e35',
+    'c20fd63b348afb79': '\u0e35', 'c4a283c72332fe6e': '\u0e35', 'e1254615f6666cc4': '\u0e35',
+    'e341c1bcdeffa22c': '\u0e35', 'e50292cee6b8e379': '\u0e35', 'f64af40b9e4e7385': '\u0e35',
+    '06ff08f55473ed7e': '\u0e36', '11fe5432f7c249fe': '\u0e36', '38d8b1859aa672e4': '\u0e36',
+    '3b82fa89c5257ac0': '\u0e36', '4336688ae54ae5ca': '\u0e36', '603afa3cb850b997': '\u0e36',
+    '8b88972daa12befe': '\u0e36', 'a5e86f8a968c7288': '\u0e36', 'acce9ae95c1415d9': '\u0e36',
+    'c8d75d765e11c028': '\u0e36', 'd753547f7ba5bd09': '\u0e36', 'e806d06b79d2fc1a': '\u0e36',
+    '1541e4813f58d39d': '\u0e37', '5195a43b72667f67': '\u0e37', '5de180bb86d32dad': '\u0e37',
+    '6c725c55059916d0': '\u0e37', '70211eb3d410a7fc': '\u0e37', '811beae865e7c6dc': '\u0e37',
+    '89ee5864b02fcb65': '\u0e37', '991cd288e167af03': '\u0e37', 'c677c4f06562a9f8': '\u0e37',
+    'efec6216575e5a5f': '\u0e37', 'f173846e02e7d521': '\u0e37', 'f83a0379b87e8b15': '\u0e37',
+    '31a78a1fa2ecaba3': '\u0e38', '39833f1378d4f2d4': '\u0e38', '50e2bf8f42667153': '\u0e38',
+    '6686300f6117db73': '\u0e38', 'a9d86cd9c83257e6': '\u0e38', 'b317aa9de36cadd8': '\u0e38',
+    'bb2c2cb5e07db516': '\u0e38', 'c1322dd05981e686': '\u0e38', 'c5e4da6fb098ee43': '\u0e38',
+    'cccbea7cfaec5730': '\u0e38', 'db1e6afdb1c8a9f0': '\u0e38', 'dd5536f62d47ebff': '\u0e38',
+    '1c194087035c0679': '\u0e39', '2ceb11ab581e70c4': '\u0e39', '2d644ee0ca8669de': '\u0e39',
+    '47f4cd445232102e': '\u0e39', '57c7078e988d490b': '\u0e39', '721d603da577aacf': '\u0e39',
+    'a3e885c3c26c09a4': '\u0e39', 'a7074084a31dfc2d': '\u0e39', 'b4f8915a23f13099': '\u0e39',
+    'c2a89c5984bf45e5': '\u0e39', 'ca74a0cb15dd63f2': '\u0e39', 'cdd158983539f1f3': '\u0e39',
+    '05b9088136c54fcc': '\u0e3a', '06a44ec4b3d628fb': '\u0e3a', '0ee2fa6b94110e1b': '\u0e3a',
+    '3c751889ea03db1f': '\u0e3a', '4a561d5f28a89af5': '\u0e3a', '56c2fba035223062': '\u0e3a',
+    '8c8748807eb2e5d5': '\u0e3a', '93c8656ed61bca0e': '\u0e3a', 'a8a8bdad77fdfa3c': '\u0e3a',
+    'b0f9d677ca81aa58': '\u0e3a', 'd0a1de80e629a7de': '\u0e3a', 'dafd9b9c4444a780': '\u0e3a',
+    '05d276374b3c816d': '\u0e47', '1192379fdec7c0d1': '\u0e47', '223f63c5ebe5efed': '\u0e47',
+    '24048c7c941b2382': '\u0e47', '322bb6e7995d41dd': '\u0e47', '398cd249554f1e85': '\u0e47',
+    '659644cf8fe8aad1': '\u0e47', '694171ccf195e723': '\u0e47', '708eb7e114f4f854': '\u0e47',
+    '78f37006329a2f71': '\u0e47', '7db09203c693409a': '\u0e47', '985bb212e1173c54': '\u0e47',
+    '9acb67e074fb9c64': '\u0e47', 'b15a1d1ced650139': '\u0e47', 'e555a8c745adf6ab': '\u0e47',
+    'f9eccda73aaceab5': '\u0e47', '033d152e0f512ee6': '\u0e48', '0f40cc749b77025a': '\u0e48',
+    '155f6f54445b3284': '\u0e48', '17845b1892dad186': '\u0e48', '22ff2c0992513e2a': '\u0e48',
+    '293ec8efe293283b': '\u0e48', '2b2991fddc8ed101': '\u0e48', '2c9dbf07fefe6cfa': '\u0e48',
+    '34b73ec4f26dc5f0': '\u0e48', '53607b400cb3168d': '\u0e48', '550e125dd315513e': '\u0e48',
+    '5bed41d2e05486a5': '\u0e48', '5f3b0c6282b36a1a': '\u0e48', '5f9b41c387a69d6d': '\u0e48',
+    '79388d2b8b465b09': '\u0e48', 'a7bf0b87329ce190': '\u0e48', 'a931717f1f911a80': '\u0e48',
+    'ac967dc76b8ce1fd': '\u0e48', 'acc0623402997da4': '\u0e48', 'c61dce787317e506': '\u0e48',
+    'd75cac05dd82e404': '\u0e48', 'd8eae7a3ff989d39': '\u0e48', 'df093c9b4b35856d': '\u0e48',
+    'edc826f41c9d94d4': '\u0e48', '0f6a0aa2c4b1db1f': '\u0e49', '17d0c888b0f0e7ab': '\u0e49',
+    '3e610b83224e5d1b': '\u0e49', '549ef62939f7e7d9': '\u0e49', '5cc72a97b07cb1e7': '\u0e49',
+    '68b1ad17214167cc': '\u0e49', '68fe481f5dd464b6': '\u0e49', '832aba796cf441e3': '\u0e49',
+    '89151891407d6080': '\u0e49', '912db415a0528a24': '\u0e49', '97e42fe705092ff8': '\u0e49',
+    '9f49870aaeb3b31d': '\u0e49', 'bf27b8c36fa7f0a3': '\u0e49', 'bf49d1000c20fb7c': '\u0e49',
+    'c090c2ac27679938': '\u0e49', 'c5423ad6582212c6': '\u0e49', 'ca81e2a2a098dcdf': '\u0e49',
+    'cea32f8d262e813f': '\u0e49', 'd2127f8c7235bda7': '\u0e49', 'e1c1beedefb7db04': '\u0e49',
+    'e95276de053793e2': '\u0e49', 'ebd6f3265c7c6ad5': '\u0e49', 'f58b00aa3aeae76e': '\u0e49',
+    'f70eea6724ed50fb': '\u0e49', '02f6b89e9f9c6254': '\u0e4a', '1e0302b567cb2300': '\u0e4a',
+    '213fa66940d74a72': '\u0e4a', '2dcbad54bae84d77': '\u0e4a', '2e18013b72254d12': '\u0e4a',
+    '4331e08bc98a8a84': '\u0e4a', '5ab14d283463a8fd': '\u0e4a', '6e4c1e13d7920f8e': '\u0e4a',
+    '75c4c040858f8cb3': '\u0e4a', '76c590f71f2fcc76': '\u0e4a', '8d0680c7552886f2': '\u0e4a',
+    '944e58f4b10f5d40': '\u0e4a', '9714f004297bd468': '\u0e4a', '9a94f479da24eb8a': '\u0e4a',
+    'b76b19a2ad250e53': '\u0e4a', 'b9a0da2d94450f3d': '\u0e4a', 'c415f6d933163f23': '\u0e4a',
+    'ca3724828a0db5ce': '\u0e4a', 'cf59f7248631fb9f': '\u0e4a', 'df71e0a79f21d4d9': '\u0e4a',
+    'e93a1413294d0096': '\u0e4a', 'eac5fce366705c4a': '\u0e4a', 'f36091f82fe76721': '\u0e4a',
+    'f63a13ac92786afe': '\u0e4a', '0dafae23285c89a9': '\u0e4b', '19431643ce96e4e3': '\u0e4b',
+    '2636980d6b8d0205': '\u0e4b', '54c7e57bdf198468': '\u0e4b', '5a9a21b537090a13': '\u0e4b',
+    '5c106f71bfc85788': '\u0e4b', '66e5111dc06a85cd': '\u0e4b', '6fdf2a10cb27d1ea': '\u0e4b',
+    '74af8cc446a73557': '\u0e4b', '75df7f0499dbd4b4': '\u0e4b', '788bb24ad29d7d9a': '\u0e4b',
+    '9e02d08032996e43': '\u0e4b', 'a27346c7f9d1dcc1': '\u0e4b', 'a87758edc74742c2': '\u0e4b',
+    'ac218a1f957c186c': '\u0e4b', 'b023959b69600c09': '\u0e4b', 'c5de19422b25fd7a': '\u0e4b',
+    'd44c43052ca08de9': '\u0e4b', 'e0299e2b1506782b': '\u0e4b', 'ec84aee0bbb76145': '\u0e4b',
+    'f22a24fd3a7994eb': '\u0e4b', 'f43d1af15fd8a77d': '\u0e4b', 'fcc7d101d3157e04': '\u0e4b',
+    'fccd4a51330147b8': '\u0e4b', '0779371c00ebdeeb': '\u0e4c', '147e606e1c883d3a': '\u0e4c',
+    '23b794c92c8cc899': '\u0e4c', '2a183c8eff057809': '\u0e4c', '3ddb3e21791385f7': '\u0e4c',
+    '409f03823896b3ed': '\u0e4c', '59c19743e4ee3946': '\u0e4c', '5f8423cc90b72106': '\u0e4c',
+    '63933497d32baf14': '\u0e4c', '67837f44f6acc1a1': '\u0e4c', '7a07cbeaa38c69ee': '\u0e4c',
+    '804789b410585d98': '\u0e4c', '8642ddbab4886439': '\u0e4c', '8b3d2ea2360f0f78': '\u0e4c',
+    '9130c192b1518224': '\u0e4c', '927047cf41d78e43': '\u0e4c', '93df9ffa084b6b1a': '\u0e4c',
+    'ac8a24ddb08cfbe5': '\u0e4c', 'b3eebfbb6e59a55f': '\u0e4c', 'c478b72c109cb814': '\u0e4c',
+    'ca69b2e45e1dcf45': '\u0e4c', 'de880dfaa609a33d': '\u0e4c', 'fa7d06b8debabc1a': '\u0e4c',
+    'fc7076ae1a0dc4d3': '\u0e4c', '2f05f0565a78933f': '\u0e4d', '34799fdcc1bfc99e': '\u0e4d',
+    '5f6eb912b47e590b': '\u0e4d', '6e7a44266b00e6ed': '\u0e4d', '76f58560d72a060b': '\u0e4d',
+    '7928fca88e04341a': '\u0e4d', '8718320ef9dfbb2e': '\u0e4d', '8f38878aad68d209': '\u0e4d',
+    'a153780c6d98e469': '\u0e4d', 'c011e8bc263015dd': '\u0e4d', 'c8b73cf4e23d11d5': '\u0e4d',
+    'd31296642f2ee097': '\u0e4d', 'd57cf06661c49726': '\u0e4d', 'e970629d2f13b872': '\u0e4d',
+    'e976e765d66f07a0': '\u0e4d', 'eddfe660645bc155': '\u0e4d', '12c5004ffdd17fd7': '\u0e4e',
+    '15ef995ae2298f3e': '\u0e4e', '2de1c90e020345f5': '\u0e4e', '3f58e7ed4e55156f': '\u0e4e',
+    '491a5ff4a9d48c10': '\u0e4e', '4de48cf2a5733192': '\u0e4e', '633c0bac7f131229': '\u0e4e',
+    '690078ceaf69fa19': '\u0e4e', '6e37a8c042655f9c': '\u0e4e', '8323f9dc3538ffce': '\u0e4e',
+    '8bc4457cc59f7804': '\u0e4e', 'b85db54c742bfe28': '\u0e4e', 'bf8591c151ff90ee': '\u0e4e',
+    'c88660ac28cbc813': '\u0e4e',
+}
+
+
+def _sfnt_tables(data):
+    """ตารางในไฟล์ฟอนต์ TrueType {tag: (offset, length)}"""
+    count = struct.unpack_from('>H', data, 4)[0]
+    tables = {}
+    for i in range(count):
+        tag, _checksum, offset, length = struct.unpack_from('>4sIII', data, 12 + 16 * i)
+        tables[tag.decode('latin-1')] = (offset, length)
+    return tables
+
+
+def _sfnt_byte_cmap(data, tables):
+    """รหัสไบต์ของฟอนต์ TrueType แบบ simple → เลข glyph จากตาราง cmap (1,0) หรือ (3,0) (รหัส 0xF0xx) รูปแบบ 0/4/6"""
+    offset = tables['cmap'][0]
+    out = {}
+    for i in range(struct.unpack_from('>H', data, offset + 2)[0]):
+        platform, encoding, sub = struct.unpack_from('>HHI', data, offset + 4 + 8 * i)
+        if (platform, encoding) not in ((1, 0), (3, 0)):
+            continue
+        base = offset + sub
+        fmt = struct.unpack_from('>H', data, base)[0]
+        found = {}
+        if fmt == 0:
+            found = {code: data[base + 6 + code] for code in range(256)}
+        elif fmt == 6:
+            first, count = struct.unpack_from('>HH', data, base + 6)
+            found = {first + k: struct.unpack_from('>H', data, base + 10 + 2 * k)[0] for k in range(count)}
+        elif fmt == 4:
+            seg2 = struct.unpack_from('>H', data, base + 6)[0]
+            ends = base + 14
+            starts = ends + seg2 + 2
+            deltas = starts + seg2
+            ranges = deltas + seg2
+            for s in range(seg2 // 2):
+                end, start = struct.unpack_from('>H', data, ends + 2 * s)[0], struct.unpack_from('>H', data, starts + 2 * s)[0]
+                delta = struct.unpack_from('>h', data, deltas + 2 * s)[0]
+                range_offset = struct.unpack_from('>H', data, ranges + 2 * s)[0]
+                for code in range(start, min(end, 0xFFFE) + 1):
+                    if range_offset:
+                        glyph = struct.unpack_from('>H', data, ranges + 2 * s + range_offset + 2 * (code - start))[0]
+                        glyph = (glyph + delta) & 0xFFFF if glyph else 0
+                    else:
+                        glyph = (code + delta) & 0xFFFF
+                    found[code] = glyph
+        for code, glyph in found.items():
+            if platform == 3:
+                if not 0xF000 <= code <= 0xF0FF:
+                    continue
+                code -= 0xF000
+            if glyph and code < 256:
+                out.setdefault(code, glyph)
+    return out
+
+
+# glyph ที่ไม่มีเส้นขอบเลย (วาดแล้วไม่เห็นอะไร) — _sfnt_outline_key
+_EMPTY_OUTLINE = 'empty'
+
+
+def _sfnt_outline_key(data, tables, glyph):
+    """รูปร่างของ glyph แบบเส้นตรง (simple) — sha1 ของจุดปลายเส้นขอบ จุดบนเส้น และพิกัดจริง
+    (_EMPTY_OUTLINE = ไม่มีเส้นขอบ · '' = glyph ประกอบจากหลายตัว ไม่ถอด)
+
+    ถอดพิกัดออกมาก่อน จึงไม่ขึ้นกับวิธีบีบอัดข้อมูลของโปรแกรมที่ตัดฟอนต์ย่อย และไม่นับคำสั่ง hinting
+    """
+    head = tables['head'][0]
+    loca = tables['loca'][0]
+    if struct.unpack_from('>h', data, head + 50)[0]:
+        start, end = struct.unpack_from('>II', data, loca + 4 * glyph)
+    else:
+        start, end = (2 * v for v in struct.unpack_from('>HH', data, loca + 2 * glyph))
+    if end <= start:
+        return _EMPTY_OUTLINE
+    p = tables['glyf'][0] + start
+    contours = struct.unpack_from('>h', data, p)[0]
+    if contours == 0:
+        return _EMPTY_OUTLINE
+    if contours < 0:
+        return ''
+    p += 10
+    ends = struct.unpack_from(f'>{contours}H', data, p)
+    p += 2 * contours
+    p += 2 + struct.unpack_from('>H', data, p)[0]
+    points = ends[-1] + 1
+    flags = []
+    while len(flags) < points:
+        flag = data[p]
+        p += 1
+        flags.append(flag)
+        if flag & 8:
+            flags.extend([flag] * data[p])
+            p += 1
+    flags = flags[:points]
+    axes = []
+    for short, same in ((2, 16), (4, 32)):
+        value, coords = 0, []
+        for flag in flags:
+            if flag & short:
+                value += data[p] if flag & same else -data[p]
+                p += 1
+            elif not flag & same:
+                value += struct.unpack_from('>h', data, p)[0]
+                p += 2
+            coords.append(value)
+        axes.append(tuple(coords))
+    shape = repr((tuple(ends), tuple(flag & 1 for flag in flags), axes[0], axes[1]))
+    return hashlib.sha1(shape.encode('ascii')).hexdigest()[:16]
+
+
+# ข้อความที่ pdfminer ส่งออกสำหรับรหัสที่ไม่มีใน ToUnicode: อักขระตัวเดียวที่ไม่ใช่อักษรไทย/ช่องว่าง (รหัส 0x25 = "%",
+# 0xA5 = "¥" ตามตารางรหัสของฟอนต์) หรือ "(cid:N)"
+_UNMAPPED_CODE = re.compile(r'[^\s\u0e00-\u0e7f]|\(cid:\d+\)')
+
+
+def _outline_glyph_codes(page):
+    """{ชื่อฟอนต์: {ข้อความที่ pdfminer ส่งออก ("%" / "(cid:150)"): อักขระจริง}} ของหน้านี้ — ดูหัวข้อข้างบน
+
+    อ่านเฉพาะฟอนต์ TH SarabunPSK / Cordia New แบบ TrueType ที่ฝังมา และเฉพาะเมื่อหน้านั้นมีตัวกว้างศูนย์ที่ไม่ใช่อักษรไทยจริง
+    หรือมี "(cid:N)" · ชื่อฟอนต์ซ้ำสองตัวบนหน้าเดียว = แยกไม่ได้ว่าตัวอักษรมาจากตัวไหน ไม่แตะทั้งคู่ (แบบ _fonts_missing_sara_aa)
+    อ่านไม่ได้ = {} · รหัสที่ไม่มีใน cmap = glyph 0 (.notdef) ตามข้อกำหนด TrueType ฟอนต์ไม่มีอักษรตัวนั้นเลย = ช่องว่าง
+    """
+    chars = getattr(page, 'chars', None) or []
+    wanted = {c.get('fontname') for c in chars
+              if _OUTLINE_FONT.search(c.get('fontname') or '') and _UNMAPPED_CODE.fullmatch(c.get('text') or '')
+              and (float(c.get('x1', 0)) - float(c.get('x0', 0)) < 0.5 or _CID_GLYPH.fullmatch(c.get('text') or ''))}
+    if not wanted:
+        return {}
+    try:
+        from pdfminer.pdfinterp import PDFResourceManager
+        from pdfminer.pdftypes import resolve1, stream_value
+        table = resolve1((page.page_obj.resources or {}).get('Font')) or {}
+        manager = PDFResourceManager()
+        items = list(table.values())
+    except Exception:
+        return {}
+    found, seen = {}, {}
+    for ref in items:
+        try:
+            spec = resolve1(ref) or {}
+            name = getattr(resolve1(spec.get('BaseFont')), 'name', None)
+            seen[name] = seen.get(name, 0) + 1
+            if name not in wanted or getattr(resolve1(spec.get('Subtype')), 'name', None) != 'TrueType':
+                continue
+            data = stream_value(resolve1(spec.get('FontDescriptor'))['FontFile2']).get_data()
+            tables = _sfnt_tables(data)
+            font = manager.get_font(None, spec)
+            codes, cmap = {}, _sfnt_byte_cmap(data, tables)
+            for code in range(256):
+                glyph = cmap.get(code, 0)
+                key = _sfnt_outline_key(data, tables, glyph)
+                char = ' ' if not glyph or key == _EMPTY_OUTLINE else _THAI_FONT_OUTLINES.get(key)
+                if not char:
+                    continue
+                try:
+                    text = font.to_unichr(code)
+                except Exception:
+                    text = f'(cid:{code})'
+                if _UNMAPPED_CODE.fullmatch(text or ''):
+                    codes[text] = char
+            if codes:
+                found[name] = codes
+        except Exception:
+            continue
+    return {name: codes for name, codes in found.items() if seen.get(name) == 1}
+
+
+def _decode_outline_glyphs(chars, glyph_codes):
+    """แทนรหัสที่ถอดได้ (_outline_glyph_codes) ด้วยอักขระจริง
+
+    - "(cid:N)" (pdfminer ไม่มีคำแปลเลย) = แทนทุกตัว
+    - อักษรอื่นที่ pdfminer เดาจากตารางรหัสของฟอนต์ ("%" "7") = แทนเฉพาะตัวกว้างศูนย์ที่ตามหลังอักษรไทยบนบรรทัดเดียวกัน
+      และรูปร่างเป็นสระ/วรรณยุกต์ — ที่เหลืออาจเป็นอักษรละตินจริง ไม่แตะ
+    """
+    if not glyph_codes:
+        return chars
+    out = []
+    for c in chars:
+        codes = glyph_codes.get(c.get('fontname')) or {}
+        text = c.get('text') or ''
+        char = codes.get(text)
+        if char and (_CID_GLYPH.fullmatch(text) or (
+                _TH_MARKS.match(char) and float(c.get('x1', 0)) - float(c.get('x0', 0)) < 0.5
+                and _follows_thai_on_line(out, c))):
+            c = {**c, 'text': char}
+        out.append(c)
+    return out
+
+
 def _readable_cid_glyphs(chars):
     """แทนรหัส (cid:N) ก่อนประกอบข้อความ — ห้ามนับรหัสเป็นอักษร วงเล็บ หรือตัวพิมพ์ของข้อความในเล่ม
 
@@ -513,7 +834,7 @@ def _follows_thai_on_line(previous, char):
                 and abs(float(previous[-1].get('top', 0)) - float(char.get('top', 0))) < _LINE_TOLERANCE)
 
 
-def _thai_chars(chars, missing_sara_aa=frozenset()):
+def _thai_chars(chars, missing_sara_aa=frozenset(), glyph_codes=None):
     """แปลง "ช่องว่างกว้างศูนย์" ให้เป็นนิคหิต ก่อนประกอบข้อความ
 
     ฟอนต์ไทยบางตัวใน PDF map นิคหิต (ํ ซึ่งเป็นครึ่งบนของสระ ำ) ไปเป็นอักขระเว้นวรรค
@@ -537,9 +858,11 @@ def _thai_chars(chars, missing_sara_aa=frozenset()):
     ไม้เอกที่ฟอนต์เก็บเป็น ’ (U+2019): เล่มจริง 31 ต.ค. 2569 ฟอนต์ BrowalliaNew ได้ "ทีมี" "ทัวไป" แทน "ที่มี" "ทั่วไป" แล้วฟ้องชื่อเรื่องผิด
     แปลงเป็นไม้เอกเฉพาะ ’ ที่กว้างศูนย์ และตามหลังอักษรไทยในบรรทัดเดียวกัน — เครื่องหมายคำพูดจริงมีความกว้างจึงไม่โดน
     ส่วน ’ กว้างศูนย์ที่ตามหลังอักษรอื่น และเลขหรือสัญลักษณ์กว้างศูนย์อื่น ("ที9") ยังทิ้งเหมือนเดิมตามเหตุผลข้างล่าง
+
+    glyph_codes = วรรณยุกต์ที่ถอดจากรูปร่าง glyph ได้ (_outline_glyph_codes อัปเดต 1.24) — ถอดก่อนอย่างอื่น
     """
     out = []
-    for c in _readable_cid_glyphs(chars):
+    for c in _readable_cid_glyphs(_decode_outline_glyphs(chars, glyph_codes)):
         text = c.get('text') or ''
         real = fix_thai_pua(text)
         if real == _SARA_AM and c.get('fontname') in missing_sara_aa:
@@ -964,7 +1287,7 @@ def _sig_words(pdf_page):
     ไม่ตรง ระบบฟ้องผิดว่า "ไม่พบกรรมการ" ทั้งที่ชื่ออยู่บนหน้าจริง (พบในเล่มที่ 9)
     """
     chars = _thai_chars(getattr(pdf_page, 'chars', None) or [],
-                        _fonts_missing_sara_aa(pdf_page))
+                        _fonts_missing_sara_aa(pdf_page), _outline_glyph_codes(pdf_page))
     words = []
     if chars:
         try:
@@ -1028,13 +1351,10 @@ class BottomText(str):
     "Dean Faculty of Graduate Studies" เสมอ ค้นทั้งแถวจึงแยกไม่ออก · เป็น str เดิมทุกอย่าง ผู้เรียกเดิมไม่ต้องแก้
     """
     right = ""
-    # ชื่อคนในช่องล่างขวา (แถวชื่อหลังเส้นประเส้นสุดท้าย) — ขั้นที่ 1 ติ้กช่องนี้ให้เฉพาะเมื่อมีชื่อจริง (อัปเดต 1.23)
-    right_name = ""
 
-    def __new__(cls, text, right="", right_name=""):
+    def __new__(cls, text, right=""):
         obj = super().__new__(cls, text)
         obj.right = right
-        obj.right_name = right_name
         return obj
 
 
@@ -1158,11 +1478,36 @@ def signature_committee_slots(pdf_page):
         """ช่องของนักศึกษา — ใต้ชื่อพิมพ์ป้าย Candidate / ผู้วิจัย (ดูจากโครงสร้างช่อง ไม่เทียบชื่อคน)"""
         return any(norm(cell(row, left)) in _SIG_CANDIDATE_LABELS for row in rows or ())
 
+    def last_row_is_member():
+        """แถวเส้นประแถวสุดท้ายที่มองเห็นเป็นกรรมการ ไม่ใช่ช่องสถาบัน (อัปเดต 1.24)
+
+        เล่มจริง (3 ธ.ค. 2569) หน้าลงนาม 1 มีอาจารย์ที่ปรึกษา 2 คนในช่องขวาบนกับช่องถัดลงมา แถวที่เหลือของ template
+        รวมแถวคณบดี/ประธานหลักสูตรถมขาวทั้งหมด (ตัดทิ้งก่อนอ่าน) แถวที่มองเห็นแถวสุดท้ายจึงเป็นอาจารย์คนที่ 2
+        เดิมตัดแถวสุดท้ายทิ้งเสมอ ระบบนับได้ 1 ชื่อ แล้วฟ้องแดงว่ารายชื่อไม่ครบ
+        เป็นกรรมการเมื่อครบทุกข้อ — ข้อใดไม่ครบตัดทิ้งเหมือนเดิม (ไม่นับเกิน):
+        - มองเห็นไม่ถึง 6 แถว (ครบ 6 แถว = แถวสุดท้ายคือช่องสถาบันตามตำแหน่งใน template)
+        - ทั้งแถว (สองฝั่ง ทุกบรรทัดจนถึงเส้นประถัดไป) ไม่มีคำตำแหน่งของช่องสถาบัน
+        - ช่องขวามีชื่อ และใต้ชื่อมีคุณวุฒิที่เป็นตัวย่อปริญญา (หน้าตาเดียวกับช่องกรรมการ)
+        """
+        if not name_rows or len(name_rows) >= 6:
+            return False
+        nrow, rows = name_rows[-1], qual_rows[-1]
+        text = ''.join(cell(row, side) for row in (nrow, *rows) for side in (True, False))
+        if _SIG_INSTITUTION_ROLE.search(re.sub(r'\s+', '', text)):
+            return False
+        name, below = name_cell(nrow, rows, left=False)
+        if not name or _sig_is_dotted(name) or not _sig_clean_name(name):
+            return False
+        return bool(_DEGREE_ABBR_TOKEN.search(qual_cell(below, left=False)))
+
     members, member_quals, member_raw = {}, {}, {}
-    # แถวเส้นประสุดท้ายคือช่องสถาบัน (คณบดี / ประธานหลักสูตร) ไม่ใช่กรรมการ — ตัดทิ้งเสมอ
+    # แถวเส้นประสุดท้ายคือช่องสถาบัน (คณบดี / ประธานหลักสูตร) ไม่ใช่กรรมการ — ตัดทิ้ง เว้นแต่ช่องสถาบันไม่อยู่บนหน้า
+    # (last_row_is_member อัปเดต 1.24)
     # (เดิมตัดด้วย [:5] ซึ่งพึ่งว่าต้องอ่านเส้นประเจอครบ 6 แถวพอดี ถ้าเจอไม่ครบ
     #  แถวคณบดีจะเลื่อนเข้ามาเป็นกรรมการ แล้วฟ้องว่ามีชื่อนอกรายชื่ออนุมัติ)
-    member_rows = list(zip(name_rows, qual_rows))[:-1][:5]
+    last_member = last_row_is_member()
+    member_rows = list(zip(name_rows, qual_rows))
+    member_rows = (member_rows if last_member else member_rows[:-1])[:5]
     for idx, (nrow, qrow) in enumerate(member_rows):     # 0..4 = ระดับกรรมการ
         # นักศึกษาอาจอยู่ช่องขวาบน (เล่มจริง 31 ต.ค. 2569 ช่องซ้ายเป็นข้อความขาวของ template) เดิมตรวจป้ายเฉพาะฝั่งซ้าย
         # จึงนับเป็นกรรมการ แล้วฟ้อง "รายชื่อเกิน" กับ "ไม่พบคุณวุฒิ" ทั้งสองหน้า
@@ -1206,12 +1551,12 @@ def signature_committee_slots(pdf_page):
     by_column = band_text([w for w in band if float(w['x0']) < mid]) + ' ' + \
                 band_text([w for w in band if float(w['x0']) >= mid])
     right = band_text(_right_box_words(band, mid))
-    # ชื่อในช่องล่างขวา = แถวชื่อแถวสุดท้าย (หลังเส้นประเส้นสุดท้าย — แถวเดียวกับที่ตัดทิ้งจากกรรมการข้างบน) (อัปเดต 1.23)
-    # ข้อความ right เริ่มใต้แถวกรรมการแถวที่ 5 เล่มจริงบางเล่มจึงไม่มีบรรทัดชื่อของช่องนี้อยู่ในนั้น
-    right_name = name_cell(name_rows[-1], qual_rows[-1], left=False)[0] if name_rows else ''
-    return members, member_quals, BottomText((reading + '\n' + by_column).strip(), right.strip(),
-                                             right_name.strip()), member_raw
+    return members, member_quals, BottomText((reading + '\n' + by_column).strip(), right.strip()), member_raw
 
+
+# คำตำแหน่งในช่องสถาบันของหน้าลงนาม (คณบดี / ผู้อำนวยการ / ประธานหลักสูตร) เทียบกับข้อความที่ตัดช่องว่างออกแล้ว
+# "คณบด" ไม่มีสระ ี และ "อานวยการ" รับฟอนต์ที่อ่านสระอำหาย (ดู _FACULTY_HEAD_CHOICE_TH) (อัปเดต 1.24)
+_SIG_INSTITUTION_ROLE = re.compile(r'คณบด|อ[ำา]นวยการ|ประธานหลักสูตร|Dean|Director', re.I)
 
 # ช่องว่างระหว่างช่องล่างซ้ายกับช่องล่างขวาในบรรทัดเดียวกัน (pt) — ช่องว่างระหว่างคำปกติไม่กี่ pt
 _BOX_GAP = 15.0
@@ -1719,6 +2064,8 @@ def committee_read_is_trustworthy(names):
 _COMMITTEE_NOTE_LEAD = {
     "counted": "ระบบนับจำนวนอาจารย์เทียบกับ {form} ให้แล้ว แต่ไม่ได้เทียบชื่อ "
                "โปรดทานรายชื่อเอง",
+    # เทียบชื่อแล้ว บางลำดับไม่ตรง — คู่กับข้อสีส้ม (compare_committee_names อัปเดต 1.24)
+    "compared": "ระบบเทียบรายชื่อกับ {form} แล้ว บางลำดับไม่ตรง (ดูข้อสีส้ม) โปรดทานรายชื่อเอง",
     "unclear": "ระบบอ่านรายชื่อบนหน้านี้ได้ไม่ชัด จึงนับจำนวนเทียบกับ {form} ไม่ได้ "
                "โปรดทานรายชื่อเอง และดูรายชื่อที่ระบบอ่านได้ในข้อมูลประกอบ",
 }
@@ -3234,8 +3581,18 @@ def _check_committees(rep, committees, sig_pages, pages, pdf_path, page_ref,
         countable = committee_read_is_trustworthy(read_names)
         if countable:
             _report_committee_count(rep, expected, read_names, loc, form)
-        _note_committee_reference(rep, expected, loc, form=form,
-                                  status="counted" if countable else "unclear")
+        # เทียบชื่อตรงตัวตามลำดับ (อัปเดต 1.24 เจ้าของ 3 ธ.ค. 2569 "เงื่อนไขครบไม่ครบ ก็ให้ไปแจ้งในหน้าสรุปผล" เลือกสีส้ม)
+        # จำนวนไม่เท่า = ข้อแดงข้างบนอย่างเดียว · ตรงครบ = ไม่มีรายการสีม่วงให้ทานรายชื่อ (ไม่มีอะไรให้ทานแล้ว)
+        compared, differ = compare_committee_names(read_names, expected)
+        if compared == "order":
+            rep.add("ORANGE", "front_matter", loc,
+                    COMMITTEE_ORDER_FOUND.format(order=", ".join(map(str, differ)), form=form),
+                    f"กรุณาตรวจสอบรายชื่อกับ {form} อีกครั้ง",
+                    f"แก้รายชื่อให้ตรงตาม {form} ทั้งตัวสะกดและลำดับ", "FRONT.COMMITTEE")
+        if compared != "match":
+            _note_committee_reference(rep, expected, loc, form=form,
+                                      status="compared" if compared == "order" else
+                                      "counted" if countable else "unclear")
 
         # ---------- คุณวุฒิใต้ชื่อ: ไม่ตรวจเนื้อหา แต่ต้องมีทุกคน ----------
         # ตรวจเฉพาะช่องกรรมการจริง (1..N) — ช่องที่อ่านเพี้ยนถูกฟ้องเรื่องชื่อไปแล้ว
@@ -3253,13 +3610,13 @@ def _check_committees(rep, committees, sig_pages, pages, pdf_path, page_ref,
     return handled_any
 
 
-# ---------- ขั้นที่ 1: ติ้ก "ตรวจแล้ว" ให้เอง (อัปเดต 1.23 เจ้าของ "ทำเลย" 3 ธ.ค. 2569) ----------
-# ติ้กเป็นแค่ค่าเริ่มต้น เจ้าหน้าที่เอาออกได้ · ไม่ติ้ก "รายชื่อไม่ถูกต้อง"/"รายชื่อไม่ครบ" ให้เอง และไม่เพิ่มข้อในรายงาน
-# (รายงานยังนับจำนวนอย่างเดียวตาม _report_committee_count) · เทียบไม่ได้ = หน้าขั้นที่ 1 เหมือนเดิมทุกอย่าง
-PRECHECK_NAMES_MATCH = "ระบบเทียบชื่อกับ {form} แล้ว ตรงกันทุกชื่อและลำดับ"
-PRECHECK_NAMES_COUNT = "จำนวนชื่อในเล่มไม่เท่ากับ {form}"
-PRECHECK_NAMES_ORDER = "ลำดับที่ {order} ในเล่มไม่ตรงกับ {form}"
-PRECHECK_HEAD_OK = "ระบบเช็กแล้ว: มีชื่อและตำแหน่งถูกต้อง (ไม่ได้เทียบว่าเป็นผู้ดำรงตำแหน่งปัจจุบัน)"
+# ---------- ขั้นที่ 1: ติ้ก "ตรวจแล้ว" ให้เอง (อัปเดต 1.23 · แนวใหม่ 1.24 เจ้าของ 3 ธ.ค. 2569) ----------
+# 1.24: "ระบบควรจะต้องติ้กให้สิ เหมือนประมาณว่า ระบบตรวจแล้วนะ ส่วนเงื่อนไขครบไม่ครบ ก็ให้ไปแจ้งในหน้าสรุปผล"
+# ติ้กทุกชุดที่มีหน้าลงนาม ไม่ว่าผลเทียบจะตรงหรือไม่ (precheck_auto_ticks) ผลเทียบอยู่ในหน้าสรุปผล (_check_committees)
+# ติ้กเป็นแค่ค่าเริ่มต้น เจ้าหน้าที่เอาออกได้ · ไม่ติ้ก "รายชื่อไม่ถูกต้อง"/"รายชื่อไม่ครบ" ให้เอง
+PRECHECK_CHECKED = "ระบบตรวจแล้ว — ดูผลในหน้าสรุปผล"
+# ข้อสีส้มในหน้าสรุปผล (อัปเดต 1.24 เจ้าของเลือกสีส้ม): เทียบได้ จำนวนเท่ากัน แต่บางลำดับไม่ตรง — ไม่ยกรายชื่อ (อัปเดต 1.6.1)
+COMMITTEE_ORDER_FOUND = "รายชื่อลำดับที่ {order} ในเล่มไม่ตรงกับ {form}"
 _ZERO_WIDTH = re.compile('[\u200b-\u200d\u2060\ufeff]')
 
 
@@ -3288,95 +3645,48 @@ def _names_script(names):
     return ""
 
 
-def committee_auto_tick(read_names, expected, form):
-    """เทียบรายชื่อบนหน้าลงนามกับ บฑ. ในขั้นที่ 1 — คืน (สถานะ, ข้อความใต้ช่อง)
+def compare_committee_names(read_names, expected):
+    """เทียบรายชื่อบนหน้าลงนามกับ บฑ. ตรงตัวตามลำดับ (committee_name_key) — คืน (ผล, [ลำดับที่ไม่ตรง])
 
-    "match"    = จำนวนเท่ากันและทุกชื่อตรงกันตามลำดับ (committee_name_key) → ติ้ก "ตรวจแล้ว" ให้
-    "mismatch" = อักษรเดียวกัน อ่านชัด แต่จำนวนหรือบางลำดับไม่ตรง → ไม่ติ้ก บอกลำดับที่ไม่ตรงเป็นคำใบ้
-    ""         = เทียบไม่ได้: คนละอักษร (เล่มอังกฤษ + รายชื่อไทยจาก MIS) อ่านไม่ชัด (committee_read_is_trustworthy
-                 ตัวเดียวกับที่รายงานใช้นับจำนวน) หรือไม่มีข้อมูล บฑ.
+    "match" = จำนวนเท่ากันและทุกชื่อตรงกันตามลำดับ → ไม่มีข้อ และไม่มีรายการสีม่วงให้ทานรายชื่อ
+    "order" = จำนวนเท่ากัน บางลำดับไม่ตรง → ข้อสีส้ม (COMMITTEE_ORDER_FOUND)
+    "count" = จำนวนไม่เท่ากัน → ข้อแดงเดิมของ _report_committee_count อย่างเดียว ไม่เพิ่มข้อลำดับซ้ำ
+    ""      = เทียบไม่ได้: คนละอักษร (เล่มอังกฤษ + รายชื่อไทยจาก MIS) อ่านไม่ชัด (committee_read_is_trustworthy ตัวเดียวกับ
+              ที่นับจำนวน) หรือไม่มีข้อมูล บฑ. → รายการสีม่วงเดิม
     """
     want = [n for n in _committee_names(expected or []) if (n or "").strip()]
     got = list(read_names or [])
     if not want or not got:
-        return "", ""
+        return "", []
     script = _names_script([committee_name_for_case(n) for n in got])
     if not script or script != _names_script([committee_name_for_case(n) for n in want]):
-        return "", ""
+        return "", []
     if not committee_read_is_trustworthy(got):
-        return "", ""
+        return "", []
     if len(got) != len(want):
-        return "mismatch", PRECHECK_NAMES_COUNT.format(form=form)
-    differ = [str(k) for k, (book, approved) in enumerate(zip(got, want), start=1)
+        return "count", []
+    differ = [k for k, (book, approved) in enumerate(zip(got, want), start=1)
               if committee_name_key(book) != committee_name_key(approved)]
-    if differ:
-        return "mismatch", PRECHECK_NAMES_ORDER.format(order=", ".join(differ), form=form)
-    return "match", PRECHECK_NAMES_MATCH.format(form=form)
+    return ("order", differ) if differ else ("match", [])
 
 
-def head_box_has_name(bottom_text):
-    """ช่องล่างขวามีชื่อคนจริง — ไม่ใช่ช่องว่าง เส้นประ ข้อความ template ("ตำแหน่งทางวิชาการและชื่อ นามสกุล") หรือคำตำแหน่ง"""
-    name = _sig_clean_name(getattr(bottom_text, "right_name", "") or "")
-    core = committee_name_for_case(name or "")
-    return bool(core) and bool(_NAME_HAS_LETTER.search(core)) and _looks_like_person_name(core)
+def precheck_auto_ticks(preview):
+    """ค่าเริ่มต้นของช่อง "ตรวจแล้ว" ในขั้นที่ 1 — {ชุด: {"tick": True, "note": PRECHECK_CHECKED}} (อัปเดต 1.24)
 
-
-def head_box_auto_tick(kind, heading_kind, bottom_text, approved, expected):
-    """ช่องล่างขวาของหน้าลงนาม (ประธานหลักสูตร / คณบดี-ผู้อำนวยการ) ผ่านครบ → ติ้ก "ตรวจแล้ว" ให้
-
-    ใช้ฟังก์ชันและเงื่อนไขชุดเดียวกับรายงาน (_check_committees / _check_signature_heads_without_committees)
-    ลงใน Report เปล่า: ตำแหน่งต้องตรวจได้ (หัวข้อบนหน้าไม่ขัดกับลำดับหน้า) · ชื่อหลักสูตร/ชื่อคณะตรวจเมื่อมีรายชื่อชุดนั้น
-    เหมือนรายงาน · ไม่มีข้อแดง/ส้มเลย + อ่านช่องได้ (_right_institution_box_read) + มีชื่อคนจริง = ติ้ก
+    หน้าลงนาม 1 = advisory + program_head · หน้าลงนาม 2 = exam + faculty_head (ลำดับหน้า signature_page_committee
+    ตัวเดียวกับ run_check · ชุดตรงกับ main.PRECHECK_SECTIONS) · หน้าลงนามจาก signature_preview ไม่ต้องอ่านไฟล์
+    ไม่พบหน้าลงนาม = ไม่ติ้ก · มีแผ่นสแกน = ไม่ติ้กอะไรเลย (run_check ตัดแผ่นสแกนออก ระบบไม่ได้ตรวจรายชื่อบนแผ่นนั้น)
     """
-    if kind not in ("advisory", "exam") or heading_kind not in ("", kind):
-        return False
-    if not _right_institution_box_read(kind, bottom_text) or not head_box_has_name(bottom_text):
-        return False
-    approved = approved or {}
-    rep = Report()
-    if kind == "advisory":
-        _check_programme_head_title(rep, bottom_text, "")
-    else:
-        _check_faculty_head_title(rep, bottom_text, "", approved.get("faculty", ""))
-    if expected:
-        english_book = approved.get("program_language", "") in ("international", "thai_english")
-        _check_signature_institution(rep, kind, bottom_text, approved, english_book)
-    return not (rep.zones["RED"] or rep.zones["ORANGE"])
-
-
-def precheck_auto_ticks(pdf_path, approved, preview):
-    """ค่าเริ่มต้นของช่อง "ตรวจแล้ว" ในขั้นที่ 1 — {ชุด: {"tick": bool, "note": ข้อความใต้ช่อง}}
-
-    ชุด = advisory / exam / program_head / faculty_head (ตรงกับ main.PRECHECK_SECTIONS) · ชุดที่เทียบไม่ได้ไม่มีคีย์
-    หน้าลงนามจาก signature_preview (front_section_kind ตัวเดียวกับ run_check) อ่านแค่สองหน้า ไม่ต้องรอผลตรวจทั้งเล่ม
-    มีแผ่นสแกน = ไม่ติ้กอะไรเลย (run_check ตัดแผ่นสแกนออก ลำดับหน้าที่ใช้จับคู่ บฑ.1/บฑ.2 อาจเลื่อน)
-    """
-    approved = approved or {}
     preview = list(preview or [])
     if not preview or any(p.get("scanned") for p in preview):
         return {}
     sig_pages = [p["index"] for p in preview]
-    committees = approved.get("committees") or {}
     out = {}
-    try:
-        with pdfplumber.open(pdf_path) as pdf:
-            for idx in sig_pages[:2]:
-                if not 0 <= idx < len(pdf.pages):
-                    continue
-                kind = signature_page_committee(sig_pages, idx)
-                page = pdf.pages[idx]
-                members, _quals, bottom_text, _raw = signature_committee_slots(page)
-                expected = committees.get(kind) or []
-                status, note = committee_auto_tick(committee_name_list(members), expected,
-                                                   committee_source_form(kind))
-                if status:
-                    out[kind] = {"tick": status == "match", "note": note}
-                if head_box_auto_tick(kind, _committee_page_kind(_page_text(page)), bottom_text,
-                                      approved, expected):
-                    out["program_head" if kind == "advisory" else "faculty_head"] = {
-                        "tick": True, "note": PRECHECK_HEAD_OK}
-    except Exception:
-        return {}
+    for idx in sig_pages[:2]:
+        kind = signature_page_committee(sig_pages, idx)
+        if kind in ("advisory", "exam"):
+            for key in (kind, "program_head" if kind == "advisory" else "faculty_head"):
+                out[key] = {"tick": True, "note": PRECHECK_CHECKED}
     return out
 
 
@@ -5458,14 +5768,14 @@ STAFF_CHECKS = [
         "id": "SIGNATURE_NAMES",
         "item": "รายชื่อกรรมการบนหน้าลงนาม",
         "item_en": "Committee names on the signature pages",
-        # อัปเดต 1.23: ขั้นที่ 1 เทียบชื่อให้เมื่ออ่านชัดและเป็นอักษรเดียวกัน (precheck_auto_ticks)
-        "why": "ระบบนับจำนวนกรรมการให้ และในขั้นที่ 1 เทียบชื่อกับ บฑ.1 / บฑ.2 ให้เมื่ออ่านชื่อได้ชัดและเป็นภาษาเดียวกัน "
-               "ชุดที่ตรงกันทุกชื่อและลำดับ ระบบติ้ก \"ตรวจแล้ว\" ให้ ชุดอื่นเจ้าหน้าที่เทียบเอง "
+        # อัปเดต 1.24: ขั้นที่ 1 ติ้กให้ทุกชุด ผลเทียบชื่ออยู่ในหน้าสรุปผล (compare_committee_names)
+        "why": "ระบบนับจำนวนกรรมการ และเทียบชื่อกับ บฑ.1 / บฑ.2 ให้เมื่ออ่านชื่อได้ชัดและเป็นภาษาเดียวกัน "
+               "ผลอยู่ในหน้าสรุปผล (จำนวนไม่ตรงเป็นสีแดง ชื่อบางลำดับไม่ตรงเป็นสีส้ม) ขั้นที่ 1 ระบบติ้ก \"ตรวจแล้ว\" ให้ทุกชุด "
                "ข้อที่ติ๊กว่าผิดจะเข้าข้อความสรุปเป็นจุดที่ต้องแก้",
-        "why_en": "The system counts the committee members. In step 1 it also compares the names with "
-                  "Forms GR.1 / GR.2 when it can read them clearly in the same language, and ticks "
-                  "\"Checked\" for a set whose names and order all match. Staff compare the other sets. "
-                  "Each item ticked as wrong goes into the summary as a fix.",
+        "why_en": "The system counts the committee members and compares the names with Forms GR.1 / GR.2 "
+                  "when it can read them clearly in the same language. The results are on the summary page "
+                  "(a wrong count is red, a name that differs is orange). In step 1 the system ticks "
+                  "\"Checked\" for every set. Each item ticked as wrong goes into the summary as a fix.",
         "rule_id": "FRONT.COMMITTEE",
         "placement": "section",
         "section": "หน้าลงนาม",
@@ -8691,7 +9001,7 @@ def _font_lines(pdf_page, tolerance=2.5):
     # อ่านไม่ออกว่าหมายถึงข้อความไหนของเล่ม จึงประกอบข้อความใหม่จาก chars ด้วยตัวเดียว
     # กับ _page_text ส่วนการนับตัวหนายังใช้ words ตามเดิม (chars ไม่มี fontname ที่เชื่อได้)
     page_chars = _thai_chars(getattr(pdf_page, 'chars', None) or [],
-                             _fonts_missing_sara_aa(pdf_page))
+                             _fonts_missing_sara_aa(pdf_page), _outline_glyph_codes(pdf_page))
 
     results = []
     for group in grouped:
@@ -10275,12 +10585,15 @@ class Report:
         ตอนรอยืนยันข้อความสรุปยังใช้บรรทัด "ควรเป็น" เดิม ดู issues_to_fix
         """
         rule_id = rule_id or DEFAULT_RULE_BY_PART.get(part, "FORM.REQUIRED")
+        reason = ""
         if zone == "RED" and self.marks_doubtful(getattr(found, "marks_only", False), found):
             # สะกดต่างเฉพาะวรรณยุกต์/สระบน-ล่าง/การันต์/ำ (เจ้าหน้าที่สั่ง 6 ต.ค. 2569 ให้เป็นแดง) แต่ฟอนต์ของเล่มเพี้ยน
             # หรือข้อความที่อ่านมามีร่องรอยเพี้ยน — "การอ่านที่เพี้ยนต้องไม่กลายเป็นคำตัดสินว่าเล่มไม่ผ่าน" จึงเป็นสีส้ม
             # ให้เจ้าหน้าที่เปิดหน้าดู (แนวเดียวกับข้อชื่อนักศึกษาบนหน้าที่อ่านตัวเลขไม่ออก ซึ่งเจ้าหน้าที่สั่งให้ฟอนต์เพี้ยน
             # เป็นสีส้ม ก.ย. 2569)
             zone, fix, rule_id = FONT_UNREADABLE_ZONE, MARKS_UNRELIABLE_FIX, "FORM.FONT_UNREADABLE"
+            # ลดสีเพราะฟอนต์ของทั้งเล่ม = บอกเหตุผล (อัปเดต 1.24) · ลดเพราะข้อความตรงนั้นมีร่องรอยเพี้ยนอย่างเดียว ไม่มีบรรทัดนี้
+            reason = FONT_MARKS_REASON if self.marks_unreliable else ""
         elif zone == "RED" and _UNREADABLE_GLYPH in str(found):
             # ข้อความที่ยกมามีอักษรที่ไฟล์ไม่บอกว่าเป็นตัวอะไร (_readable_cid_glyphs) — ห้ามฟันธงสิ่งที่ยืนยันไม่ได้
             zone, fix, rule_id = FONT_UNREADABLE_ZONE, GLYPH_UNREADABLE_FIX, "FORM.FONT_UNREADABLE"
@@ -10306,6 +10619,8 @@ class Report:
             "notice": notice,
             "system_note": system_note,
             "fail_text": fail_text,
+            # เหตุที่ข้อนี้เป็นสีส้มแทนแดง (FONT_MARKS_REASON) — มีคีย์เฉพาะการ์ดที่มีเหตุผล การ์ดอื่นหน้าตาเดิม
+            **({"reason": reason} if reason else {}),
             **rule_reference(rule_id),
         })
 

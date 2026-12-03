@@ -632,6 +632,8 @@
             {% for line in it.expected.split('\n') %}<div><b class="tr-dyn">{{ line }}</b></div>{% endfor %}</div>
           {% else %}<div class="expected"><span class="lbl" data-th="ควรเป็น: " data-en="Expected: ">ควรเป็น: </span><b class="tr-dyn">{{ it.expected }}</b></div>{% endif %}
           {% if it.fix %}<div class="fix"><strong data-th="แนะนำการแก้ไข:" data-en="Suggested fix:">แนะนำการแก้ไข:</strong> <span class="tr-dyn">{{ it.fix }}</span></div>{% endif %}
+          {# อัปเดต 1.24: เหตุที่เป็นสีส้มแทนแดง (checker.FONT_MARKS_REASON) — ฝั่งเจ้าหน้าที่เท่านั้น #}
+          {% if it.reason %}<div class="fix reason"><strong data-th="เหตุที่เป็นสีส้ม:" data-en="Why orange:">เหตุที่เป็นสีส้ม:</strong> <span class="tr-dyn">{{ it.reason }}</span></div>{% endif %}
           {# ขั้นตอนที่นักศึกษาต้องไปทำต่อนอกเล่ม — แยกทีละบรรทัด เพราะตัวแปลอังกฤษ
              เทียบ "ทั้งบรรทัด" กับกฎ ถ้ายัดหลายบรรทัดไว้ในก้อนเดียวจะไม่มีกฎไหนตรง #}
           {% if it.notice %}<div class="notice"><strong data-th="ต้องดำเนินการเพิ่มเติม:" data-en="Further action required:">ต้องดำเนินการเพิ่มเติม:</strong>
@@ -1477,6 +1479,8 @@ var TR = [
   [/เปิดหน้านี้ดูชื่อด้วยตา ถ้าพิมพ์ถูกต้องให้กดผ่าน/g, 'Check the name on this page by eye; if it is printed correctly, press Pass'],
   // ต่างเฉพาะวรรณยุกต์/สระ/ำ แต่ระบบยืนยันไม่ได้ว่าอ่านถูก (checker.MARKS_UNRELIABLE_FIX) — การ์ดสีส้ม
   [/^ระบบอ่านวรรณยุกต์และสระจากไฟล์นี้ได้ไม่แน่นอน เปิดหน้านี้ดูด้วยตา ถ้าพิมพ์ถูกต้องให้กดผ่าน$/g, 'The system cannot read tone marks and vowels from this file reliably. Check this page by eye; if it is printed correctly, press Pass'],
+  // เหตุที่เป็นสีส้ม (checker.FONT_MARKS_REASON อัปเดต 1.24)
+  [/^ฟอนต์ในไฟล์ PDF บันทึกวรรณยุกต์ไม่ครบ ระบบยืนยันวรรณยุกต์ไม่ได้ ตัวอักษรอื่นตรงทั้งหมด โปรดดูจากภาพ$/g, 'The font in the PDF does not store all tone marks, so the system cannot confirm them. All other letters match. Please check the page image'],
   [/บรรทัดชื่อนักศึกษาพิมพ์รหัสเป็นเลขไทย ("[^"]*")/g, 'The student-name line prints the ID in Thai numerals: $1'],
   [/รหัสนักศึกษาใน(บทคัดย่ออังกฤษ|บทคัดย่อไทย)ต้องเป็นเลขอารบิกเท่านั้น คือ ("[^"]*")/g, 'The student ID must use Arabic numerals only: $2'],
   [/แก้รหัสนักศึกษาเป็นเลขอารบิก/g, 'Change the student ID to Arabic numerals'],
@@ -2141,14 +2145,16 @@ var TR = [
   // ไม่ยกรายชื่อ ให้ตรวจกับเอกสาร บฑ. เอง (เจ้าของยืนยัน 20 ต.ค. 2569)
   [/^กรุณาตรวจสอบรายชื่อตามเอกสาร (บฑ\.\d)$/g, 'Please check the names against $1'],
   // บรรทัดใต้ช่อง "ตรวจแล้ว" ในขั้นที่ 1 (อัปเดต 1.23 checker.precheck_auto_ticks) — ผูกหัวท้าย
-  [/^ระบบเทียบชื่อกับ บฑ\.(\d) แล้ว ตรงกันทุกชื่อและลำดับ$/g, 'Checked by the system: names and order match GR.$1'],
-  [/^จำนวนชื่อในเล่มไม่เท่ากับ บฑ\.(\d)$/g, 'The number of names in the book does not match GR.$1'],
-  [/^ลำดับที่ ([\d, ]+) ในเล่มไม่ตรงกับ บฑ\.(\d)$/g, 'Name no. $1 in the book does not match GR.$2'],
-  [/^ระบบเช็กแล้ว: มีชื่อและตำแหน่งถูกต้อง \(ไม่ได้เทียบว่าเป็นผู้ดำรงตำแหน่งปัจจุบัน\)$/g, 'Checked by the system: a name and the correct position are present (not checked against the current office holder)'],
+  // ขั้นที่ 1 (checker.PRECHECK_CHECKED อัปเดต 1.24) และข้อสีส้มรายชื่อบางลำดับไม่ตรง (checker.COMMITTEE_ORDER_FOUND)
+  [/^ระบบตรวจแล้ว — ดูผลในหน้าสรุปผล$/g, 'Checked by the system — see the results on the summary page'],
+  [/^รายชื่อลำดับที่ ([\d, ]+) ในเล่มไม่ตรงกับ บฑ\.(\d)$/g, 'Name no. $1 in the book does not match Form GR.$2'],
+  [/^แก้รายชื่อให้ตรงตาม บฑ\.(\d) ทั้งตัวสะกดและลำดับ$/g, 'Correct the names to match Form GR.$1 in both spelling and order'],
   [/ตรวจว่าหน้านี้มีรายชื่อครบหรือไม่ ถ้าครบแล้วแปลว่าระบบอ่านบางช่องไม่ออก ให้ผ่านได้/g, 'Check whether the page really lists everyone; if it does, the system simply could not read some cells and this can pass'],
   [/ระบบนับจำนวนอาจารย์เทียบกับ (บฑ\.\d) ให้แล้ว แต่ไม่ได้เทียบชื่อ โปรดทานรายชื่อเอง รายชื่อตาม (บฑ\.\d) คือ .+/g, 'The system compared the number of professors against $1 but did not compare the names themselves — please check them by eye against $2'],
+  [/ระบบเทียบรายชื่อกับ (บฑ\.\d) แล้ว บางลำดับไม่ตรง \(ดูข้อสีส้ม\) โปรดทานรายชื่อเอง รายชื่อตาม (บฑ\.\d) คือ .+/g, 'The system compared the names with $1 and some do not match (see the orange item) — please check them by eye against $2'],
   [/ระบบอ่านรายชื่อบนหน้านี้ได้ไม่ชัด จึงนับจำนวนเทียบกับ (บฑ\.\d) ไม่ได้ โปรดทานรายชื่อเอง และดูรายชื่อที่ระบบอ่านได้ในข้อมูลประกอบ รายชื่อตาม (บฑ\.\d) คือ .+/g, 'The system could not read the names on this page clearly, so it could not even compare the count with $1 — please check by eye against $2, and see what the system did read under supporting information'],
   [/ระบบนับจำนวนอาจารย์เทียบกับ (บฑ\.\d) ให้แล้ว แต่ไม่ได้เทียบชื่อ โปรดทานรายชื่อเอง รายชื่อตาม (บฑ\.\d) คือ/g, 'The system compared the number of professors against $1 but did not compare the names themselves — please check them by eye. The $2 list is:'],
+  [/ระบบเทียบรายชื่อกับ (บฑ\.\d) แล้ว บางลำดับไม่ตรง \(ดูข้อสีส้ม\) โปรดทานรายชื่อเอง รายชื่อตาม (บฑ\.\d) คือ/g, 'The system compared the names with $1 and some do not match (see the orange item) — please check them by eye. The $2 list is:'],
   [/ระบบอ่านรายชื่อบนหน้านี้ได้ไม่ชัด จึงนับจำนวนเทียบกับ (บฑ\.\d) ไม่ได้ โปรดทานรายชื่อเอง และดูรายชื่อที่ระบบอ่านได้ในข้อมูลประกอบ รายชื่อตาม (บฑ\.\d) คือ/g, 'The system could not read the names on this page clearly, so it could not even compare the count with $1 — please check by eye, and see what the system did read under supporting information. The $2 list is:'],
   [/แก้เลขหน้านี้ก่อน แล้วไล่เลขหน้าส่วนนำที่เหลือใหม่ทั้งชุด เพราะเลขหน้าหน้านี้ผิดทำให้หน้าถัดไปผิดตามไปด้วย/g, 'Fix this page label first, then renumber the rest of the front matter, because a wrong label here shifts every page after it'],
   [/เลขหน้าของหน้านี้ไม่ถูกต้อง/g, 'The page label printed on this page is not the right one'],

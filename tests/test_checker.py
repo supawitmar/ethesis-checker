@@ -15916,8 +15916,11 @@ class Update1221FrontBoldWording(unittest.TestCase):
             self.assertEqual([], i18n.translation_problems(thai, translated), thai)
 
 
-class Update123AutoTicks(unittest.TestCase):
-    """ขั้นที่ 1 ติ้ก "ตรวจแล้ว" ให้เอง (อัปเดต 1.23 เจ้าของ "ทำเลย" 3 ธ.ค. 2569) — ชื่อสมมุติทั้งหมด"""
+class Update124CommitteeTicksAndOrder(unittest.TestCase):
+    """ขั้นที่ 1 ติ้ก "ตรวจแล้ว" ให้ทุกชุด และชื่อบางลำดับไม่ตรง = ส้มในหน้าสรุปผล (อัปเดต 1.24 เจ้าของ 3 ธ.ค. 2569)
+
+    1.23 ติ้กเฉพาะชุดที่ตรง · เจ้าของ: "ระบบควรจะต้องติ้กให้สิ ... ส่วนเงื่อนไขครบไม่ครบ ก็ให้ไปแจ้งในหน้าสรุปผล" — ชื่อสมมุติทั้งหมด
+    """
 
     TH_ADVISORY = [{"name": "รองศาสตราจารย์ ดร. สมชาย ใจดี"}, {"name": "อาจารย์ มานี มีนา"},
                    {"name": "ผู้ช่วยศาสตราจารย์ ปิติ ชูใจ"}]
@@ -15930,171 +15933,264 @@ class Update123AutoTicks(unittest.TestCase):
         self.assertEqual(key("Assoc. Prof. Somchai Jaidee, Ph.D."), key("SOMCHAI JAIDEE"))
         self.assertNotEqual(key("สมชาย ใจดี"), key("สมชาย ใจดีย์"))         # ไม่ใช่ fuzzy
 
-    def test_a_full_match_in_order_ticks(self):
-        got = ["สมชาย ใจดี", "มานี มีนา", "ปิติ ชูใจ"]
-        self.assertEqual(("match", "ระบบเทียบชื่อกับ บฑ.1 แล้ว ตรงกันทุกชื่อและลำดับ"),
-                         checker_module.committee_auto_tick(got, self.TH_ADVISORY, "บฑ.1"))
+    def test_names_are_compared_exactly_and_in_order(self):
+        compare = checker_module.compare_committee_names
+        self.assertEqual(("match", []), compare(["สมชาย ใจดี", "มานี มีนา", "ปิติ ชูใจ"], self.TH_ADVISORY))
         english = [{"name": "Assoc. Prof. Somchai Jaidee"}, {"name": "Dr. Manee Meena"}]
-        self.assertEqual(("match", "ระบบเทียบชื่อกับ บฑ.2 แล้ว ตรงกันทุกชื่อและลำดับ"),
-                         checker_module.committee_auto_tick(["Somchai Jaidee", "Manee Meena"], english, "บฑ.2"))
+        self.assertEqual(("match", []), compare(["Somchai Jaidee", "Manee Meena"], english))
+        self.assertEqual(("order", [2, 3]), compare(["สมชาย ใจดี", "ปิติ ชูใจ", "มานี มีนา"], self.TH_ADVISORY))
+        self.assertEqual(("order", [3]), compare(["สมชาย ใจดี", "มานี มีนา", "ปิติ ชูใจย์"], self.TH_ADVISORY))
+        self.assertEqual(("count", []), compare(["สมชาย ใจดี", "มานี มีนา"], self.TH_ADVISORY))
 
-    def test_a_wrong_order_or_count_gives_a_hint_and_no_tick(self):
-        tick = checker_module.committee_auto_tick
-        self.assertEqual(("mismatch", "ลำดับที่ 2, 3 ในเล่มไม่ตรงกับ บฑ.1"),
-                         tick(["สมชาย ใจดี", "ปิติ ชูใจ", "มานี มีนา"], self.TH_ADVISORY, "บฑ.1"))
-        self.assertEqual(("mismatch", "ลำดับที่ 3 ในเล่มไม่ตรงกับ บฑ.2"),
-                         tick(["สมชาย ใจดี", "มานี มีนา", "ปิติ ชูใจย์"], self.TH_ADVISORY, "บฑ.2"))
-        self.assertEqual(("mismatch", "จำนวนชื่อในเล่มไม่เท่ากับ บฑ.1"),
-                         tick(["สมชาย ใจดี", "มานี มีนา"], self.TH_ADVISORY, "บฑ.1"))
-
-    def test_sets_that_cannot_be_compared_stay_as_before(self):
-        tick = checker_module.committee_auto_tick
+    def test_sets_that_cannot_be_compared(self):
+        compare = checker_module.compare_committee_names
         # เล่มอังกฤษ + รายชื่อไทยจาก MIS = คนละอักษร
-        self.assertEqual(("", ""), tick(["Somchai Jaidee", "Manee Meena", "Piti Chujai"], self.TH_ADVISORY, "บฑ.1"))
+        self.assertEqual(("", []), compare(["Somchai Jaidee", "Manee Meena", "Piti Chujai"], self.TH_ADVISORY))
         # อ่านไม่ชัด (ท่อนเดียวโดด ๆ) — committee_read_is_trustworthy ตัวเดียวกับที่รายงานใช้นับจำนวน
-        self.assertEqual(("", ""), tick(["สมชาย", "มานี มีนา", "ปิติ ชูใจ"], self.TH_ADVISORY, "บฑ.1"))
+        self.assertEqual(("", []), compare(["สมชาย", "มานี มีนา", "ปิติ ชูใจ"], self.TH_ADVISORY))
         # ไม่มีข้อมูล บฑ. / อ่านรายชื่อไม่ได้เลย
-        self.assertEqual(("", ""), tick(["สมชาย ใจดี"], [], "บฑ.1"))
-        self.assertEqual(("", ""), tick([], self.TH_ADVISORY, "บฑ.1"))
+        self.assertEqual(("", []), compare(["สมชาย ใจดี"], []))
+        self.assertEqual(("", []), compare([], self.TH_ADVISORY))
 
-    class _Page:
-        width = 595
+    def test_step_one_ticks_every_set_on_the_signature_pages(self):
+        ticks = checker_module.precheck_auto_ticks
+        checked = {"tick": True, "note": "ระบบตรวจแล้ว — ดูผลในหน้าสรุปผล"}
+        preview = [{"index": 1, "label": "i"}, {"index": 2, "label": "ii"}]
+        self.assertEqual({"advisory": checked, "program_head": checked, "exam": checked, "faculty_head": checked},
+                         ticks(preview))
+        self.assertEqual({"advisory": checked, "program_head": checked}, ticks(preview[:1]))
+        self.assertEqual({}, ticks([{**preview[0], "scanned": True}, preview[1]]))   # แผ่นสแกน = ระบบไม่ได้ตรวจรายชื่อ
+        self.assertEqual({}, ticks([]))                                              # ไม่พบหน้าลงนาม
 
-        def __init__(self, words):
-            self.words = words
-
-        def extract_words(self, **_kwargs):
-            return self.words
-
-    def _line(self, top, left="", right=""):
-        words = [{"text": tok, "top": top, "x0": 60 + k * 40} for k, tok in enumerate(left.split())]
-        return words + [{"text": tok, "top": top, "x0": 320 + k * 40} for k, tok in enumerate(right.split())]
-
-    def _slots(self, head_name):
-        rows = []
-        top = 100
-        for left_name, right_name in (("Somchai Example,", "Assoc. Prof. Anan One,"),
-                                      ("", "Assoc. Prof. Boon Two,")):
-            rows += self._line(top, "………………", "………………")
-            rows += self._line(top + 30, left_name, right_name)
-            rows += self._line(top + 43, "Candidate" if left_name else "", "Ph.D. (Example Studies)")
-            top += 80
-        rows += self._line(top, "………………", "………………")
-        rows += self._line(top + 30, "Prof. Dean Four,", head_name)
-        rows += self._line(top + 43, "Dean", "Program Director")
-        return checker_module.signature_committee_slots(self._Page(rows))
-
-    def test_the_head_box_name_is_read_from_the_last_name_row(self):
-        bottom = self._slots("Prof. Head Five,")[2]
-        self.assertEqual("Prof. Head Five,", bottom.right_name)
-        self.assertTrue(checker_module.head_box_has_name(bottom))
-        for empty in ("Academic rank First Name Last name,", ""):
-            with self.subTest(empty=empty):
-                self.assertFalse(checker_module.head_box_has_name(self._slots(empty)[2]))
-
-    def test_the_head_box_name_must_be_a_person(self):
-        has = checker_module.head_box_has_name
-        for text, want in (("รองศาสตราจารย์ สมมุติ ทดสอบ,", True), ("Prof. Head Five,", True),
-                           ("ตำแหน่งทางวิชาการและชื่อ นามสกุล,", False), ("Program Director", False),
-                           ("คณบดี", False), ("……………………", False), ("Five,", False)):
-            with self.subTest(text=text):
-                self.assertEqual(want, has(checker_module.BottomText("", "", text)))
-
-    def _bottom(self, left, right, name="Prof. Head Five,"):
-        return checker_module.BottomText(f"{left} {right}", right, name)
-
-    def test_the_programme_head_box_ticks_only_when_its_rules_are_clean(self):
-        approved = {"program_language": "international", "degree_cover_en": "Master of Science (Example Studies)"}
-        expected = [{"name": "Somchai Jaidee"}]
-        tick = checker_module.head_box_auto_tick
-        good = "Program Director Master of Science Program in Example Studies Faculty of Example Mahidol University"
-        left = "Dean Faculty of Graduate Studies Mahidol University"
-        self.assertTrue(tick("advisory", "", self._bottom(left, good), approved, expected))
-        self.assertTrue(tick("advisory", "advisory", self._bottom(left, good), approved, expected))
-        # ตำแหน่งผิด (แดง) · ชื่อหลักสูตรผิด (ส้ม) · ไม่มีชื่อคน · หัวข้อบนหน้าขัดกับลำดับหน้า = ไม่ติ้ก
-        wrong_title = good.replace("Program Director", "Director")
-        self.assertFalse(tick("advisory", "", self._bottom(left, wrong_title), approved, expected))
-        wrong_programme = good.replace("Example Studies", "Other Studies")
-        self.assertFalse(tick("advisory", "", self._bottom(left, wrong_programme), approved, expected))
-        self.assertFalse(tick("advisory", "", self._bottom(left, good, ""), approved, expected))
-        self.assertFalse(tick("advisory", "exam", self._bottom(left, good), approved, expected))
-        # ไม่มีรายชื่อชุดนี้ = รายงานไม่ตรวจชื่อหลักสูตร (_check_committees) ขั้นที่ 1 ก็ไม่ตรวจ
-        self.assertTrue(tick("advisory", "", self._bottom(left, wrong_programme), approved, []))
-
-    def test_the_dean_box_ticks_only_when_its_rules_are_clean(self):
-        tick = checker_module.head_box_auto_tick
-        thai = {"program_language": "thai", "faculty": "คณะตัวอย่างศาสตร์"}
-        left = "คณบดี บัณฑิตวิทยาลัย มหาวิทยาลัยมหิดล"
-        right = "คณบดี คณะตัวอย่างศาสตร์ มหาวิทยาลัยมหิดล"
-        name = "ศาสตราจารย์ สมมุติ ทดสอบ,"
-        expected = [{"name": "สมชาย ใจดี"}]
-        self.assertTrue(tick("exam", "", self._bottom(left, right, name), thai, expected))
-        self.assertFalse(tick("exam", "", self._bottom(left, right, name), {**thai, "faculty": "คณะอื่นศาสตร์"},
-                              expected))
-        self.assertFalse(tick("exam", "", self._bottom(left, "ประธานหลักสูตร คณะตัวอย่างศาสตร์", name), thai, expected))
-        self.assertFalse(tick("exam", "", self._bottom(left, "คณบดี/ผู้อำนวยการ คณะตัวอย่างศาสตร์", name), thai,
-                              expected))
-        # อ่านช่องขวาไม่ได้ (คำตำแหน่งหัวหน้าส่วนงานมีที่เดียว) = ไม่ติ้ก
-        self.assertFalse(tick("exam", "", checker_module.BottomText(left, "", name), thai, expected))
-        english = {"program_language": "international", "faculty": "คณะตัวอย่างศาสตร์"}
-        self.assertTrue(tick("exam", "", self._bottom("Dean Faculty of Graduate Studies",
-                                                      "Dean Faculty of Example Mahidol University"), english, []))
-
-    def _fake_pdf(self, pages):
+    def _check(self, read, expected, language="thai"):
+        """_check_committees บนหน้าลงนาม 1 หน้าเดียว — อ่านได้ตาม read ทุกช่องมีคุณวุฒิ"""
         class _Pdf:
-            def __init__(self):
-                self.pages = pages
+            pages = ["p0"]
 
             def __enter__(self):
                 return self
 
             def __exit__(self, *_exc):
                 return False
-        return _Pdf()
+        members = {k: name for k, name in enumerate(read, start=1)}
+        quals = {k: "Ph.D. (Example Studies)" for k in members}
+        slots = (members, quals, checker_module.BottomText("", ""), dict(members))
+        rep = Report()
+        with mock.patch.object(checker_module.pdfplumber, "open", return_value=_Pdf()), \
+                mock.patch.object(checker_module, "signature_committee_slots", return_value=slots), \
+                mock.patch.object(checker_module, "sig_visible_placeholders", return_value=[]):
+            checker_module._check_committees(rep, {"advisory": expected}, [0], [""], "book.pdf", lambda i: "หน้า ก",
+                                             language, {})
+        committee = [(zone, i["found"], i["expected"]) for zone, items in rep.zones.items() for i in items
+                     if i["rule_id"] == "FRONT.COMMITTEE"]
+        return rep, committee, [h["why"] for h in rep.human_checklist]
 
-    def test_precheck_auto_ticks_pairs_pages_by_order(self):
-        good = "Program Director Master of Science Program in Example Studies Faculty of Example Mahidol University"
-        slots = {
-            "p1": ({1: "Somchai Jaidee", 2: "Manee Meena"}, {}, self._bottom("Dean Faculty of Graduate Studies", good), {}),
-            "p2": ({1: "Piti Chujai", 2: "Somchai Jaidee"}, {}, self._bottom("Dean Faculty of Graduate Studies",
-                                                                             "Director Faculty of Example", ""), {}),
-        }
-        approved = {"program_language": "international", "degree_cover_en": "Master of Science (Example Studies)",
-                    "committees": {"advisory": [{"name": "Assoc. Prof. Somchai Jaidee"}, {"name": "Dr. Manee Meena"}],
-                                   "exam": [{"name": "Somchai Jaidee"}, {"name": "Piti Chujai"}]}}
-        preview = [{"index": 1, "label": "i"}, {"index": 2, "label": "ii"}]
-        with mock.patch.object(checker_module.pdfplumber, "open", return_value=self._fake_pdf(["p0", "p1", "p2"])), \
-                mock.patch.object(checker_module, "signature_committee_slots", side_effect=lambda page: slots[page]), \
-                mock.patch.object(checker_module, "_page_text", return_value=""):
-            auto = checker_module.precheck_auto_ticks("book.pdf", approved, preview)
-            scanned = checker_module.precheck_auto_ticks("book.pdf", approved, [{**preview[0], "scanned": True},
-                                                                                preview[1]])
-        self.assertEqual({
-            "advisory": {"tick": True, "note": "ระบบเทียบชื่อกับ บฑ.1 แล้ว ตรงกันทุกชื่อและลำดับ"},
-            "exam": {"tick": False, "note": "ลำดับที่ 1, 2 ในเล่มไม่ตรงกับ บฑ.2"},
-            "program_head": {"tick": True, "note": checker_module.PRECHECK_HEAD_OK},
-        }, auto)
-        self.assertEqual({}, scanned)            # มีแผ่นสแกน = ไม่ติ้กอะไรเลย
-        self.assertEqual({}, checker_module.precheck_auto_ticks("book.pdf", approved, []))
+    def test_a_name_that_differs_is_one_orange_item_without_names(self):
+        rep, committee, human = self._check(["สมชาย ใจดี", "ปิติ ชูใจ", "มานี มีนา"], self.TH_ADVISORY)
+        self.assertEqual([("ORANGE", "รายชื่อลำดับที่ 2, 3 ในเล่มไม่ตรงกับ บฑ.1",
+                           "กรุณาตรวจสอบรายชื่อกับ บฑ.1 อีกครั้ง")], committee)
+        card = rep.zones["ORANGE"][0]
+        self.assertEqual("หน้าลงนาม 1 (หน้า ก)", card["location"])
+        self.assertEqual("แก้รายชื่อให้ตรงตาม บฑ.1 ทั้งตัวสะกดและลำดับ", card["fix"])
+        self.assertNotIn("สมชาย", card["found"] + card["expected"] + card["fix"])     # ไม่ยกรายชื่อ (อัปเดต 1.6.1)
+        self.assertEqual({"Cover"}, checker_module.sheet_columns_of({**card, "section": "หน้าลงนาม"}))
+        self.assertEqual(1, len(human))
+        self.assertTrue(human[0].startswith("ระบบเทียบรายชื่อกับ บฑ.1 แล้ว บางลำดับไม่ตรง (ดูข้อสีส้ม) โปรดทานรายชื่อเอง"))
+
+    def test_a_full_match_has_no_item_and_no_purple_reminder(self):
+        _rep, committee, human = self._check(["สมชาย ใจดี", "มานี มีนา", "ปิติ ชูใจ"], self.TH_ADVISORY)
+        self.assertEqual([], committee)
+        self.assertEqual([], human)
+
+    def test_a_wrong_count_is_the_old_red_item_only(self):
+        _rep, committee, human = self._check(["สมชาย ใจดี", "มานี มีนา"], self.TH_ADVISORY)
+        self.assertEqual(["RED"], [zone for zone, _found, _expected in committee])
+        self.assertIn("หน้านี้มี 2 ชื่อ แต่อนุมัติไว้ 3 ชื่อ", committee[0][1])
+        self.assertTrue(human[0].startswith("ระบบนับจำนวนอาจารย์เทียบกับ บฑ.1 ให้แล้ว แต่ไม่ได้เทียบชื่อ"))
+
+    def test_sets_that_cannot_be_compared_keep_the_purple_reminder(self):
+        _rep, committee, human = self._check(["Somchai Jaidee", "Manee Meena", "Piti Chujai"], self.TH_ADVISORY,
+                                             "international")
+        self.assertEqual([], committee)
+        self.assertTrue(human[0].startswith("ระบบนับจำนวนอาจารย์เทียบกับ บฑ.1 ให้แล้ว แต่ไม่ได้เทียบชื่อ"))
+        _rep, committee, human = self._check(["สมชาย", "มานี มีนา", "ปิติ ชูใจ"], self.TH_ADVISORY)
+        self.assertEqual([], committee)
+        self.assertTrue(human[0].startswith("ระบบอ่านรายชื่อบนหน้านี้ได้ไม่ชัด"))
 
     def test_the_card_text_follows_the_new_behaviour(self):
         card = next(c for c in checker_module.STAFF_CHECKS if c["id"] == "SIGNATURE_NAMES")
-        self.assertNotIn("ไม่ได้เทียบชื่อ", card["why"])
-        self.assertIn("ในขั้นที่ 1 เทียบชื่อกับ บฑ.1 / บฑ.2 ให้", card["why"])
-        self.assertNotIn("does not compare", card["why_en"])
-        self.assertIn("In step 1 it also compares the names", card["why_en"])
+        self.assertIn("ระบบติ้ก \"ตรวจแล้ว\" ให้ทุกชุด", card["why"])
+        self.assertIn("ชื่อบางลำดับไม่ตรงเป็นสีส้ม", card["why"])
+        self.assertIn("ticks \"Checked\" for every set", card["why_en"])
+        self.assertIn("a name that differs is orange", card["why_en"])
 
     def test_the_new_lines_translate(self):
         import tools.check_i18n as i18n
         _block, pairs = i18n.load_tr()
         for thai, english in (
-                ("ระบบเทียบชื่อกับ บฑ.1 แล้ว ตรงกันทุกชื่อและลำดับ", "Checked by the system: names and order match GR.1"),
-                ("ระบบเทียบชื่อกับ บฑ.2 แล้ว ตรงกันทุกชื่อและลำดับ", "Checked by the system: names and order match GR.2"),
-                ("จำนวนชื่อในเล่มไม่เท่ากับ บฑ.1", "The number of names in the book does not match GR.1"),
-                ("ลำดับที่ 2, 3 ในเล่มไม่ตรงกับ บฑ.2", "Name no. 2, 3 in the book does not match GR.2"),
-                (checker_module.PRECHECK_HEAD_OK, "Checked by the system: a name and the correct position are present "
-                                                  "(not checked against the current office holder)")):
-            self.assertIsNotNone(i18n.tr_whole(thai, pairs), thai)
+                ("ระบบตรวจแล้ว — ดูผลในหน้าสรุปผล", "Checked by the system — see the results on the summary page"),
+                ("รายชื่อลำดับที่ 2, 3 ในเล่มไม่ตรงกับ บฑ.1", "Name no. 2, 3 in the book does not match Form GR.1"),
+                ("แก้รายชื่อให้ตรงตาม บฑ.2 ทั้งตัวสะกดและลำดับ",
+                 "Correct the names to match Form GR.2 in both spelling and order"),
+                ("ระบบเทียบรายชื่อกับ บฑ.1 แล้ว บางลำดับไม่ตรง (ดูข้อสีส้ม) โปรดทานรายชื่อเอง รายชื่อตาม บฑ.1 คือ "
+                 "1. สมชาย ใจดี", "The system compared the names with GR.1 and some do not match (see the orange item) "
+                                  "— please check them by eye against GR.1")):
             translated = i18n.tr_en(thai, pairs)
             self.assertEqual(english, translated)
-            self.assertEqual([], i18n.translation_problems(thai, translated), thai)
+
+class Update1231FontOutlinesAndSlots(unittest.TestCase):
+    """อัปเดต 1.24 — ถอดรหัสจากรูปร่าง glyph (TH SarabunPSK / Cordia New) และแถวสุดท้ายของหน้าลงนามที่เป็นกรรมการ
+
+    ข้อมูลทั้งหมดในคลาสนี้สมมุติ: ฟอนต์สร้างจากไบต์ในเทสต์ ชื่อคนสมมุติ
+    """
+
+    TRIANGLE = [(0, 0), (100, 0), (50, 80)]
+    SQUARE = [(0, 0), (60, 0), (60, 60), (0, 60)]
+
+    @staticmethod
+    def _glyph(points, short=False):
+        """glyph แบบเส้นเดียว ทุกจุดอยู่บนเส้น — short=True เก็บพิกัดแบบไบต์เดียว (ฟอนต์ย่อยบางตัวบีบอัดแบบนี้)"""
+        import struct
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        out = struct.pack(">hhhhh", 1, min(xs), min(ys), max(xs), max(ys))
+        out += struct.pack(">H", len(points) - 1) + struct.pack(">H", 0)
+        dx = [xs[0]] + [xs[i] - xs[i - 1] for i in range(1, len(xs))]
+        dy = [ys[0]] + [ys[i] - ys[i - 1] for i in range(1, len(ys))]
+        if short:
+            flags = bytes(1 | (2 if x else 16) | (4 if y else 32) | (16 if x > 0 else 0) | (32 if y > 0 else 0)
+                          for x, y in zip(dx, dy))
+            body = bytes(abs(x) for x in dx if x) + bytes(abs(y) for y in dy if y)
+        else:
+            flags = bytes([1] * len(points))
+            body = b"".join(struct.pack(">h", x) for x in dx) + b"".join(struct.pack(">h", y) for y in dy)
+        out += flags + body
+        return out + b"\0" * (len(out) % 2)
+
+    def _font(self, glyphs, cmap):
+        """ฟอนต์ TrueType เล็กที่สุดที่ตัวอ่านใช้: head (indexToLocFormat=1) loca glyf cmap (1,0) รูปแบบ 6"""
+        import struct
+        glyf, loca = b"", [0]
+        for g in glyphs:
+            glyf += g
+            loca.append(len(glyf))
+        first = min(cmap)
+        ids = [cmap.get(code, 0) for code in range(first, max(cmap) + 1)]
+        sub = struct.pack(">HHHHH", 6, 10 + 2 * len(ids), 0, first, len(ids)) + struct.pack(f">{len(ids)}H", *ids)
+        tables = {
+            "cmap": struct.pack(">HHHHI", 0, 1, 1, 0, 12) + sub,
+            "glyf": glyf,
+            "head": b"\0" * 50 + struct.pack(">hh", 1, 0),
+            "loca": struct.pack(f">{len(loca)}I", *loca),
+        }
+        out, offset = struct.pack(">IHHHH", 0x00010000, len(tables), 0, 0, 0), 12 + 16 * len(tables)
+        body = b""
+        for tag, data in tables.items():
+            out += struct.pack(">4sIII", tag.encode("ascii"), 0, offset + len(body), len(data))
+            body += data + b"\0" * (-len(data) % 4)
+        return out + body
+
+    def _keys(self):
+        data = self._font([b"", self._glyph(self.TRIANGLE), self._glyph(self.TRIANGLE, short=True),
+                           self._glyph(self.SQUARE)], {0x41: 1, 0x42: 2, 0x43: 3})
+        tables = checker_module._sfnt_tables(data)
+        return data, tables, [checker_module._sfnt_outline_key(data, tables, g) for g in range(4)]
+
+    def test_the_byte_cmap_is_read(self):
+        data, tables, _keys = self._keys()
+        self.assertEqual(checker_module._sfnt_byte_cmap(data, tables), {0x41: 1, 0x42: 2, 0x43: 3})
+
+    def test_the_same_outline_gives_the_same_key_whatever_the_glyph_number_or_packing(self):
+        _data, _tables, keys = self._keys()
+        self.assertEqual(keys[1], keys[2])
+        self.assertNotEqual(keys[1], keys[3])
+        self.assertRegex(keys[1], r"^[0-9a-f]{16}$")
+
+    def test_a_glyph_without_an_outline_is_empty(self):
+        _data, _tables, keys = self._keys()
+        self.assertEqual(keys[0], checker_module._EMPTY_OUTLINE)
+
+    def test_a_composite_glyph_is_not_decoded(self):
+        import struct
+        composite = struct.pack(">hhhhh", -1, 0, 0, 10, 10) + b"\0" * 8
+        data = self._font([b"", composite], {0x41: 1})
+        tables = checker_module._sfnt_tables(data)
+        self.assertEqual(checker_module._sfnt_outline_key(data, tables, 1), "")
+
+    def test_the_table_holds_marks_and_alternates_only(self):
+        table = checker_module._THAI_FONT_OUTLINES
+        self.assertTrue(all(re.fullmatch(r"[0-9a-f]{16}", k) for k in table))
+        values = set(table.values())
+        self.assertTrue({"\u0e48", "\u0e49", "\u0e4a", "\u0e4b", "\u0e4c", "\u0e31", "\u0e35"} <= values)
+        self.assertIn("\u0e0d", values)        # ญ ไม่มีเชิง (U+F70F)
+        self.assertIn("2", values)              # เลขรูปสำรองของ Cordia New
+        self.assertNotIn("\u0e01", values)     # glyph ปกติไม่อยู่ในตาราง
+
+    @staticmethod
+    def _c(text, x0, x1, font="AAAAAA+THSarabunPSK", top=10.0):
+        return {"text": text, "x0": x0, "x1": x1, "top": top, "fontname": font}
+
+    CODES = {"AAAAAA+THSarabunPSK": {"%": "\u0e49", "7": "2", "(cid:7)": "\u0e0d", "(cid:9)": " "}}
+
+    def _decode(self, chars):
+        return "".join(c["text"] for c in checker_module._decode_outline_glyphs(chars, self.CODES))
+
+    def test_a_zero_width_code_after_a_thai_letter_becomes_the_mark(self):
+        self.assertEqual(self._decode([self._c("ก", 0, 6), self._c("%", 6, 6)]), "ก\u0e49")
+
+    def test_a_latin_code_is_kept_when_it_cannot_be_a_mark_here(self):
+        self.assertEqual(self._decode([self._c("A", 0, 6), self._c("%", 6, 6)]), "A%")         # ไม่ได้ตามหลังอักษรไทย
+        self.assertEqual(self._decode([self._c("ก", 0, 6), self._c("%", 6, 11)]), "ก%")        # กว้าง = อักษรจริง
+        self.assertEqual(self._decode([self._c("ก", 0, 6), self._c("%", 6, 6, top=40.0)]), "ก%")  # คนละบรรทัด
+        self.assertEqual(self._decode([self._c("ก", 0, 6), self._c("7", 6, 6)]), "ก7")          # ไม่ใช่สระ/วรรณยุกต์
+        other = [self._c("ก", 0, 6, font="AAAAAB+Tahoma"), self._c("%", 6, 6, font="AAAAAB+Tahoma")]
+        self.assertEqual(self._decode(other), "ก%")                                             # ฟอนต์อื่นไม่แตะ
+
+    def test_a_code_without_any_translation_is_decoded_anywhere(self):
+        self.assertEqual(self._decode([self._c("ธ", 0, 6), self._c("(cid:7)", 6, 12)]), "ธ\u0e0d")
+        self.assertEqual(self._decode([self._c("(cid:9)", 0, 4), self._c("A", 4, 9)]), " A")
+
+    def test_decoded_marks_are_not_font_damage(self):
+        class Page:
+            chars = [self._c("ก", 0, 6), self._c("%", 6, 6)]
+        with mock.patch.object(checker_module, "_outline_glyph_codes", return_value={}):
+            self.assertEqual(checker_module.font_damage_score(Page(), "ก"), 1)
+        with mock.patch.object(checker_module, "_outline_glyph_codes", return_value=self.CODES):
+            self.assertEqual(checker_module.font_damage_score(Page(), "ก"), 0)
+
+    def _slots(self, rows, extra=()):
+        words = SignatureCommitteeTests()._dot_then_names(rows) + list(extra)
+        return signature_committee_slots(SignatureCommitteeTests._Page(842, 595, words))
+
+    def test_the_last_row_is_a_member_when_the_institution_box_is_not_on_the_page(self):
+        """เล่มจริง (3 ธ.ค. 2569): อาจารย์ 2 คนในช่องขวาบนกับช่องถัดลงมา แถวอื่นของ template รวมช่องคณบดีถมขาวหมด"""
+        members, _quals, _bottom, _raw = self._slots([
+            ("Candidate,", "Prof. Somsak Samut,", None, "Ph.D. (Biology)"),
+            ("", "Prof. Somsri Samut,", None, "Ph.D. (Chemistry)"),
+        ])
+        self.assertEqual([v for _k, v in sorted(members.items()) if v], ["Somsak Samut", "Somsri Samut"])
+
+    def test_an_institution_row_with_a_qualification_is_still_not_a_member(self):
+        """ควบคุมเชิงลบ — ช่องคณบดีมีชื่อและคุณวุฒิหน้าตาเหมือนกรรมการ แต่มีคำตำแหน่ง"""
+        members, _quals, _bottom, _raw = self._slots([
+            ("Candidate,", "Prof. Somsak Samut,", None, "Ph.D. (Biology)"),
+            ("ศาสตราจารย์ สมมุติ ใจดี,", "ศาสตราจารย์ สมมุติ ใจดี,", "ปร.ด. (เคมี)", "ปร.ด. (เคมี)"),
+        ], extra=[{"text": "คณบดี", "top": 199, "x0": 60}, {"text": "คณบดี", "top": 199, "x0": 320}])
+        self.assertEqual([v for _k, v in sorted(members.items()) if v], ["Somsak Samut"])
+
+    def test_a_last_row_without_a_qualification_is_still_not_a_member(self):
+        """ควบคุมเชิงลบ — เหมือน test_last_dotted_row_is_never_a_member: ไม่มีคุณวุฒิใต้ชื่อ = ไม่นับ"""
+        members, _quals, _bottom, _raw = self._slots([
+            ("Candidate,", "Prof. Somsak Samut,", None, "Ph.D. (Biology)"),
+            ("", "Somsri Samut,"),
+        ])
+        self.assertEqual([v for _k, v in sorted(members.items()) if v], ["Somsak Samut"])
+
+    def test_six_visible_rows_end_with_the_institution_row(self):
+        """ครบ 6 แถว = แถวสุดท้ายคือช่องสถาบันตามตำแหน่งใน template แม้ไม่มีคำตำแหน่ง"""
+        rows = [("Candidate,", "Prof. A One,", None, "Ph.D. (Biology)")]
+        rows += [("", f"Prof. {n} Two,", None, "Ph.D. (Biology)") for n in ("B", "C", "D", "E")]
+        rows.append(("", "Prof. F Six,", None, "Ph.D. (Biology)"))
+        members, _quals, _bottom, _raw = self._slots(rows)
+        found = [v for _k, v in sorted(members.items()) if v]
+        self.assertEqual(len(found), 5)
+        self.assertNotIn("F Six", found)

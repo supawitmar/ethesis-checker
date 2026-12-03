@@ -16,6 +16,7 @@ from pathlib import Path
 
 import checker as checker_module
 from checker import (
+    FONT_MARKS_REASON,
     MARKS_UNRELIABLE_FIX,
     Report,
     analyze_diff,
@@ -284,6 +285,15 @@ class MarkDifferencesTheSystemCannotTrustAreOrange(unittest.TestCase):
         card = rep.zones["ORANGE"][0]
         self.assertEqual((card["rule_id"], card["fix"]), ("FORM.FONT_UNREADABLE", MARKS_UNRELIABLE_FIX))
         self.assertEqual(rep.mismatch_status(compared["marks_only"], compared["actual"]), "pending")
+        self.assertEqual(card["reason"], FONT_MARKS_REASON)          # อัปเดต 1.24 บอกเหตุที่เป็นสีส้ม
+
+    def test_only_cards_lowered_because_of_the_font_carry_the_reason(self):
+        """อัปเดต 1.24 — ข้อความตรงนั้นอ่านเพี้ยนอย่างเดียว (ฟอนต์ของเล่มปกติ) / ข้อแดงปกติ ไม่มีบรรทัดเหตุผล"""
+        rep = Report()
+        self._title_card(rep, "บทน า", "บทนำ")
+        self.assertNotIn("reason", rep.zones["ORANGE"][0])
+        self._title_card(rep, "การนาเสนอข้อมูล", "การนำเสนอข้อมูล")
+        self.assertNotIn("reason", rep.zones["RED"][0])
 
     def test_a_real_word_mistake_on_a_book_with_a_damaged_font_is_still_red(self):
         rep = Report()
@@ -330,6 +340,15 @@ class TheNewWordingHasEnglish(unittest.TestCase):
     def test_the_orange_card_instruction(self):
         self.assertIsNotNone(self.i18n.whole_rule(MARKS_UNRELIABLE_FIX, self.pairs))
         self.assertEqual(self._thai_left(MARKS_UNRELIABLE_FIX), [])
+
+    def test_the_orange_card_reason(self):
+        """อัปเดต 1.24 — บรรทัด "เหตุที่เป็นสีส้ม" แปลทั้งบรรทัด ป้ายมีภาษาอังกฤษ"""
+        self.assertEqual(self.i18n.tr_en(FONT_MARKS_REASON, self.pairs),
+                         "The font in the PDF does not store all tone marks, so the system cannot confirm them. "
+                         "All other letters match. Please check the page image")
+        html = (Path(__file__).resolve().parents[1] / "templates" / "report.html").read_text(encoding="utf-8")
+        self.assertIn('data-th="เหตุที่เป็นสีส้ม:" data-en="Why orange:"', html)
+        self.assertIn("{{ it.reason }}", html)
 
     def test_the_acknowledgement_name_line_with_and_without_its_difference(self):
         base = 'ชื่อผู้เขียนท้ายกิตติกรรมประกาศเขียนว่า "สมชาย ใจดี"'
