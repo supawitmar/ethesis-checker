@@ -15363,7 +15363,8 @@ class Update1212EnglishTocHeadingSpellingIsOrange(unittest.TestCase):
         self.assertIn("TOC_HEADING_SPELLING_ZONE", block)
         self.assertIn('"FRONT.TOC_HEADING_SPELLING"', block)
         self.assertNotIn('"RED"', block)
-        self.assertIn("1.21.2", __import__("ethesis_rules").RULE_CATALOG["FRONT.TOC_HEADING_SPELLING"]["references"][-1])
+        self.assertTrue([r for r in __import__("ethesis_rules").RULE_CATALOG["FRONT.TOC_HEADING_SPELLING"]["references"]
+                         if "1.21.2" in r])
 
 
 class Update1213ExamPageAndAbstractConjunction(unittest.TestCase):
@@ -15749,7 +15750,9 @@ class Update1214FrontBold(unittest.TestCase):
         self.assertEqual([], checker_module.front_bold_heading(self._lines(("สารบัญ", 1.0)), "สารบัญ"))
         lines = self._lines(("บทคัดย่อ", 1.0, "บทคัดย่อ"), ("สมชาย ใจดี,", 0.05, ","),
                             ("คำสำคัญ: การศึกษา / สมมุติ", 0.1, "คำสำคัญ:"))
-        self.assertEqual([('"บทคัดย่อ"', False), ('"คำสำคัญ:"', False)], checker_module.front_bold_abstract(lines))
+        # อัปเดต 1.25: หน้าบทคัดย่อแจ้งทั้งหน้าข้อเดียว ไม่ไล่ทีละท่อน
+        self.assertEqual([("หน้าบทคัดย่อต้องไม่มีตัวหนา", "เปลี่ยนทั้งหน้าเป็นตัวธรรมดา")],
+                         checker_module.front_bold_abstract(lines))
 
     def _report(self, page_rows, kinds):
         import tempfile
@@ -15782,7 +15785,7 @@ class Update1214FrontBold(unittest.TestCase):
                              {"cover": 0, "sig": [1], "abstract": [("บทคัดย่ออังกฤษ", 2)]})
         self.assertEqual([("หน้าปก", "ใช้ตัวหนาไม่ตรงตาม template", "- ข้อความทั้งหน้า: เปลี่ยนเป็นตัวหนา", ""),
                           ("บทคัดย่ออังกฤษ (หน้า 3)", "ใช้ตัวหนาไม่ตรงตาม template",
-                           '- "ABSTRACT": เปลี่ยนเป็นตัวธรรมดา\n- "KEYWORDS:": เปลี่ยนเป็นตัวธรรมดา', "")], items)
+                           "- หน้าบทคัดย่อต้องไม่มีตัวหนา: เปลี่ยนทั้งหน้าเป็นตัวธรรมดา", "")], items)
 
     def test_a_first_page_that_is_not_the_template_cover_is_not_judged(self):
         """เล่มจริงที่พิมพ์ออกจาก Turnitin หน้าแรกเป็นหน้าปกของ Turnitin — ไม่มีชื่อมหาวิทยาลัย ไม่ตัดสินตัวหนา"""
@@ -16346,3 +16349,413 @@ class Update1241SignatureBoxFindings(unittest.TestCase):
         card = next(c for c in checker_module.STAFF_CHECKS if c["id"] == "SIGNATURE_NAMES")
         self.assertIn("แสดงข้อผิดของชุดนั้นใต้ช่อง", card["why"])
         self.assertIn("shows that set's errors under it", card["why_en"])
+
+
+class Update125AppendixHeadings(unittest.TestCase):
+    """หัวข้อภาคผนวกต้องหน้าตาเป็นหัวข้อและอยู่หลังบทสุดท้าย · ลำดับส่วนท้ายเล่มผิด = ส้ม (อัปเดต 1.25 เจ้าของ 3 ธ.ค. 2569)
+
+    เจ้าของ: "ให้เจ้าหน้าที่ตัดสินดีกว่า (ส้ม) แต่ทั้งนี้ ก็ไม่ควรอ่านผิด" — เล่มจริงหน้าเนื้อหาบทที่ 4 มีบรรทัด "(ภาคผนวก จ) ..."
+    เป็นบรรทัดที่ 2 ของหน้า ระบบเคยนับเป็นหัวข้อภาคผนวกแล้วแดง "ลำดับที่พบ: ภาคผนวก ... แล้ว รายการอ้างอิง ..." · เนื้อหาสมมุติทั้งหมด
+    """
+
+    BODY = "This paragraph is ordinary body text that runs across the full width of the page."
+
+    def test_heading_shapes(self):
+        heading = checker_module.is_appendix_heading
+        for line in ("ภาคผนวก", "ภาคผนวก ก", "ภาคผนวก ก แบบสอบถามตัวอย่าง", "ภาคผนวก (ก)", "ภาคผนวก ง.",
+                     "APPENDIX", "APPENDIX A", "Appendix B: Example Data", "APPENDICES", "  APPENDIX C  "):
+            self.assertTrue(heading(line), line)
+        for line in ("(ภาคผนวก จ) บริบทด้านราคาคือค่ากิจกรรมตัวอย่าง", "(APPENDIX A) shows the price",
+                     "- ภาคผนวก ก", "“ภาคผนวก ข”", "ดูภาคผนวก ก", "See Appendix A", "", None):
+            self.assertFalse(heading(line), line)
+
+    def _run(self, order, toc_appendix=True, body_line=None):
+        """เล่มอังกฤษสองบท · order = ลำดับส่วนท้ายเล่ม ("ref", "app", "bio") · body_line = บรรทัดที่ 2 ของหน้าเนื้อหาบทที่ 1"""
+        import tempfile
+        toc = [(300, 800, "iii"), (230, 730, "TABLE OF CONTENTS"), (72, 700, "CHAPTER 1 INTRODUCTION 1"),
+               (72, 684, "CHAPTER 2 RESULTS 3")]
+        names = {"ref": "REFERENCES", "app": "APPENDIX", "bio": "BIOGRAPHY"}
+        entries = [kind for kind in order if kind != "app" or toc_appendix]
+        toc += [(72, 668 - 16 * k, f"{names[kind]} {5 + order.index(kind)}") for k, kind in enumerate(entries)]
+        chapter1 = [(300, 800, "1"), (270, 730, "CHAPTER 1"), (255, 714, "INTRODUCTION"), (72, 690, self.BODY)]
+        body = [(300, 800, "2"), (72, 730, self.BODY)] + ([(72, 714, body_line)] if body_line else []) + [
+            (72, 698, self.BODY)]
+        chapter2 = [(300, 800, "3"), (270, 730, "CHAPTER 2"), (265, 714, "RESULTS"), (72, 690, self.BODY)]
+        tail = [(300, 800, "4"), (72, 730, self.BODY)]
+        end = {"ref": [(250, 730, "REFERENCES"), (72, 700, "Doe, J. (2020). A made-up reference. Journal of Examples, 1, 1-2.")],
+               "app": [(260, 730, "APPENDIX A"), (72, 700, "Made-up appendix material.")],
+               "bio": [(260, 730, "BIOGRAPHY"), (72, 700, "NAME Made-up Person")]}
+        pages = [toc, chapter1, body, chapter2, tail]
+        pages += [[(300, 800, str(5 + k))] + end[kind] for k, kind in enumerate(order)]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_placed_lines(pages))
+            result = checker_module.run_check(str(path), None, "free")
+        return [(zone, i) for zone in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][zone]]
+
+    @staticmethod
+    def _order(issues):
+        return [(zone, i) for zone, i in issues if i["found"].startswith("ลำดับที่พบ:") and i["rule_id"] == "END.STRUCTURE"]
+
+    def test_a_bracketed_body_line_is_not_the_appendix(self):
+        issues = self._run(("ref", "app", "bio"), body_line=r"\(APPENDIX A\) shows the price of the example activity")
+        self.assertEqual([], self._order(issues), issues)
+        self.assertFalse([i for _z, i in issues if "ภาคผนวก" in i["found"]], issues)
+
+    def test_a_heading_like_line_before_the_last_chapter_is_not_the_appendix(self):
+        """บรรทัด "APPENDIX D." ที่ตัดบรรทัดกลางย่อหน้าในบทก่อนบทสุดท้าย — หน้าตาเหมือนหัวข้อ แต่อยู่ในเนื้อหา"""
+        issues = self._run(("ref", "app", "bio"), body_line="APPENDIX D.")
+        self.assertEqual([], self._order(issues), issues)
+
+    def test_a_body_line_does_not_make_a_book_without_an_appendix_have_one(self):
+        """has_appendix_body จากบรรทัดเนื้อหาเคยทำให้ฟ้อง "เล่มมีภาคผนวก แต่ไม่ปรากฏในสารบัญ" ด้วย"""
+        issues = self._run(("ref", "bio"), body_line=r"\(APPENDIX A\) shows the price of the example activity")
+        self.assertFalse([i for _z, i in issues if "APPENDIX" in i["found"] or "ภาคผนวก" in i["found"]], issues)
+        self.assertEqual([], self._order(issues))
+
+    def test_the_real_appendix_is_still_found(self):
+        issues = self._run(("ref", "app", "bio"), toc_appendix=False)
+        self.assertTrue([i for _z, i in issues if i["found"] == "เล่มมีภาคผนวก (APPENDIX) แต่ไม่ปรากฏในสารบัญ"], issues)
+
+    def test_a_real_wrong_order_is_orange(self):
+        [(zone, item)] = self._order(self._run(("app", "ref", "bio")))
+        self.assertEqual("ORANGE", zone)
+        self.assertTrue(item["found"].startswith("ลำดับที่พบ: ภาคผนวก (แผ่นที่ 6 ของไฟล์) แล้ว รายการอ้างอิง/บรรณานุกรม"),
+                        item["found"])
+        self.assertEqual("ลำดับที่ต้องเป็น: รายการอ้างอิง/บรรณานุกรม แล้ว ภาคผนวก แล้ว ประวัติผู้วิจัย", item["expected"])
+        self.assertEqual("ส่วนท้ายเล่ม", item["location"])
+
+    def test_the_other_end_matter_items_stay_red(self):
+        issues = self._run(("ref", "app"))
+        self.assertTrue([z for z, i in issues if i["found"].startswith("ไม่พบประวัติผู้วิจัย") and z == "RED"], issues)
+
+
+class Update125AbstractBoldIsOneWholePageItem(unittest.TestCase):
+    """ตัวหนาหน้าบทคัดย่อ = ข้อย่อยข้อเดียวทั้งหน้า (อัปเดต 1.25 เจ้าของ 3 ธ.ค. 2569) · เนื้อหาสมมุติ
+
+    เจ้าของ: "ข้อที่แจ้งอย่างหน้า abstract มันสามารถแจ้งเป็นทั้งหน้าได้มั้ย ว่าหน้า abstract ต้องไม่มีตัวหนา"
+    """
+
+    @staticmethod
+    def _lines(*runs):
+        return [{"text": text, "bold_runs": bold} for text, bold in runs]
+
+    def test_any_bold_letters_give_one_whole_page_item(self):
+        lines = self._lines(("บทคัดย่อ", ("บทคัดย่อ",)), ("สมมุติ สมมุติ,", (",",)), ("คำสำคัญ: ตัวอย่าง", ("คำสำคัญ:",)),
+                            ("ABSTRACT", ("ABSTRACT",)))
+        self.assertEqual([("หน้าบทคัดย่อต้องไม่มีตัวหนา", "เปลี่ยนทั้งหน้าเป็นตัวธรรมดา")],
+                         checker_module.front_bold_abstract(lines))
+        self.assertEqual(["- หน้าบทคัดย่อต้องไม่มีตัวหนา: เปลี่ยนทั้งหน้าเป็นตัวธรรมดา"],
+                         checker_module.front_bold_items(checker_module.front_bold_abstract(lines)))
+
+    def test_bold_punctuation_only_or_no_bold_gives_nothing(self):
+        self.assertEqual([], checker_module.front_bold_abstract(self._lines(("สมมุติ,", (",",)), ("ข้อความ", ()))))
+        self.assertEqual([], checker_module.front_bold_abstract([]))
+
+    def test_other_pages_keep_their_per_part_items(self):
+        self.assertEqual(["- ชื่อเรื่อง: เปลี่ยนเป็นตัวหนา", '- "ABSTRACT": เปลี่ยนเป็นตัวธรรมดา'],
+                         checker_module.front_bold_items([("ชื่อเรื่อง", True), ('"ABSTRACT"', False)]))
+
+    def test_the_english_page_translates_the_new_line(self):
+        html = (Path(checker_module.__file__).parent / "templates" / "report.html").read_text(encoding="utf-8")
+        self.assertIn("[/^- หน้าบทคัดย่อต้องไม่มีตัวหนา: เปลี่ยนทั้งหน้าเป็นตัวธรรมดา$/g,", html)
+        # ต้องมาก่อนข้อย่อยทั่วไป "- …: เปลี่ยนเป็นตัวหนา"
+        self.assertLess(html.index("หน้าบทคัดย่อต้องไม่มีตัวหนา: เปลี่ยนทั้งหน้า"), html.index("[/^- (.+): เปลี่ยนเป็นตัวหนา$/g"))
+
+
+class Update125ListHeadingSingular(unittest.TestCase):
+    """หน้า "LIST OF ABBREVIATION" (เอกพจน์) คือหน้าคำย่อ สะกดหัวข้อผิด = ส้ม ไม่ใช่ "ไม่พบส่วน" แดง
+    (อัปเดต 1.25 เจ้าของ 3 ธ.ค. 2569 "ทำไมถึงผิด มันมีนะ ในหน้า ix" · ยืนยันส้ม) · เนื้อหาสมมุติ
+    """
+
+    BODY = Update115OneLineChapterHeading.BODY
+
+    def _run(self, page_heading, toc_entry="LIST OF ABBREVIATIONS iv"):
+        import tempfile
+        toc = [(300, 800, "iii", 12, False), (230, 770, "TABLE OF CONTENTS", 12, True),
+               (72, 740, toc_entry, 12, False), (72, 724, "CHAPTER 1 INTRODUCTION 1", 12, False),
+               (72, 708, "CHAPTER 2 METHODS 2", 12, False)]
+        abbreviations = [(300, 800, "iv", 12, False), (220, 770, page_heading, 12, True),
+                         (72, 740, "MU    Made-up University", 12, False), (72, 724, "XYZ   A made-up acronym", 12, False)]
+        pages = [toc, abbreviations]
+        for number, (head, title) in enumerate((("CHAPTER 1", "INTRODUCTION"), ("CHAPTER 2", "METHODS")), start=1):
+            pages.append([(300, 800, str(number), 12, False), (255, 770, head, 14, True), (240, 752, title, 14, True),
+                          *[(72, 720 - 16 * k, self.BODY, 12, False) for k in range(3)]])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_styled_lines(pages))
+            result = checker_module.run_check(str(path), {"program_language": "international"}, "free",
+                                              skip_identity_check=True)
+        return [dict(i, zone=zone) for zone in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][zone]
+                if "TOC" in i["rule_id"]]
+
+    def test_the_singular_heading_is_the_abbreviation_page(self):
+        self.assertEqual(("list", "LIST OF ABBREVIATION"),
+                         checker_module.front_section_kind("LIST OF ABBREVIATION\nMU Made-up University"))
+        for heading, kind in (("LIST OF TABLE", "list_tables"), ("LIST OF FIGURE iv", "list_figures"),
+                              ("LIST OF ILLUSTRATION", "list_figures"), ("LIST OF ABBREVIATION", "list_abbreviations"),
+                              ("List of abbreviation", "list_abbreviations")):
+            self.assertEqual(kind, checker_module._toc_section_kind(heading), heading)
+
+    def test_the_criterion_is_exact_not_fuzzy(self):
+        for heading in ("LIST OF ABREVIATION", "LIST OF ABBREVIATIONZ", "LIST OF MADE-UP THINGS", "LIST OF"):
+            self.assertEqual(("", ""), checker_module.front_section_kind(heading + "\nMU Made-up University"), heading)
+
+    def test_the_page_gets_an_orange_spelling_item_not_a_red_not_found(self):
+        items = self._run("LIST OF ABBREVIATION")
+        self.assertFalse([i for i in items if "ไม่พบส่วนดังกล่าว" in str(i["found"])], items)
+        self.assertFalse([i for i in items if i["zone"] == "RED"], items)
+        [item] = [i for i in items if i["rule_id"] == "FRONT.TOC_HEADING_SPELLING"]
+        self.assertEqual("ORANGE", item["zone"])
+        self.assertEqual("หน้า iv", item["location"])
+        self.assertTrue(str(item["found"]).startswith('หัวข้อหน้านี้เขียนว่า "LIST OF ABBREVIATION"'), item["found"])
+        self.assertEqual('หัวข้อหน้านี้ต้องเป็น "LIST OF ABBREVIATIONS" ตาม template', item["expected"])
+        self.assertEqual('แก้หัวข้อเป็น "LIST OF ABBREVIATIONS"', item["fix"])
+
+    def test_the_page_counts_for_the_toc_page_number(self):
+        """สารบัญระบุหน้าผิด ยังเทียบเลขหน้ากับหน้านั้นได้ — แปลว่าหน้านี้ถูกนับเป็นหน้ารายการจริง"""
+        items = self._run("LIST OF ABBREVIATION", toc_entry="LIST OF ABBREVIATIONS v")
+        self.assertTrue([i for i in items if i["rule_id"] == "FRONT.TOC_PAGE_REF"
+                         and "แต่หัวข้อเริ่มจริงหน้า iv" in str(i["found"])], items)
+        self.assertFalse([i for i in items if "ไม่พบส่วนดังกล่าว" in str(i["found"])], items)
+
+    def test_a_correct_heading_has_no_item(self):
+        self.assertEqual([], [i for i in self._run("LIST OF ABBREVIATIONS") if i["zone"] in ("RED", "ORANGE")])
+
+    def test_a_page_that_is_not_a_list_still_gives_the_red_not_found(self):
+        items = self._run("MADE-UP HEADING")
+        self.assertTrue([i for i in items if i["zone"] == "RED" and "ไม่พบส่วนดังกล่าวในเล่ม" in str(i["found"])], items)
+
+    def test_the_english_page_translates_the_new_lines(self):
+        html = (Path(checker_module.__file__).parent / "templates" / "report.html").read_text(encoding="utf-8")
+        for pattern in ('[/^หัวข้อหน้านี้ต้องเป็น ("[^"]*") ตาม template$/g,', '[/^แก้หัวข้อเป็น ("[^"]*")$/g,',
+                        '[/หัวข้อหน้านี้เขียนว่า ("[^"]*")/g,'):
+            self.assertIn(pattern, html)
+
+
+class Update125MissingSignatureBoxes(unittest.TestCase):
+    """ช่องลงนามแถวล่างที่หายทั้งช่อง = แดง (อัปเดต 1.25 เจ้าของ 3 ธ.ค. 2569 "ถ้าหายไปเลยแบบนี้ แดงไปเลย") · เนื้อหาสมมุติ
+
+    เล่มจริงหน้าลงนาม 1 ไม่มีแถวล่างเลย — ไม่มีช่องคณบดีบัณฑิตวิทยาลัย (มุมล่างซ้าย) และช่องประธานหลักสูตร (มุมล่างขวา)
+    """
+
+    EN_TOP = ("Thematic paper\nentitled\nA MADE-UP STUDY TITLE\nwas submitted to the Faculty of Graduate Studies, Mahidol University\n"
+              "for the degree of Master of Arts\non 02 January 2026\nThematic Paper Advisory Committee\n"
+              "Mr. Made-up Person\nCandidate\nAsst. Prof. Example Advisor, Ph.D.\nMajor advisor\n")
+    EN_EXAM = EN_TOP.replace("Thematic Paper Advisory Committee", "Thematic Paper Examination Committee")
+    TH_TOP = ("สารนิพนธ์\nเรื่อง\nการศึกษาสมมุติ\nได้รับการพิจารณาให้นับเป็นส่วนหนึ่งของการศึกษาตามหลักสูตร\n"
+              "คณะกรรมการที่ปรึกษาสารนิพนธ์\nนายสมมุติ ตัวอย่าง\nผู้วิจัย\n")
+    EN_GRAD = "Prof. Example Person, Ph.D.\nDean\nFaculty of Graduate Studies\nMahidol University\n"
+    EN_CHAIR = "Assoc. Prof. Example Chair, Ph.D.\nProgram Director\nMaster of Arts Program in Example Studies\n"
+    TH_GRAD = "ศาสตราจารย์ สมมุติ ตัวอย่าง\nคณบดีบัณฑิตวิทยาลัย\nมหาวิทยาลัยมหิดล\n"
+    TH_CHAIR = "รองศาสตราจารย์ สมมุติ ประธาน\nประธานหลักสูตรศิลปศาสตรมหาบัณฑิต\nสาขาวิชาตัวอย่าง\n"
+
+    def _missing(self, kind, text):
+        return checker_module.missing_signature_boxes(kind, text)
+
+    def test_page_1_with_both_boxes_has_nothing_missing(self):
+        self.assertEqual((), self._missing("advisory", self.EN_TOP + self.EN_GRAD + self.EN_CHAIR))
+        self.assertEqual((), self._missing("advisory", self.TH_TOP + self.TH_GRAD + self.TH_CHAIR))
+
+    def test_page_1_with_no_bottom_row_misses_both_boxes(self):
+        self.assertEqual(("grad_dean", "programme"), self._missing("advisory", self.EN_TOP))
+        self.assertEqual(("grad_dean", "programme"), self._missing("advisory", self.TH_TOP))
+
+    def test_page_1_missing_one_box(self):
+        self.assertEqual(("programme",), self._missing("advisory", self.EN_TOP + self.EN_GRAD))
+        self.assertEqual(("grad_dean",), self._missing("advisory", self.TH_TOP + self.TH_CHAIR))
+
+    def test_a_wrong_title_in_the_chair_box_is_not_a_missing_box(self):
+        """ช่องขวาพิมพ์ "Director" = ข้อตำแหน่งเดิม (_check_programme_head_title) ไม่ใช่ช่องหาย"""
+        self.assertEqual((), self._missing("advisory", self.EN_TOP + self.EN_GRAD + "Example Head, Ph.D.\nDirector\n"))
+
+    def test_page_2(self):
+        faculty = "Assoc. Prof. Example Head, Ph.D.\nDean\nFaculty of Example Sciences\n"
+        self.assertEqual((), self._missing("exam", self.EN_TOP + self.EN_GRAD + faculty))
+        self.assertEqual(("grad_dean", "faculty"), self._missing("exam", self.EN_TOP))
+        self.assertEqual(("grad_dean",), self._missing("exam", self.EN_TOP + "Example Head, Ph.D.\nDirector\nInstitute of Examples\n"))
+        # Dean ที่เดียว บอกไม่ได้ว่าช่องไหนหาย = ไม่แจ้ง
+        self.assertEqual((), self._missing("exam", self.EN_TOP + self.EN_GRAD))
+        # ช่องขวาเป็นตำแหน่งอื่นของหัวหน้าส่วนงาน (รองอธิการบดีของวิทยาเขต) ไม่ใช่ช่องหาย
+        self.assertEqual((), self._missing("exam", self.TH_TOP + self.TH_GRAD + "รองอธิการบดีฝ่ายวิทยาเขตตัวอย่าง\n"))
+
+    def test_an_unreadable_page_is_not_judged(self):
+        """ไม่มีประโยค template ของหน้าลงนาม (ข้อความอ่านไม่ได้) = ไม่ตัดสิน"""
+        self.assertEqual((), self._missing("advisory", "A MADE-UP STUDY TITLE\nMr. Made-up Person\n"))
+        self.assertEqual((), self._missing("advisory", ""))
+
+    def _report(self, page_1, page_2):
+        rep = checker_module.Report()
+        checker_module._report_missing_signature_boxes(rep, [1, 2], ["cover", page_1, page_2],
+                                                       lambda idx: "หน้า " + "กข"[idx - 1])
+        return rep.zones
+
+    def test_one_red_item_names_both_boxes(self):
+        zones = self._report(self.EN_TOP, self.EN_EXAM + self.EN_GRAD
+                             + "Example Head, Ph.D.\nDean\nFaculty of Example Sciences\n")
+        self.assertEqual([], zones["ORANGE"] + zones["YELLOW"])
+        [item] = zones["RED"]
+        self.assertEqual("หน้าลงนาม 1 ประธานหลักสูตร (หน้า ก)", item["location"])
+        self.assertEqual("ไม่พบช่องลงนามของคณบดีบัณฑิตวิทยาลัย (มุมล่างซ้าย) และประธานหลักสูตร (มุมล่างขวา) บนหน้านี้",
+                         item["found"])
+        self.assertEqual("หน้าลงนาม 1 ต้องมีช่องลงนามของคณบดีบัณฑิตวิทยาลัยและประธานหลักสูตร ตาม template", item["expected"])
+        self.assertEqual("เพิ่มช่องคณบดีบัณฑิตวิทยาลัยที่มุมล่างซ้าย และช่องประธานหลักสูตรที่มุมล่างขวาตาม template", item["fix"])
+        self.assertEqual("FRONT.COMMITTEE", item["rule_id"])
+        # ขั้นที่ 1 ขึ้นใต้ช่องประธานหลักสูตร
+        self.assertEqual("program_head", checker_module.signature_box_of(item["location"], [1, 2]))
+
+    def test_one_missing_box_names_that_box(self):
+        zones = self._report(self.EN_TOP + self.EN_GRAD, self.EN_EXAM + "Example Head, Ph.D.\nDirector\n")
+        self.assertEqual(["หน้าลงนาม 1 ประธานหลักสูตร (หน้า ก)", "หน้าลงนาม 2 คณบดีบัณฑิตวิทยาลัย (หน้า ข)"],
+                         [i["location"] for i in zones["RED"]])
+        self.assertEqual(["ไม่พบช่องลงนามของประธานหลักสูตร (มุมล่างขวา) บนหน้านี้",
+                          "ไม่พบช่องลงนามของคณบดีบัณฑิตวิทยาลัย (มุมล่างซ้าย) บนหน้านี้"], [i["found"] for i in zones["RED"]])
+        self.assertEqual("exam", checker_module.signature_box_of(zones["RED"][1]["location"], [1, 2]))
+
+    def test_complete_pages_have_no_item(self):
+        zones = self._report(self.EN_TOP + self.EN_GRAD + self.EN_CHAIR,
+                             self.EN_EXAM + self.EN_GRAD + "Example Head, Ph.D.\nDean\nFaculty of Example Sciences\n")
+        self.assertEqual({"RED": [], "ORANGE": [], "YELLOW": []}, zones)
+
+    def test_it_runs_with_or_without_committee_lists_and_suppresses_the_name_item(self):
+        source = inspect.getsource(checker_module._check_signature_boxes)
+        self.assertLess(source.index("_report_missing_signature_boxes("), source.index("_check_committees("))
+        committees = inspect.getsource(checker_module._check_committees)
+        guard = committees.split("missing_signature_boxes(kind, pages[idx])", 1)[1]
+        self.assertIn("_check_signature_institution(", guard.split("return handled_any", 1)[0])
+
+    def test_the_english_page_translates_the_new_lines(self):
+        html = (Path(checker_module.__file__).parent / "templates" / "report.html").read_text(encoding="utf-8")
+        for line in ("ไม่พบช่องลงนามของคณบดีบัณฑิตวิทยาลัย \\(มุมล่างซ้าย\\) และประธานหลักสูตร \\(มุมล่างขวา\\) บนหน้านี้$/g",
+                     "หน้าลงนาม (\\d) ต้องมีช่องลงนามของประธานหลักสูตร ตาม template$/g",
+                     "เพิ่มช่องคณบดีบัณฑิตวิทยาลัยที่มุมล่างซ้ายตาม template$/g", " คณบดีบัณฑิตวิทยาลัย \\(หน้า/g"):
+            self.assertIn(line, html)
+
+
+class Update125AbstractDegreeAfterADot(unittest.TestCase):
+    """บทคัดย่อ: "ชื่อ นามสกุล. ดร." (จุดแทนจุลภาค) = "ดร." อยู่ช่องคุณวุฒิ ไม่ใช่นำหน้า (อัปเดต 1.25 เจ้าของ 3 ธ.ค. 2569
+    "ตำแหน่งทางวิชาการของเขามันดันไปอยู่ท้ายนะ และแจ้งไม่ครบคนด้วย") · เนื้อหาสมมุติ"""
+
+    BLOCK = "สมมุติ ตัวอย่าง, รศ.ดร., ทดลอง สมมติ, ผศ.ดร., ปรีชา ดีมา. ดร."
+
+    def test_the_third_person_is_split_into_name_and_qualification(self):
+        # จุดแทนจุลภาคยังติดไปกับชื่อที่แยกได้ (แบบเดิม MissingCommaBetweenNameAndDegree) — ข้อส้มตัดออกตอนยกชื่อ
+        self.assertEqual((["สมมุติ ตัวอย่าง", "ทดลอง สมมติ", "ปรีชา ดีมา."], ["รศ.ดร.", "ผศ.ดร.", "ดร."]),
+                         checker_module.split_abstract_committee(self.BLOCK))
+
+    def test_the_dot_is_the_existing_missing_comma_item(self):
+        self.assertEqual([("ปรีชา ดีมา. ดร.", "ปรีชา ดีมา, ดร.")],
+                         checker_module.abstract_committee_missing_degree_commas(self.BLOCK))
+
+    def test_all_three_people_are_in_the_orange_rank_item(self):
+        rep = checker_module.Report()
+        checker_module._report_rank_qualifications(rep, checker_module.abstract_committee_people(self.BLOCK), [],
+                                                   "บทคัดย่อไทย (หน้า v)")
+        [item] = rep.zones["ORANGE"]
+        self.assertTrue(item["found"].endswith(
+            '"สมมุติ ตัวอย่าง, รศ.ดร.", "ทดลอง สมมติ, ผศ.ดร.", "ปรีชา ดีมา, ดร."'), item["found"])
+        self.assertEqual([], rep.zones["RED"])
+
+    def test_the_old_longest_tail_still_wins_when_it_leaves_a_name(self):
+        self.assertEqual((["SOMCHAI JAIDEE", "JOHN DOE"], ["D. Eng.", "Ph.D."]),
+                         checker_module.split_abstract_committee("SOMCHAI JAIDEE D. Eng., JOHN DOE, Ph.D."))
+        self.assertEqual((["สมชาย ใจดี"], ["ปร.ด."]), checker_module.split_abstract_committee("สมชาย ใจดี ปร.ด."))
+
+
+class Update125TurnitinFormat2Step(unittest.TestCase):
+    """Turnitin เกิน 25% + เล่มรูปแบบ 2 = บรรทัด (3) "ไม่ต้องใช้บทที่ 2 ในการตรวจ" (อัปเดต 1.25 ถ้อยคำเจ้าของ 3 ธ.ค. 2569)"""
+
+    def _summary(self, book_format, value=28):
+        rep = checker_module.Report()
+        checker_module._report_turnitin(rep, {"similarity": value})
+        checker_module._add_turnitin_format2_step(rep, book_format)
+        return [checker_module._summary_sentence(i, skip_location=True).split(NEWLINE) for i in rep.zones["RED"]]
+
+    def test_format_2_adds_line_3_after_the_library_line(self):
+        [lines] = self._summary(2)
+        self.assertEqual(checker_module.SUMMARY_INDENT + "กรณีที่ไม่สามารถปรับแก้ไขร้อยละการคัดลอกได้ กรุณาติดต่อหอสมุดฯ "
+                         "เพื่อขอยกเว้น (Exclude) คำที่เป็นคำศัพท์เฉพาะได้", lines[-2])
+        self.assertEqual(checker_module.SUMMARY_INDENT + "(3) ไม่ต้องใช้บทที่ 2 ในการตรวจ", lines[-1])
+
+    def test_format_1_and_unknown_are_unchanged(self):
+        for book_format in (1, None):
+            [lines] = self._summary(book_format)
+            self.assertEqual(5, len(lines), book_format)
+            self.assertNotIn("(3)", "\n".join(lines))
+
+    def test_under_the_limit_has_no_item(self):
+        self.assertEqual([], self._summary(2, value=20))
+
+    def test_the_line_is_added_once(self):
+        rep = checker_module.Report()
+        checker_module._report_turnitin(rep, {"similarity": 30})
+        checker_module._add_turnitin_format2_step(rep, 2)
+        checker_module._add_turnitin_format2_step(rep, 2)
+        self.assertEqual(1, rep.zones["RED"][0]["notice"].count("(3)"))
+
+    def test_the_format_comes_from_approved_data_then_the_book(self):
+        summary_first = [(1, "SUMMARY", 5, "", 0), (2, "PUBLICATION", 9, "", 0)]
+        intro_first = [(1, "INTRODUCTION", 5, "", 0), (2, "LITERATURE REVIEW", 9, "", 0)]
+        self.assertEqual(2, checker_module.turnitin_book_format({"format": "2"}, intro_first))
+        self.assertEqual(1, checker_module.turnitin_book_format({"format": "1"}, summary_first))
+        self.assertEqual(2, checker_module.turnitin_book_format({}, summary_first))
+        self.assertEqual(1, checker_module.turnitin_book_format(None, intro_first))
+
+    def test_run_check_and_the_step_1_answer_use_it(self):
+        run_source = inspect.getsource(checker_module.run_check)
+        self.assertIn("_add_turnitin_format2_step(rep, book_format)", run_source)
+        self.assertIn('"book_format": book_format', run_source)
+        report = {"issues_by_zone": {"RED": [], "ORANGE": [{"rule_id": "TURNITIN.SIMILARITY", "found": "x", "location": "ไฟล์ Turnitin",
+                                                            "expected": "", "fix": "", "part": "-"}], "YELLOW": []},
+                  "context": {"book_format": 2}}
+        result = checker_module.apply_turnitin_answer(report, {"choice": "value", "similarity": 40})
+        [item] = [i for i in result["issues_by_zone"]["RED"] if i["rule_id"] == "TURNITIN.SIMILARITY"]
+        self.assertTrue(item["notice"].endswith("(3) ไม่ต้องใช้บทที่ 2 ในการตรวจ"), item["notice"])
+
+    def test_the_english_page_translates_line_3(self):
+        html = (Path(checker_module.__file__).parent / "templates" / "report.html").read_text(encoding="utf-8")
+        self.assertIn("[/^(\\(\\d+\\) )?ไม่ต้องใช้บทที่ 2 ในการตรวจ$/g, '$1Chapter 2 does not need to be included in the check.'],", html)
+
+
+class Update125PublicationsIsOrange(unittest.TestCase):
+    """ชื่อบท 2 รูปแบบ 2 "PUBLICATIONS" = ส้ม ถ้อยคำเดิม (อัปเดต 1.25 เจ้าของ "PUBLICATIONS หรือ PUBLICATION เอาเป็นสีส้มละกัน")"""
+
+    def test_only_the_exact_plural_of_chapter_2_in_format_2(self):
+        orange = checker_module.chapter_title_orange_spelling
+        self.assertTrue(orange("PUBLICATIONS", 2, 2))
+        self.assertTrue(orange("Publications", 2, 2))
+        for title, chapter, option in (("PUBLICATIONSS", 2, 2), ("PUBLICATIONS", 1, 2), ("PUBLICATIONS", 2, 1),
+                                       ("PUBLICATION", 2, 2), ("SUMMARYS", 1, 2), ("", 2, 2)):
+            self.assertFalse(orange(title, chapter, option), (title, chapter, option))
+
+    def _chapter_items(self, chapter_2):
+        import tempfile
+        body = Update115OneLineChapterHeading.BODY
+        toc = [(300, 800, "iii", 12, False), (230, 770, "TABLE OF CONTENTS", 12, True),
+               (72, 740, "CHAPTER 1 SUMMARY 1", 12, False), (72, 724, f"CHAPTER 2 {chapter_2} 2", 12, False)]
+        pages = [toc]
+        for number, (head, title) in enumerate((("CHAPTER 1", "SUMMARY"), ("CHAPTER 2", chapter_2)), start=1):
+            pages.append([(300, 800, str(number), 12, False), (255, 770, head, 14, True), (240, 752, title, 14, True),
+                          *[(72, 720 - 16 * k, body, 12, False) for k in range(3)]])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_styled_lines(pages))
+            result = checker_module.run_check(str(path), None, "strict")
+        return [(zone, i) for zone in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][zone]
+                if i["rule_id"] == "BODY.OPTION2" and "บทที่ 2" in i["location"]]
+
+    def test_end_to_end(self):
+        [(zone, item)] = self._chapter_items("PUBLICATIONS")
+        self.assertEqual("ORANGE", zone)
+        self.assertEqual("บทที่ 2 ในสารบัญ (หน้า iii) และในเนื้อหา (หน้า 2)", item["location"])
+        self.assertTrue(item["found"].startswith('ชื่อบทในเล่มเขียนว่า "PUBLICATIONS"'), item["found"])
+        self.assertEqual('ตามประกาศ 2569 ควรเป็น "PUBLICATION"', item["expected"])
+        self.assertEqual([], self._chapter_items("PUBLICATION"))
+        # ชื่อบทอื่นที่ผิดยังแดง
+        self.assertEqual(["RED"], [zone for zone, _i in self._chapter_items("PUBLICATIONZ")])
+
+    def test_run_check_uses_the_old_wording_with_orange(self):
+        source = inspect.getsource(checker_module.run_check)
+        block = source.split("soft_spelling = all(chapter_title_orange_spelling(", 1)[1].split("# ---------- ส่วนท้ายเล่ม", 1)[0]
+        self.assertIn('rep.add("ORANGE" if soft_spelling else "RED", part, where, found,', block)
+        self.assertIn("f'ตามประกาศ 2569 ควรเป็น \"{expected_title}\"'", block)

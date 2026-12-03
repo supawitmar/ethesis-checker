@@ -3603,18 +3603,91 @@ def _check_committees(rep, committees, sig_pages, pages, pdf_path, page_ref,
                         "ใต้ชื่อกรรมการแต่ละคนต้องมีบรรทัดคุณวุฒิ (Degree)",
                         "เพิ่มบรรทัดคุณวุฒิใต้ชื่อกรรมการให้ครบทุกคน", "FRONT.COMMITTEE")
 
-        _check_signature_institution(
-            rep, kind, bottom_text, A, english_book,
-            f"{page_label} ", f" ({page_ref(idx)})")
+        # ช่องขวาหายทั้งช่อง = ข้อแดง _report_missing_signature_boxes แล้ว ไม่แจ้งส้มชื่อหลักสูตร/ชื่อคณะของช่องนั้นซ้ำ (อัปเดต 1.25)
+        if not {"programme", "faculty"} & set(missing_signature_boxes(kind, pages[idx])):
+            _check_signature_institution(
+                rep, kind, bottom_text, A, english_book,
+                f"{page_label} ", f" ({page_ref(idx)})")
 
     return handled_any
+
+# ---------- ช่องลงนามแถวล่างที่หายไปทั้งช่อง (อัปเดต 1.25 เจ้าของ 3 ธ.ค. 2569 "ถ้าหายไปเลยแบบนี้ แดงไปเลย") ----------
+# เล่มจริงหน้าลงนาม 1 ไม่มีแถวล่างเลย (ไม่มีช่องคณบดีบัณฑิตวิทยาลัย มุมล่างซ้าย และช่องประธานหลักสูตร มุมล่างขวา)
+# เกณฑ์ = คำตำแหน่งของช่องนั้นไม่มีเลยทั้งหน้า บนหน้าที่อ่านได้ (มีประโยค template ของหน้าลงนาม ไม่ใช่แผ่นสแกน)
+# วัดเล่มจริง 45 เล่มที่มีหน้าลงนาม: หน้าลงนาม 1 ทุกเล่มมีคำ Dean/คณบดี 1 ที่ (ช่องซ้าย) + ตำแหน่งระดับหลักสูตร
+# (ยกเว้นเล่มที่พิมพ์ "Director" ซึ่งกฎตำแหน่งเดิมแจ้งอยู่แล้ว) · เล่มที่ไม่มีทั้งสองคำมีเล่มเดียว = เล่มที่เจ้าของส่ง
+SIG_BOX_NAMES = {"grad_dean": ("คณบดีบัณฑิตวิทยาลัย", "มุมล่างซ้าย"), "programme": ("ประธานหลักสูตร", "มุมล่างขวา"),
+                 "faculty": ("คณบดีคณะ", "มุมล่างขวา")}
+_SIG_DEAN_EN = re.compile(r'\bDean\b', re.I)
+_SIG_OTHER_HEAD_EN = re.compile(r'\b(?:Director|President)\b', re.I)
+_SIG_OTHER_HEAD_TH = ("ผู้อำนวยการ", "อธิการบดี", "ประธานหลักสูตร")
+
+
+def missing_signature_boxes(kind, page_text):
+    """ช่องลงนามแถวล่างที่หายไปทั้งช่องบนหน้าลงนาม — คืน tuple ของ "grad_dean" / "programme" / "faculty" (อัปเดต 1.25)
+
+    kind = "advisory" (หน้าลงนาม 1) / "exam" (หน้าลงนาม 2) · หน้าที่ไม่มีประโยค template ของหน้าลงนาม (อ่านข้อความไม่ได้) = ()
+    หน้าลงนาม 1: ช่องซ้ายเป็นคำ Dean/คณบดี ที่เดียวของหน้า · ช่องขวาเป็นตำแหน่งระดับหลักสูตร — ไม่มีตำแหน่งระดับหลักสูตร
+    และไม่มีคำตำแหน่งอื่นเลย (Director/ผู้อำนวยการ ฯลฯ — ช่องที่ใช้ตำแหน่งผิดเป็นข้อของ _check_programme_head_title)
+    และคำ Dean/คณบดี ไม่เกิน 1 ที่ = ช่องประธานหลักสูตรหายทั้งช่อง
+    หน้าลงนาม 2: ไม่มีคำตำแหน่งเลยทั้งหน้า = หายทั้งสองช่อง · ไม่มี Dean/คณบดี แต่มีตำแหน่งอื่น = ช่องคณบดีบัณฑิตวิทยาลัยหาย ·
+    มี Dean/คณบดี ที่เดียวบอกไม่ได้ว่าช่องไหนหาย (ช่องขวาใช้ "คณบดี" ได้ หรือเป็นตำแหน่งอื่น เช่นรองอธิการบดีของวิทยาเขต) = ไม่แจ้ง
+    """
+    text = page_text or ""
+    squashed = norm(text)
+    if not any(sentence in squashed for sentence in N_SIG_TEMPLATE_SENTENCES):
+        return ()
+    deans = len(_SIG_DEAN_EN.findall(text)) + squashed.count(norm("คณบดี"))
+    others = (len(_SIG_OTHER_HEAD_EN.findall(text)) + sum(squashed.count(norm(w)) for w in _SIG_OTHER_HEAD_TH)
+              + (1 if programme_head_title(text) else 0))
+    missing = []
+    if kind == "advisory":
+        if not deans:
+            missing.append("grad_dean")
+        if not others and deans <= 1:
+            missing.append("programme")
+    elif kind == "exam":
+        if not deans and not others:
+            missing += ["grad_dean", "faculty"]
+        elif not deans:
+            missing.append("grad_dean")
+    return tuple(missing)
+
+
+def _report_missing_signature_boxes(rep, sig_pages, pages, page_ref):
+    """แดง FRONT.COMMITTEE หน้าละข้อ — หายสองช่องบนหน้าเดียวกัน = ข้อเดียวบอกทั้งสองช่อง (อัปเดต 1.25)
+
+    ตำแหน่งตามช่องขวาถ้าช่องขวาหาย ("หน้าลงนาม 1 ประธานหลักสูตร (หน้า ก)" → ขั้นที่ 1 ขึ้นใต้ช่องประธานหลักสูตร ·
+    "หน้าลงนาม 2 คณบดีคณะ" → ใต้ช่องคณบดีคณะ) · หายเฉพาะช่องซ้าย = "หน้าลงนาม N คณบดีบัณฑิตวิทยาลัย (หน้า …)"
+    (ขั้นที่ 1 ไม่มีช่องคณบดีบัณฑิตวิทยาลัย จึงขึ้นใต้ช่อง บฑ.1/บฑ.2 ของหน้านั้น)
+    """
+    for idx in sig_pages[:2]:
+        if not 0 <= idx < len(pages):
+            continue
+        kind = signature_page_committee(sig_pages, idx)
+        if kind not in ("advisory", "exam") or _committee_page_kind(pages[idx]) not in ("", kind):
+            continue
+        missing = missing_signature_boxes(kind, pages[idx])
+        if not missing:
+            continue
+        page_label = signature_page_position(sig_pages, idx)
+        names = [SIG_BOX_NAMES[box][0] for box in missing]
+        where = " และ".join(f"{name} ({SIG_BOX_NAMES[box][1]})" for name, box in zip(names, missing))
+        add = " และช่อง".join(f"{name}ที่{SIG_BOX_NAMES[box][1]}" for name, box in zip(names, missing))
+        rep.add("RED", "front_matter", f"{page_label} {names[-1]} ({page_ref(idx)})",
+                f"ไม่พบช่องลงนามของ{where} บนหน้านี้",
+                f"{page_label} ต้องมีช่องลงนามของ{'และ'.join(names)} ตาม template",
+                f"เพิ่มช่อง{add}ตาม template", "FRONT.COMMITTEE")
+
 
 def _check_signature_boxes(rep, approved, sig_pages, pages, pdf_path, page_ref, page_labels=None):
     """รายชื่อกรรมการ + ช่องล่างขวาของหน้าลงนาม (ส่วนที่ใช้ข้อมูลอนุมัติ) — คืน True ถ้าเทียบรายชื่อได้
 
     run_check และขั้นที่ 1 (signature_box_findings อัปเดต 1.24.1) เรียกตัวเดียวกัน ข้อใต้ช่องขั้นที่ 1 จึงตรงกับรายงานเสมอ
     มีรายชื่อกรรมการ = _check_committees · ไม่มี = ตรวจเฉพาะตำแหน่งมุมล่างขวา (_check_signature_heads_without_committees)
+    ช่องลงนามแถวล่างที่หายทั้งช่อง (อัปเดต 1.25) ตรวจทั้งสองทาง
     """
+    _report_missing_signature_boxes(rep, sig_pages, pages, page_ref)
     committees = approved.get("committees") or {}
     if committees.get("advisory") or committees.get("exam"):
         return _check_committees(rep, committees, sig_pages, pages, pdf_path, page_ref,
@@ -4101,6 +4174,20 @@ _ABS_DEGREE_TAIL = re.compile(
     r')\s*(?:\([^)]*\))?\s*$')
 
 
+def _abs_degree_tail_start(tok):
+    """ตำแหน่งเริ่มของคุณวุฒิที่ห้อยท้ายชื่อ (ลืมจุลภาค) — ท่อนท้ายที่ยาวที่สุดที่เหลือข้างหน้าเป็นชื่อคน · None = ไม่มี
+
+    อัปเดต 1.25 (เจ้าของ 3 ธ.ค. 2569 "ตำแหน่งทางวิชาการของเขามันดันไปอยู่ท้ายนะ และแจ้งไม่ครบคนด้วย") — เล่มจริงพิมพ์คนที่ 3
+    ว่า "ชื่อ นามสกุล. ดร." (จุดแทนจุลภาค) นามสกุลสั้นมีจุดตามจึงหน้าตาเหมือนตัวย่อ ท่อนท้ายที่ยาวที่สุดคือ "นามสกุล. ดร."
+    เหลือชื่อคำเดียว ไม่ใช่ชื่อคน เดิมจึงนับทั้งก้อนเป็นชื่อ แล้วแดง "ตำแหน่งทางวิชาการนำหน้า" + "ไม่มีคุณวุฒิต่อท้าย" ·
+    ตอนนี้ลองท่อนท้ายที่สั้นลงต่อ ("ดร.") จนข้างหน้าเป็นชื่อคน — ท่อนแรกที่ใช้ได้ยังเป็นท่อนเดิมเสมอ (ผลเดิมไม่เปลี่ยน)
+    """
+    for gap in re.finditer(r'\s+', tok or ""):
+        if _ABS_DEGREE_TAIL.match(tok, gap.start()) and _looks_like_person_name(tok[:gap.start()].strip()):
+            return gap.start()
+    return None
+
+
 def _drop_separator_dot(name):
     """ตัด "จุด" ที่เล่มใช้แทนจุลภาคท้ายชื่อออก (เช่น "ADISORN LEELASANTITHAM.")
 
@@ -4162,10 +4249,10 @@ def _scan_abstract_committee(block):
             # "WATCHARAPONG CHOOKAEW D. Eng." — ถ้าไม่แยก คุณวุฒิจะถูกนับเป็นส่วน
             # หนึ่งของชื่อ แล้วกฎตัวพิมพ์ใหญ่ฟ้องผิดว่า "ชื่อไม่ได้เป็นตัวพิมพ์ใหญ่"
             # ทั้งที่ชื่อพิมพ์ใหญ่ครบ ของจริงคือขาดจุลภาค ซึ่งแก้คนละอย่างกัน
-            tail = _ABS_DEGREE_TAIL.search(tok)
-            if tail and _looks_like_person_name(tok[:tail.start()].strip()):
-                nm = tok[:tail.start()].strip()
-                dg = tok[tail.start():].strip()
+            tail_at = _abs_degree_tail_start(tok)
+            if tail_at is not None:
+                nm = tok[:tail_at].strip()
+                dg = tok[tail_at:].strip()
                 yield "name", nm, False
                 yield "degree", dg, (tok, f"{_drop_separator_dot(nm)}, {dg}")
                 seen_name = True
@@ -4337,12 +4424,13 @@ def _report_rank_qualifications(rep, people, other_people, loc):
              if not committee_name_prefixes(name)[1] and any(is_academic_rank_only(q) for q in quals)]
     if not wrong:
         return
-    shown = ", ".join('"' + ", ".join([name] + quals) + '"' for name, quals in wrong)
+    # จุดที่ใช้แทนจุลภาคท้ายชื่อ ("ชื่อ นามสกุล. ดร.") ไม่ยกมา — ไม่งั้นได้ "นามสกุล., ดร." (อัปเดต 1.25)
+    shown = ", ".join('"' + ", ".join([_drop_separator_dot(name)] + quals) + '"' for name, quals in wrong)
     fix = ("แทนตำแหน่งทางวิชาการด้วยวุฒิการศึกษาของกรรมการแต่ละท่าน ในรูปแบบ 'ชื่อ นามสกุล, คุณวุฒิ'")
     if other_people and len(other_people) == len(people) and all(
             quals and not any(is_academic_rank_only(q) for q in quals) for _n, quals in other_people):
         dotted = {q for _n, quals in other_people for q in quals}
-        corrected = ", ".join(f"{name}, {quals}"
+        corrected = ", ".join(f"{_drop_separator_dot(name)}, {quals}"
                               for (name, _q), quals in zip(people, _qualifications_from(other_people, dotted)))
         fix = f'แก้เป็น "{corrected}"'
     rep.add(ABSTRACT_QUALIFICATION_ZONE, "front_matter", loc,
@@ -6263,6 +6351,29 @@ def turnitin_similarity(pdf_path, max_pages=6):
     return None
 
 
+# เล่มรูปแบบ 2 (ตีพิมพ์) ไม่ต้องใช้บทที่ 2 (ผลงานตีพิมพ์) ในการตรวจ Turnitin — บรรทัดท้ายข้อเกินเกณฑ์
+# (อัปเดต 1.25 ถ้อยคำเจ้าของ 3 ธ.ค. 2569) · รูปแบบ 1 ข้อความเหมือนเดิมทุกตัว
+TURNITIN_FORMAT2_STEP = "(3) ไม่ต้องใช้บทที่ 2 ในการตรวจ"
+
+
+def turnitin_book_format(approved, body_ch):
+    """รูปแบบเล่มสำหรับข้อ Turnitin — format ในข้อมูลอนุมัติ (1/2) · ไม่มีค่า = รูปแบบที่ระบบอ่านจากเล่ม (ชื่อบทที่ 1)"""
+    selected = str((approved or {}).get("format", "") or "")
+    if selected in {"1", "2"}:
+        return int(selected)
+    return resolve_option(body_ch, None, "strict")
+
+
+def _add_turnitin_format2_step(rep, book_format):
+    """เล่มรูปแบบ 2: ต่อบรรทัด (3) ท้ายข้อ Turnitin เกินเกณฑ์ (อัปเดต 1.25) — ข้อ Turnitin ถูกแจ้งก่อนรู้รูปแบบเล่ม จึงเติมทีหลัง"""
+    if book_format != 2:
+        return
+    for issue in rep.zones.get("RED") or []:
+        if (issue.get("rule_id") == "TURNITIN.SIMILARITY" and str(issue.get("found", "")).startswith("ผลตรวจ Turnitin ที่แนบมา")
+                and TURNITIN_FORMAT2_STEP not in (issue.get("notice") or "")):
+            issue["notice"] = (issue.get("notice") or "") + "\n" + TURNITIN_FORMAT2_STEP
+
+
 def _report_turnitin(rep, turnitin):
     """ข้อของไฟล์ Turnitin ในผลตรวจ — turnitin = {"similarity": int|None} หรือ None (ไม่ได้ส่งมา = ไม่ตรวจ)
 
@@ -6354,6 +6465,7 @@ def apply_turnitin_answer(report, answer):
                         for group in report.get("verification") or []]
     if choice == "value":
         _report_turnitin(rep, {"similarity": answer["similarity"], "by_staff": True})
+        _add_turnitin_format2_step(rep, ((report or {}).get("context") or {}).get("book_format"))
     else:
         _report_turnitin(rep, {"similarity": None, "not_turnitin": True})
     return check_result(rep, report.get("context"), report.get("not_checked") or NOT_CHECKED)
@@ -9216,19 +9328,26 @@ def front_bold_heading(lines, heading):
     return []
 
 
+ABSTRACT_NO_BOLD = ("หน้าบทคัดย่อต้องไม่มีตัวหนา", "เปลี่ยนทั้งหน้าเป็นตัวธรรมดา")
+
+
 def front_bold_abstract(lines):
-    """ท่อนตัวหนาบนหน้าบทคัดย่อ → [('"บทคัดย่อ"', False), …] (ท่อนที่ไม่มีตัวอักษร เช่นจุลภาคหนา ไม่นับ) ไม่เกิน 8 ท่อน"""
-    runs = []
+    """หน้าบทคัดย่อมีตัวหนา → ข้อย่อยข้อเดียวทั้งหน้า (อัปเดต 1.25 เจ้าของ 3 ธ.ค. 2569)
+
+    เจ้าของ: *"ข้อที่แจ้งอย่างหน้า abstract มันสามารถแจ้งเป็นทั้งหน้าได้มั้ย ว่าหน้า abstract ต้องไม่มีตัวหนา เพราะเงื่อนไขมัน
+    ไม่ใช่ส่วนๆ เหมือนหน้าลงนาม"* — template ไม่มีตัวหนาเลยทั้งหน้า จึงไม่ต้องไล่ทีละท่อน (เดิม 1.22.1 ข้อย่อยละท่อนที่หนา)
+    ท่อนที่ไม่มีตัวอักษร (เช่นจุลภาคหนา) ไม่นับ · คืน [("หน้าบทคัดย่อต้องไม่มีตัวหนา", "เปลี่ยนทั้งหน้าเป็นตัวธรรมดา")] หรือ []
+    """
     for line in lines:
         for run in line.get('bold_runs') or ():
             if re.search(r'[A-Za-zก-ฮ]', run):
-                runs.append((_bold_quote(run), False))
-    return list(dict.fromkeys(runs))[:8]
+                return [ABSTRACT_NO_BOLD]
+    return []
 
 
 def front_bold_items(parts):
-    """[(ส่วนที่ผิด, ต้องหนาไหม)] → ข้อย่อย "- ชื่อเรื่อง: เปลี่ยนเป็นตัวหนา" (ถ้อยคำเจ้าของ 3 ธ.ค. 2569)"""
-    return [f"- {label}: {_TO_BOLD if bold else _TO_PLAIN}" for label, bold in parts]
+    """[(ส่วนที่ผิด, ต้องหนาไหม หรือวิธีแก้)] → ข้อย่อย "- ชื่อเรื่อง: เปลี่ยนเป็นตัวหนา" (ถ้อยคำเจ้าของ 3 ธ.ค. 2569)"""
+    return [f"- {label}: {({True: _TO_BOLD, False: _TO_PLAIN}.get(bold, bold))}" for label, bold in parts]
 
 
 def add_front_bold(rep, loc, parts):
@@ -9619,11 +9738,13 @@ def _toc_section_kind(text):
     if normalized == "ABSTRACT" or any(normalized.startswith(term)
                                        for term in N_ABSTRACT_EN_EN):
         return "abstract_en"
-    if normalized in (norm("สารบัญตาราง"), "LISTOFTABLES"):
+    # เอกพจน์ "LIST OF TABLE" ฯลฯ = ส่วนเดียวกัน (อัปเดต 1.25) — สะกดผิดแจ้งแยก ไม่ใช่ "ไม่พบส่วน"
+    if normalized in (norm("สารบัญตาราง"), "LISTOFTABLES", "LISTOFTABLE"):
         return "list_tables"
-    if normalized in (norm("สารบัญรูป"), norm("สารบัญรูปภาพ"), norm("สารบัญภาพ"), "LISTOFFIGURES", "LISTOFILLUSTRATIONS"):
+    if normalized in (norm("สารบัญรูป"), norm("สารบัญรูปภาพ"), norm("สารบัญภาพ"), "LISTOFFIGURES", "LISTOFILLUSTRATIONS",
+                      "LISTOFFIGURE", "LISTOFILLUSTRATION"):
         return "list_figures"
-    if normalized in (norm("คำย่อ"), norm("คำอธิบายสัญลักษณ์/คำย่อ"), "LISTOFABBREVIATIONS"):
+    if normalized in (norm("คำย่อ"), norm("คำอธิบายสัญลักษณ์/คำย่อ"), "LISTOFABBREVIATIONS", "LISTOFABBREVIATION"):
         return "list_abbreviations"
     if any(normalized.startswith(term) for term in N_REF):
         return "references"
@@ -9840,6 +9961,11 @@ N_TOC = [norm('สารบัญ'), 'TABLEOFCONTENTS'] + N_TOC_WRONG
 N_LISTS = [norm('สารบัญตาราง'), norm('สารบัญรูป'), norm('สารบัญรูปภาพ'), norm('สารบัญภาพ'),
            norm('คำย่อ'), norm('คำอธิบายสัญลักษณ์/คำย่อ'),
            'LISTOFTABLES', 'LISTOFFIGURES', 'LISTOFABBREVIATIONS', 'LISTOFILLUSTRATIONS']
+# หัวข้อ LIST OF … ที่เขียนเป็นเอกพจน์ → หัวข้อตาม template (อัปเดต 1.25 เจ้าของ 3 ธ.ค. 2569 "ทำไมถึงผิด มันมีนะ ในหน้า ix")
+# เล่มจริงพิมพ์หน้า "LIST OF ABBREVIATION" ระบบไม่นับเป็นหน้าคำย่อ จึงแดง "สารบัญระบุหัวข้อ ... แต่ไม่พบส่วนดังกล่าวในเล่ม"
+# เกณฑ์ฟันธง: ตรงคำเอกพจน์ของหัวข้อ template ทั้ง 4 ตัวเท่านั้น ไม่ใช่ความใกล้เคียง — หน้านั้นนับเป็นหน้ารายการ และแจ้งส้มว่าหัวข้อสะกดผิด
+LIST_HEADING_SINGULAR = {'LISTOFTABLE': 'LIST OF TABLES', 'LISTOFFIGURE': 'LIST OF FIGURES',
+                         'LISTOFABBREVIATION': 'LIST OF ABBREVIATIONS', 'LISTOFILLUSTRATION': 'LIST OF ILLUSTRATIONS'}
 N_ENTITLED = ['ENTITLED', norm('เรื่อง')]
 # ข้อความที่ template หน้าลงนามพิมพ์ไว้เอง — ทางจับสำรองของหน้าลงนามที่ไม่มีบรรทัดหัวข้อ (อัปเดต 1.8.3 เจ้าของสั่ง 30 ต.ค. 2569)
 # สำรวจเล่มจริง 10 เล่ม: ประโยคนี้ร่วมกับคำว่า committee/คณะกรรมการ อยู่เฉพาะบนหน้าลงนาม ไม่พบบนปก บทคัดย่อ หรือสารบัญ
@@ -10005,6 +10131,20 @@ def reference_terms(heading):
     return [label for label, keys in _REF_TERM_GROUPS if any(k in nl for k in keys)]
 N_APPENDIX = ['APPENDIX', 'APPENDICES', norm('ภาคผนวก')]
 
+
+def is_appendix_heading(line):
+    """บรรทัดนี้หน้าตาเป็นหัวข้อภาคผนวก — ขึ้นต้นด้วยคำ "ภาคผนวก" / "APPENDIX" / "APPENDICES" เอง (อัปเดต 1.25)
+
+    รับ "ภาคผนวก" "ภาคผนวก ก" "ภาคผนวก ก ชื่อภาคผนวก" "ภาคผนวก (ก)" "APPENDIX A: ..." "APPENDICES" ·
+    บรรทัดที่ขึ้นต้นด้วยวงเล็บ/เครื่องหมายไม่ใช่หัวข้อ: เล่มจริง (เจ้าของส่ง 3 ธ.ค. 2569) หน้าเนื้อหาบทที่ 4 มีบรรทัด
+    "(ภาคผนวก จ) บริบทด้านราคาคือ..." เป็นบรรทัดที่ 2 ของหน้า norm ตัดวงเล็บทิ้งจึงเคยนับเป็นหัวข้อภาคผนวก
+    แล้วฟ้องลำดับส่วนท้ายเล่มผิด · ตำแหน่งในเล่ม (หลังหน้าแรกของบทสุดท้าย) ตรวจที่ผู้เรียกใน run_check
+    """
+    text = soft(line or "").strip()
+    if not text or not text[0].isalpha():
+        return False
+    return any(norm(text).startswith(term) for term in N_APPENDIX)
+
 # ขั้นตอนที่นักศึกษาต้องทำ ถ้าอยากคงโครงบทที่ไม่เป็นไปตามประกาศไว้ (เจ้าหน้าที่กำหนด
 # ถ้อยคำเอง ก.ย. 2569) — ไม่ใช่ "วิธีแก้เล่ม" แต่เป็นเรื่องที่ต้องไปยื่นขออนุมัติต่างหาก
 # จึงเขียนเป็น notice ต่อท้ายข้อ ไม่ใช่ fix (ซึ่งเป็นคำแนะนำสั้น ๆ บนการ์ด)
@@ -10157,6 +10297,16 @@ def chapter_title_verdict(title, chapter_no, option, next_line=""):
             return None
         return canonical_title_status(whole, chapter_no, option)
     return kind, compared, expected
+
+
+# ชื่อบทที่ต่างจากประกาศแค่ "S" ท้ายคำ = ส้ม (รอยืนยัน) ถ้อยคำเดิมของข้อแดง (อัปเดต 1.25 เจ้าของ 3 ธ.ค. 2569
+# "PUBLICATIONS หรือ PUBLICATION เอาเป็นสีส้มละกัน") — เฉพาะบทที่ระบุ ตรงตัวทั้งชื่อ ไม่ใช่ความใกล้เคียง · ชื่อบทอื่นคงเดิม
+CHAPTER_TITLE_ORANGE_SPELLINGS = {(2, 2): ("PUBLICATIONS",)}
+
+
+def chapter_title_orange_spelling(title, chapter_no, option):
+    """ชื่อบทนี้เป็นแบบที่เจ้าของให้แจ้งส้มแทนแดงไหม (CHAPTER_TITLE_ORANGE_SPELLINGS) — ตรงตัวหลัง norm"""
+    return norm(title or "") in {norm(s) for s in CHAPTER_TITLE_ORANGE_SPELLINGS.get((option, chapter_no), ())}
 
 
 # ระดับความตรงกับประกาศ — ตรงเป๊ะ > ตัวสะกดที่คู่มือยอมรับ > ไม่ตรงเลย
@@ -10710,7 +10860,7 @@ def front_section_kind(page_text):
         # หัวข้อสารบัญยอมให้ตัดเลขหน้าได้เสมอ และยอมให้มีคำว่า "(ต่อ)" ต่อท้ายด้วย
         if nl in N_TOC or bare[j] in N_TOC or is_toc_heading(tls[j]):
             return "toc", soft(tls[j])
-        if nl in N_LISTS or al in N_LISTS:
+        if nl in N_LISTS or al in N_LISTS or nl in LIST_HEADING_SINGULAR or al in LIST_HEADING_SINGULAR:
             return "list", soft(tls[j])
     return "", ""
 
@@ -11072,6 +11222,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     front_limit = min(n, 20)
     sig_pages, abs_th_pages, abs_en_pages, ack_pages, toc_pages, list_pages = [], [], [], [], [], []
     toc_heading_wrong = []      # (ดัชนีหน้า, หัวข้อที่เล่มพิมพ์) เมื่อไม่ใช่ TABLE OF CONTENTS
+    list_heading_typos = []     # (ดัชนีหน้า, หัวข้อที่เล่มพิมพ์, หัวข้อตาม template) หน้า LIST OF … เอกพจน์ (1.25)
     for i in range(front_limit):
         kind, heading = front_section_kind(pages[i])
         if kind == "signature":
@@ -11090,6 +11241,11 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 toc_heading_wrong.append((i, heading))
         elif kind == "list":
             list_pages.append(i)
+            # หัวข้อเอกพจน์ (อัปเดต 1.25) — ส้มรอยืนยัน แบบหัวข้อ LIST OF … ในสารบัญสะกดผิด (1.21.2) · หน้านี้ยังนับเป็น
+            # หน้ารายการ (ลำดับส่วนนำ เลขหน้าในสารบัญ) เหมือนหัวข้อที่สะกดถูก
+            _canonical = LIST_HEADING_SINGULAR.get(norm(_strip_toc_page_number(heading)))
+            if _canonical:
+                list_heading_typos.append((i, _strip_toc_page_number(heading).strip(), _canonical))
 
     abs_th_idx = abs_th_pages[0] if abs_th_pages else None
     abs_en_idx = abs_en_pages[0] if abs_en_pages else None
@@ -11464,6 +11620,9 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     # แล้วฟ้องแดงรัวทั้งเล่ม (เล่มที่ 3 คู่กับ eThesis คนอื่น: แดง 49 ข้อ)
     option = resolve_option(body_ch, approved if same_student else None, chapters_mode)
     enforced_chapters = CANONICAL_ENFORCED_COUNT.get(option, 0)
+    # ข้อ Turnitin เกินเกณฑ์ของเล่มรูปแบบ 2 มีบรรทัด (3) เพิ่ม (อัปเดต 1.25) — รูปแบบจากข้อมูลอนุมัติ ไม่มีค่าใช้ที่อ่านจากเล่ม
+    book_format = turnitin_book_format(approved if same_student else None, body_ch)
+    _add_turnitin_format2_step(rep, book_format)
 
     # มีแค่เลขบท = ข้อเดียว (เจ้าของ 31 ต.ค. 2569) · บางบทมีชื่อบางบทไม่มี บอกว่าบทไหน · บทพวกนี้อยู่ในสารบัญแล้ว ไม่นับว่าขาด
     _toc_bare_numbers = {number for number, _printed in toc_bare}
@@ -11587,6 +11746,11 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
         rep.add("RED", "front_matter", f"สารบัญ ({page_ref(toc_idx)})",
                 f'หัวข้อหน้าสารบัญเขียนว่า "{printed_heading}"',
                 f'ต้องแก้เป็น "{TOC_HEADING_CANONICAL}"', "", "FRONT.TOC")
+    for list_idx, printed_heading, canonical in list_heading_typos:
+        rep.add(TOC_HEADING_SPELLING_ZONE, "front_matter", page_ref(list_idx),
+                found_with_diff(f'หัวข้อหน้านี้เขียนว่า "{printed_heading}"', analyze_diff(printed_heading, canonical)),
+                f'หัวข้อหน้านี้ต้องเป็น "{canonical}" ตาม template', f'แก้หัวข้อเป็น "{canonical}"',
+                "FRONT.TOC_HEADING_SPELLING")
 
     # หัวข้อระดับหลักในสารบัญต้องเป็นตัวหนา (ไม่บังคับหัวข้อย่อย 1.1, 1.2, ...)
     toc_scan_pages = toc_page_indices
@@ -11727,7 +11891,10 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 # ชื่อเดียวกันทั้งสองที่ (หรือผิดที่เดียว) — ชี้จุดต่างให้ด้วย
                 bad = toc_bad or body_bad
                 found = mismatch_detail("ชื่อบท", bad[1], expected_title)
-            rep.add("RED", part, where, found,
+            # "PUBLICATIONS" (บทที่ 2 รูปแบบ 2) = ส้ม ถ้อยคำเดิม (อัปเดต 1.25) — ทุกฝั่งที่ผิดต้องเป็นแบบนี้
+            soft_spelling = all(chapter_title_orange_spelling(title, cn, option)
+                                for title, bad in ((toc_title, toc_bad), (body_title, body_bad)) if bad)
+            rep.add("ORANGE" if soft_spelling else "RED", part, where, found,
                     f'ตามประกาศ 2569 ควรเป็น "{expected_title}"',
                     "แก้ชื่อบทให้ตรงประกาศ" + (" ทั้งในสารบัญและในเนื้อหา" if both else ""),
                     rule_id)
@@ -11827,7 +11994,11 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 bio_page = i
                 bio_heading = l
                 last_major = ("BIO", i)
-            if any(nl.startswith(w) for w in N_APPENDIX):
+            # หัวข้อภาคผนวก = หน้าตาเป็นหัวข้อ (is_appendix_heading) และอยู่หลังหน้าแรกของบทสุดท้าย (อัปเดต 1.25 เจ้าของ
+            # "ไม่ควรอ่านผิด") — ภาคผนวกอยู่หลังเนื้อหาเสมอ บรรทัด "ภาคผนวก ง." ที่ตัดบรรทัดกลางย่อหน้าในบทก่อนบทสุดท้าย
+            # (เล่มจริง) หน้าตาเหมือนหัวข้อทุกอย่าง จึงต้องดูตำแหน่งด้วย · เกณฑ์เดียวกันทั้ง has_appendix_body / appendix_pages /
+            # appendix_page (ลำดับส่วนท้ายเล่ม สารบัญ) / last_major
+            if i > last_chapter_idx and is_appendix_heading(l):
                 has_appendix_body = True
                 appendix_pages.append(i)
                 appendix_page = i if appendix_page is None else appendix_page
@@ -11877,7 +12048,9 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
         end_sections.append(("ประวัติผู้วิจัย", bio_page))
         actual_end = sorted(end_sections, key=lambda item: item[1])
         if [n for n, _i in actual_end] != [n for n, _i in end_sections]:
-            rep.add("RED", "end_matter", "ส่วนท้ายเล่ม",
+            # ส้ม (รอยืนยัน) ไม่ใช่แดง — เจ้าของ 3 ธ.ค. 2569 "ให้เจ้าหน้าที่ตัดสินดีกว่า (ส้ม) แต่ทั้งนี้ ก็ไม่ควรอ่านผิด" (อัปเดต 1.25)
+            # ข้ออื่นของ END.STRUCTURE (ไม่พบรายการอ้างอิง/ประวัติ หัวข้อผิด) และ FRONT.ORDER ยังแดงเหมือนเดิม
+            rep.add("ORANGE", "end_matter", "ส่วนท้ายเล่ม",
                     "ลำดับที่พบ: " + _ORDER_JOIN.join(
                         f"{name} ({order_ref(idx)})" for name, idx in actual_end),
                     "ลำดับที่ต้องเป็น: " + _ORDER_JOIN.join(
@@ -12912,7 +13085,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     _p("สรุปผล")
     return check_result(
         rep,
-        {"document_type": doc_type, "option": option, "chapters_mode": chapters_mode,
+        {"document_type": doc_type, "option": option, "chapters_mode": chapters_mode, "book_format": book_format,
          "n_pages": n, "approved_data": bool(approved), "front_label_style": front_label_style,
          # ข้อรายชื่อกรรมการที่เจ้าหน้าที่ติ๊ก (อัปเดต 1.5) ต้องบอกหน้าและรายชื่อที่ได้รับอนุมัติ
          # ลำดับเดียวกับภาพในขั้นที่ 1 (signature_preview) — แผ่นสแกนก็เป็นภาพหน้าลงนามในขั้นนั้นด้วย

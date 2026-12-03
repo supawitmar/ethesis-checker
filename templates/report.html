@@ -929,6 +929,9 @@ var TR = [
   // อัปเดต 1.22.1: หนึ่งหน้า = "<ตำแหน่ง> ใช้ตัวหนาไม่ตรงตาม template" + ข้อย่อย "- <ส่วนที่ผิด>: เปลี่ยนเป็น…"
   [/^ใช้ตัวหนาไม่ตรงตาม template$/g, 'The bold formatting does not match the template'],
   [/^(.+) ใช้ตัวหนาไม่ตรงตาม template$/g, '$1: the bold formatting does not match the template'],
+  // อัปเดต 1.25: หน้าบทคัดย่อแจ้งทั้งหน้าข้อเดียว (ต้องมาก่อนข้อย่อยทั่วไป)
+  [/^- หน้าบทคัดย่อต้องไม่มีตัวหนา: เปลี่ยนทั้งหน้าเป็นตัวธรรมดา$/g,
+   '- The abstract page must have no bold text: change the whole page to regular (not bold)'],
   [/^- (.+): เปลี่ยนเป็นตัวหนา$/g, '- $1: change to bold'],
   [/^- (.+): เปลี่ยนเป็นตัวธรรมดา$/g, '- $1: change to regular (not bold)'],
   [/^ข้อความทั้งหน้า$/g, 'All text on the page'],
@@ -966,6 +969,11 @@ var TR = [
   // อัปเดต 1.14: บรรทัดชื่อปริญญาเล่มไทยไม่มีคำว่า "ปริญญา" นำหน้า (FORM.DEGREE_PREFIX)
   [/^บรรทัดชื่อปริญญาไม่มีคำว่า "ปริญญา" นำหน้า: ("[^"]*")$/g, 'The degree line does not start with the word "ปริญญา" (degree): $1'],
   [/^บรรทัดนี้ต้องเป็น ("[^"]*") ตาม template$/g, 'This line must read $1, as in the template'],
+  // อัปเดต 1.25: หน้า LIST OF … ที่หัวข้อเป็นเอกพจน์
+  [/^หัวข้อหน้านี้ต้องเป็น ("[^"]*") ตาม template$/g, 'The heading on this page must read $1, as in the template'],
+  [/^แก้หัวข้อเป็น ("[^"]*")$/g, 'Change the heading to $1'],
+  [/^หัวข้อหน้านี้เขียนว่า ("[^"]*") (ต่างที่ .+)$/g, 'The heading on this page reads $1; $2'],
+  [/หัวข้อหน้านี้เขียนว่า ("[^"]*")/g, 'The heading on this page reads $1'],
   [/^เติมคำว่า "ปริญญา" หน้าชื่อปริญญา$/g, 'Add the word "ปริญญา" (degree) before the degree name'],
   [/^ไม่มีคำว่า "ปริญญา" นำหน้า: (.+)$/g, 'No word "ปริญญา" (degree) before the degree name: $1'],
   // อัปเดต 1.17.3: เล่มอังกฤษขาด "for the degree of" หน้าชื่อปริญญา (FORM.DEGREE_PREFIX กติกาเดียวกัน)
@@ -1776,6 +1784,7 @@ var TR = [
    'pages with no page number (sheets $1 to $2 of the file, $3 pages)'],
   [/^(หน้า.+) ถึง (หน้า.+) \((\d+) หน้า\)$/g, '$1 to $2 ($3 pages)'],
   [/^หน้าลงนาม (\d+) คณบดีคณะ \(หน้าไม่ระบุเลข \(แผ่นที่ (\d+) ของไฟล์\)\)$/g, 'Signature page $1 faculty dean box (page with no page number (sheet $2 of the file))'],
+  [/^หน้าลงนาม (\d+) คณบดีบัณฑิตวิทยาลัย \(หน้าไม่ระบุเลข \(แผ่นที่ (\d+) ของไฟล์\)\)$/g, 'Signature page $1 graduate studies dean box (page with no page number (sheet $2 of the file))'],
   [/^สารบัญ \(หน้าไม่ระบุเลข \(แผ่นที่ (\d+) ของไฟล์\)\) กับบทที่ (\d+) \(หน้าไม่ระบุเลข \(แผ่นที่ (\d+) ของไฟล์\)\)$/g,
    'Table of contents (page with no page number (sheet $1 of the file)) vs chapter $2 (page with no page number (sheet $3 of the file))'],
   [/^สารบัญ \(หน้าไม่ระบุเลข \(แผ่นที่ (\d+) ของไฟล์\)\) กับบทที่ (\d+) \(หน้า ([^\s()]+)\)$/g,
@@ -1897,6 +1906,7 @@ var TR = [
   [/หน้าอาจารย์ที่ปรึกษา/g, 'Advisory committee page'],
   [/หน้ากรรมการสอบ/g, 'Examination committee page'],
   [/ ประธานหลักสูตร \(หน้า/g, ' program director box (page'],
+  [/ คณบดีบัณฑิตวิทยาลัย \(หน้า/g, ' graduate studies dean box (page'],
   [/ คณบดีคณะ \(หน้า/g, ' faculty dean box (page'],
   [/ — คณบดี/g, ' — Dean'],
   [/พบกรรมการที่มีชื่อ (\d+) คนบนหน้าลงนาม/g, 'Found $1 named committee members on the signature page'],
@@ -2029,6 +2039,8 @@ var TR = [
    '$1Revise the overlapping content and run Turnitin again so that the overall similarity score for the main content (the abstract and Chapter 1 to the last chapter) does not exceed $2%.'],
   [/^(\(\d+\) )?แนบไฟล์ผลตรวจ Turnitin ฉบับใหม่ โดยไฟล์ต้องมีทั้งหน้าปก \(Cover page\) และหน้า Overall Similarity$/g,
    '$1Submit a new Turnitin report that includes both the cover page and the Overall Similarity page.'],
+  // อัปเดต 1.25: เล่มรูปแบบ 2 มีบรรทัด (3) ท้ายข้อ
+  [/^(\(\d+\) )?ไม่ต้องใช้บทที่ 2 ในการตรวจ$/g, '$1Chapter 2 does not need to be included in the check.'],
   [/^กรณีที่ไม่สามารถปรับแก้ไขร้อยละการคัดลอกได้ กรุณาติดต่อหอสมุดฯ เพื่อขอยกเว้น \(Exclude\) คำที่เป็นคำศัพท์เฉพาะได้$/g,
    'If you cannot reduce the similarity percentage, please contact the Library to request that specific technical terms be excluded.'],
   [/^ไฟล์ผลตรวจ Turnitin ที่ส่งต้องมีทั้งหน้าปก \(Cover page\) และหน้า Overall Similarity และค่า Overall Similarity ของเนื้อหาหลัก \(บทคัดย่อ และบทที่ 1 ถึงบทสุดท้าย\) ต้องไม่เกิน (\d+)%$/g,
@@ -2091,6 +2103,33 @@ var TR = [
   [/^ให้ระบุเฉพาะเลขหน้าแรกของหัวข้อนั้น ๆ$/g, 'Give only the first page number of each section'],
   [/^สารบัญ \(หน้า (\S+)\)$/g, 'Table of contents (page $1)'],
   // อัปเดต 1.7: ชื่อหลักสูตรเต็มในช่องประธานหลักสูตร
+  // อัปเดต 1.25: ช่องลงนามแถวล่างหายทั้งช่อง (ต้องมาก่อนกฎชื่อช่องทั่วไป)
+  [/^ไม่พบช่องลงนามของคณบดีบัณฑิตวิทยาลัย \(มุมล่างซ้าย\) และประธานหลักสูตร \(มุมล่างขวา\) บนหน้านี้$/g,
+   'This page has no signature box for the graduate studies dean (bottom left) or the programme chair (bottom right)'],
+  [/^ไม่พบช่องลงนามของคณบดีบัณฑิตวิทยาลัย \(มุมล่างซ้าย\) และคณบดีคณะ \(มุมล่างขวา\) บนหน้านี้$/g,
+   'This page has no signature box for the graduate studies dean (bottom left) or the faculty dean (bottom right)'],
+  [/^ไม่พบช่องลงนามของคณบดีบัณฑิตวิทยาลัย \(มุมล่างซ้าย\) บนหน้านี้$/g,
+   'This page has no signature box for the graduate studies dean (bottom left)'],
+  [/^ไม่พบช่องลงนามของประธานหลักสูตร \(มุมล่างขวา\) บนหน้านี้$/g,
+   'This page has no signature box for the programme chair (bottom right)'],
+  [/^หน้าลงนาม (\d) ต้องมีช่องลงนามของคณบดีบัณฑิตวิทยาลัยและประธานหลักสูตร ตาม template$/g,
+   'Signature page $1 must have signature boxes for the graduate studies dean and the programme chair, as in the template'],
+  [/^หน้าลงนาม (\d) ต้องมีช่องลงนามของคณบดีบัณฑิตวิทยาลัยและคณบดีคณะ ตาม template$/g,
+   'Signature page $1 must have signature boxes for the graduate studies dean and the faculty dean, as in the template'],
+  [/^หน้าลงนาม (\d) ต้องมีช่องลงนามของคณบดีบัณฑิตวิทยาลัย ตาม template$/g,
+   'Signature page $1 must have a signature box for the graduate studies dean, as in the template'],
+  [/^หน้าลงนาม (\d) ต้องมีช่องลงนามของประธานหลักสูตร ตาม template$/g,
+   'Signature page $1 must have a signature box for the programme chair, as in the template'],
+  [/^เพิ่มช่องคณบดีบัณฑิตวิทยาลัยที่มุมล่างซ้าย และช่องประธานหลักสูตรที่มุมล่างขวาตาม template$/g,
+   'Add the graduate studies dean box at the bottom left and the programme chair box at the bottom right, as in the template'],
+  [/^เพิ่มช่องคณบดีบัณฑิตวิทยาลัยที่มุมล่างซ้าย และช่องคณบดีคณะที่มุมล่างขวาตาม template$/g,
+   'Add the graduate studies dean box at the bottom left and the faculty dean box at the bottom right, as in the template'],
+  [/^เพิ่มช่องคณบดีบัณฑิตวิทยาลัยที่มุมล่างซ้ายตาม template$/g, 'Add the graduate studies dean box at the bottom left, as in the template'],
+  [/^เพิ่มช่องประธานหลักสูตรที่มุมล่างขวาตาม template$/g, 'Add the programme chair box at the bottom right, as in the template'],
+  // ทางสำรองทั้งบรรทัดของข้อเดียวกัน (ชุดช่องอื่น) — ข้อความที่ระบบสร้างจริงแมตช์กฎเต็มประโยคข้างบนก่อนเสมอ
+  [/^ไม่พบช่องลงนามของ(.+) บนหน้านี้$/g, 'This page has no signature box for $1'],
+  [/^(.+) ต้องมีช่องลงนามของ(.+) ตาม template$/g, '$1 must have a signature box for $2, as in the template'],
+  [/^เพิ่มช่อง(.+)ตาม template$/g, 'Add the box for $1, as in the template'],
   [/^ช่องประธานหลักสูตร \(มุมล่างขวา\) ระบุชื่อหลักสูตรผิด$/g,
    'The programme director box (bottom right) shows the wrong programme name'],
   // อัปเดต 1.17.3: บอกว่าช่องขวาเขียนว่าอะไร (+ จุดต่าง ถ้ามี แปลด้วยกฎ "ต่างที่ …" เดิม)
