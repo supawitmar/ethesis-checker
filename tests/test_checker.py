@@ -16892,3 +16892,71 @@ class Update1252SignaturePagesFollowPageOrder(unittest.TestCase):
         self.assertIn("_check_signature_boxes(", source)
         self.assertEqual("program_head",
                          checker_module.signature_box_of("หน้าลงนาม 1 ประธานหลักสูตร (หน้า i)", [0, 1]))
+
+
+class Update1253AckUppercaseName(unittest.TestCase):
+    """ชื่อผู้เขียนท้ายกิตติกรรมประกาศพิมพ์ตัวใหญ่ทั้งหมด = ผ่าน (อัปเดต 1.25.3 เจ้าของ 3 ธ.ค. 2569 "มันมีชื่อนักศึกษานะ
+    แค่มันเป็นตัวพิมพ์ใหญ่ แต่ก็มี ดังนั้นต้องไม่ผิดสิ") · ข้อมูลสมมุติ"""
+
+    BOOK = Update118AcknowledgementsOverOnePage
+
+    def _author_items(self, ack_line):
+        pages = self.BOOK()._book(1)
+        ack = pages[3]
+        self.assertIn("ACKNOWLEDGEMENTS", ack)
+        pages[3] = ack.replace(self.BOOK.NAME, ack_line)
+        issues = self.BOOK._issues(pages, {"student_name": f"Mr. {self.BOOK.NAME}"})
+        return [i for i in issues if i.get("rule_id") == "FRONT.ACK_AUTHOR"]
+
+    def test_an_all_capital_name_passes(self):
+        self.assertEqual([], self._author_items(self.BOOK.NAME.upper()))
+        self.assertEqual([], self._author_items(self.BOOK.NAME.lower()))
+        self.assertEqual([], self._author_items(self.BOOK.NAME))
+
+    def test_a_missing_name_is_still_red(self):
+        [item] = self._author_items("The made-up author")
+        self.assertEqual("RED", item["zone"])
+        self.assertEqual("ไม่พบชื่อผู้เขียนในส่วนท้ายของกิตติกรรมประกาศ", str(item["found"]))
+
+
+class Update1253QualificationIsNeverAName(unittest.TestCase):
+    """คุณวุฒิ (PH.D. ฯลฯ ทุกตัวพิมพ์) ไม่นับเป็นชื่อกรรมการ แม้อยู่ช่องแรกของบรรทัด (อัปเดต 1.25.3 เจ้าของ 3 ธ.ค. 2569
+    "PH.D ก็เป็นคุณวุฒิที่ถูก" · "รายชื่อก็ไม่ตรง บฑ.1 นะเช็คใหม่") — เล่มจริงพิมพ์ "PH.D., ชื่อ, PH.D., ชื่อ, …" · ชื่อสมมุติ"""
+
+    BLOCK = ("PH.D., ALPHA EXAMPLE, PH.D., BRAVO EXAMPLE, PH.D., CHARLIE EXAMPLE, PH.D., DELTA EXAMPLE")
+    PAGE = "MADE-UP TITLE\nM.Sc. (MADE-UP STUDIES)\nTHESIS ADVISORY COMMITTEE: " + BLOCK + "\nABSTRACT\nMade-up text."
+    NAMES = ["ALPHA EXAMPLE", "BRAVO EXAMPLE", "CHARLIE EXAMPLE", "DELTA EXAMPLE"]
+
+    def test_a_leading_qualification_is_not_a_name(self):
+        names, _degrees = checker_module.split_abstract_committee(self.BLOCK)
+        self.assertEqual(self.NAMES, [n.strip() for n in names])
+        people = checker_module.abstract_committee_people(self.BLOCK)
+        self.assertEqual(self.NAMES, [n for n, _q in people])
+        self.assertEqual(["DELTA EXAMPLE"], [n for n, quals in people if not quals])
+        for case in ("Ph.D.", "ph.d.", "M.D.", "ปร.ด."):
+            names, _d = checker_module.split_abstract_committee(f"{case}, ALPHA EXAMPLE, {case}")
+            self.assertEqual(["ALPHA EXAMPLE"], [n.strip() for n in names], case)
+        # คุณวุฒิต่อจากคุณวุฒิอีกตัวเหมือนเดิม
+        names, _d = checker_module.split_abstract_committee("ALPHA EXAMPLE, M.D., PH.D., BRAVO EXAMPLE, PH.D.")
+        self.assertEqual(["ALPHA EXAMPLE", "BRAVO EXAMPLE"], [n.strip() for n in names])
+        # ตัวย่อไม่มีจุดช่องแรกยังเป็นไปตามกฎ 1.22 (นับเฉพาะต่อจากคุณวุฒิ)
+        self.assertEqual("FRCOST", checker_module.abstract_committee_people("FRCOST, ALPHA EXAMPLE, Ph.D.")[0][0])
+
+    def _report(self, approved_count):
+        committees = {"advisory": [{"name": f"กรรมการสมมุติ {k}", "role": ""} for k in range(approved_count)]}
+        rep = Report()
+        _check_abstract_committees(rep, committees, [0], [], [self.PAGE], lambda i: "หน้า iv")
+        return rep
+
+    def test_only_the_last_name_has_no_qualification(self):
+        rep = self._report(4)
+        found = [i["found"] for i in rep.zones["RED"] if "ไม่มีคุณวุฒิต่อท้าย" in i["found"]]
+        self.assertEqual(['ชื่อกรรมการไม่มีคุณวุฒิต่อท้าย: "DELTA EXAMPLE"'], found)
+
+    def test_the_count_is_compared_with_the_advisory_form(self):
+        self.assertTrue(checker_module.committee_read_is_trustworthy(self.NAMES))
+        rep = self._report(2)
+        found = [i["found"] for i in rep.zones["RED"] if "บฑ.1" in i["found"]]
+        self.assertEqual(["รายชื่อเกินจากที่ได้รับอนุมัติใน บฑ.1: หน้านี้มี 4 ชื่อ แต่อนุมัติไว้ 2 ชื่อ"], found)
+        # จำนวนตรง = ไม่มีข้อจำนวน
+        self.assertEqual([], [i for i in self._report(4).zones["RED"] if "บฑ.1" in i["found"]])

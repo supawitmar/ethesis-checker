@@ -4238,7 +4238,6 @@ def _scan_abstract_committee(block):
                        และเล่มคั่นด้วยอะไรอยู่ — เล่มจริงใช้จุดแทนจุลภาค)
     """
     expect_name = True
-    seen_name = False
     last_kind = None
     tokens = [t for t in _committee_tokens(block) if t]
     for at, tok in enumerate(tokens):
@@ -4246,7 +4245,11 @@ def _scan_abstract_committee(block):
             # คุณวุฒิตัวที่ 2 ของคนเดิม (เช่น "..., M.D., Ph.D., ชื่อคนถัดไป, ...")
             # ไม่ใช่ชื่อคนใหม่ ถ้านับผิดจะเลื่อนสลับ ชื่อ/คุณวุฒิ ไปทั้งชุด
             # ตัวย่อไม่มีจุดตามรายการ ("MD., FRCOST") นับเฉพาะเมื่อช่องก่อนหน้าเป็นคุณวุฒิ (อัปเดต 1.22)
-            if seen_name and (_is_degree_only(tok) or (last_kind == "degree" and _is_undotted_degree(tok))):
+            # คุณวุฒิล้วนไม่ใช่ชื่อคนไม่ว่าอยู่ตรงไหน รวมช่องแรกของบรรทัด (อัปเดต 1.25.3 เจ้าของ 3 ธ.ค. 2569 "PH.D ก็เป็นคุณวุฒิที่ถูก")
+            # — เล่มจริงพิมพ์ "PH.D., ชื่อ, PH.D., ชื่อ, …" เดิมนับ "PH.D." ตัวแรกเป็นชื่อ ได้แดง 'ไม่มีคุณวุฒิต่อท้าย: "PH.D."'
+            # และรายชื่ออ่านไม่น่าเชื่อถือ จึงไม่เทียบจำนวนกับ บฑ.1 · คุณวุฒิก่อนชื่อแรกไม่เป็นของใคร (abstract_committee_people ข้ามไป)
+            # ตัวย่อไม่มีจุด ("FRCOST") ยังนับเฉพาะต่อจากคุณวุฒิตามกฎ 1.22
+            if _is_degree_only(tok) or (last_kind == "degree" and _is_undotted_degree(tok)):
                 yield "degree", tok, False
                 last_kind = "degree"
                 continue
@@ -4260,12 +4263,10 @@ def _scan_abstract_committee(block):
                 dg = tok[tail_at:].strip()
                 yield "name", nm, False
                 yield "degree", dg, (tok, f"{_drop_separator_dot(nm)}, {dg}")
-                seen_name = True
                 expect_name = True
                 last_kind = "degree"
                 continue
             yield "name", tok, False
-            seen_name = True
             expect_name = False
             last_kind = "name"
             continue
@@ -12501,18 +12502,16 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 # ชื่อต้องสะกดตรงทุกตัวรวมวรรณยุกต์/สระ/ำ (เจ้าหน้าที่สั่ง 6 ต.ค. 2569) — ดู spelling_key
                 exact_at_end = spelled_in(expected_ack_name, ack_tail_text)
                 name_elsewhere = spelled_in(expected_ack_name, ack_full_text)
-                wrong_case = False
                 if not exact_at_end and norm(expected_ack_name) in norm(ack_tail_text):
                     # ชื่อครบทุกตัวอักษรแต่วรรณยุกต์/สระ/ำ ไม่ตรง — ยกที่พิมพ์จริงมาชี้จุดต่าง ไม่ใช่บอกว่า "ไม่พบชื่อ"
                     misspelled_at_end = _closest_run(ack_tail_text, expected_ack_name)
             else:
-                exact_at_end = expected_ack_name in ack_tail_text
-                name_elsewhere = expected_ack_name in ack_full_text
-                wrong_case = expected_ack_name.casefold() in ack_tail_text.casefold()
+                # ชื่อตรงแบบไม่สนตัวพิมพ์ = ผ่าน (อัปเดต 1.25.3 เจ้าของ 3 ธ.ค. 2569 "มันมีชื่อนักศึกษานะ แค่มันเป็นตัวพิมพ์ใหญ่
+                # แต่ก็มี ดังนั้นต้องไม่ผิดสิ" — เดิมแดง "พบชื่อผู้เขียนท้ายกิตติกรรมประกาศ แต่ตัวพิมพ์ไม่ตรงรูปแบบ")
+                exact_at_end = expected_ack_name.casefold() in ack_tail_text.casefold()
+                name_elsewhere = expected_ack_name.casefold() in ack_full_text.casefold()
             if not exact_at_end:
-                if wrong_case:
-                    found_ack = f"พบชื่อผู้เขียนท้ายกิตติกรรมประกาศ แต่ตัวพิมพ์ไม่ตรงรูปแบบ: {ack_tail_text[-120:]}"
-                elif misspelled_at_end:
+                if misspelled_at_end:
                     found_ack = found_with_diff(
                         f'ชื่อผู้เขียนท้ายกิตติกรรมประกาศเขียนว่า "{misspelled_at_end}"',
                         analyze_diff(misspelled_at_end, expected_ack_name))
