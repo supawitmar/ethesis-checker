@@ -11,6 +11,7 @@ import re
 import difflib
 import datetime
 import threading
+import unicodedata
 from collections import namedtuple
 from pathlib import Path
 import pdfplumber
@@ -1027,10 +1028,13 @@ class BottomText(str):
     "Dean Faculty of Graduate Studies" เสมอ ค้นทั้งแถวจึงแยกไม่ออก · เป็น str เดิมทุกอย่าง ผู้เรียกเดิมไม่ต้องแก้
     """
     right = ""
+    # ชื่อคนในช่องล่างขวา (แถวชื่อหลังเส้นประเส้นสุดท้าย) — ขั้นที่ 1 ติ้กช่องนี้ให้เฉพาะเมื่อมีชื่อจริง (อัปเดต 1.23)
+    right_name = ""
 
-    def __new__(cls, text, right=""):
+    def __new__(cls, text, right="", right_name=""):
         obj = super().__new__(cls, text)
         obj.right = right
+        obj.right_name = right_name
         return obj
 
 
@@ -1202,7 +1206,11 @@ def signature_committee_slots(pdf_page):
     by_column = band_text([w for w in band if float(w['x0']) < mid]) + ' ' + \
                 band_text([w for w in band if float(w['x0']) >= mid])
     right = band_text(_right_box_words(band, mid))
-    return members, member_quals, BottomText((reading + '\n' + by_column).strip(), right.strip()), member_raw
+    # ชื่อในช่องล่างขวา = แถวชื่อแถวสุดท้าย (หลังเส้นประเส้นสุดท้าย — แถวเดียวกับที่ตัดทิ้งจากกรรมการข้างบน) (อัปเดต 1.23)
+    # ข้อความ right เริ่มใต้แถวกรรมการแถวที่ 5 เล่มจริงบางเล่มจึงไม่มีบรรทัดชื่อของช่องนี้อยู่ในนั้น
+    right_name = name_cell(name_rows[-1], qual_rows[-1], left=False)[0] if name_rows else ''
+    return members, member_quals, BottomText((reading + '\n' + by_column).strip(), right.strip(),
+                                             right_name.strip()), member_raw
 
 
 # ช่องว่างระหว่างช่องล่างซ้ายกับช่องล่างขวาในบรรทัดเดียวกัน (pt) — ช่องว่างระหว่างคำปกติไม่กี่ pt
@@ -3243,6 +3251,133 @@ def _check_committees(rep, committees, sig_pages, pages, pdf_path, page_ref,
             f"{page_label} ", f" ({page_ref(idx)})")
 
     return handled_any
+
+
+# ---------- ขั้นที่ 1: ติ้ก "ตรวจแล้ว" ให้เอง (อัปเดต 1.23 เจ้าของ "ทำเลย" 3 ธ.ค. 2569) ----------
+# ติ้กเป็นแค่ค่าเริ่มต้น เจ้าหน้าที่เอาออกได้ · ไม่ติ้ก "รายชื่อไม่ถูกต้อง"/"รายชื่อไม่ครบ" ให้เอง และไม่เพิ่มข้อในรายงาน
+# (รายงานยังนับจำนวนอย่างเดียวตาม _report_committee_count) · เทียบไม่ได้ = หน้าขั้นที่ 1 เหมือนเดิมทุกอย่าง
+PRECHECK_NAMES_MATCH = "ระบบเทียบชื่อกับ {form} แล้ว ตรงกันทุกชื่อและลำดับ"
+PRECHECK_NAMES_COUNT = "จำนวนชื่อในเล่มไม่เท่ากับ {form}"
+PRECHECK_NAMES_ORDER = "ลำดับที่ {order} ในเล่มไม่ตรงกับ {form}"
+PRECHECK_HEAD_OK = "ระบบเช็กแล้ว: มีชื่อและตำแหน่งถูกต้อง (ไม่ได้เทียบว่าเป็นผู้ดำรงตำแหน่งปัจจุบัน)"
+_ZERO_WIDTH = re.compile('[\u200b-\u200d\u2060\ufeff]')
+
+
+def committee_name_key(name):
+    """ชื่อกรรมการสำหรับเทียบ "ตรงตัว" กับ บฑ. — ไม่ใช่ fuzzy
+
+    ตัดตำแหน่งวิชาการ/คำนำหน้า (_strip_committee_title) และคุณวุฒิท้ายชื่อ (committee_name_for_case)
+    แล้วตัดช่องว่างทั้งหมด (วรรณยุกต์ที่หลุดเป็นคำของตัวเอง "สุภาภรณ ์") · NFC (เรียงสระบน-ล่าง/วรรณยุกต์) ·
+    สระอำทุกแบบเป็น ำ ตัวเดียว (fold_sara_am) · ตัวพิมพ์เล็ก-ใหญ่ไม่นับ
+    """
+    core = committee_name_for_case(_ZERO_WIDTH.sub("", name or ""))
+    core = unicodedata.normalize("NFC", fold_sara_am(unicodedata.normalize("NFC", core)))
+    return re.sub(r"\s+", "", core).casefold()
+
+
+def _names_script(names):
+    """อักษรของรายชื่อทั้งชุด — "thai" ทุกชื่อเป็นอักษรไทยล้วน · "latin" ละตินล้วน · '' ปนกันหรือไม่มีชื่อ"""
+    if not names:
+        return ""
+    thai = [bool(re.search(r"[ก-๙]", n or "")) for n in names]
+    latin = [bool(re.search(r"[A-Za-z]", n or "")) for n in names]
+    if all(thai) and not any(latin):
+        return "thai"
+    if all(latin) and not any(thai):
+        return "latin"
+    return ""
+
+
+def committee_auto_tick(read_names, expected, form):
+    """เทียบรายชื่อบนหน้าลงนามกับ บฑ. ในขั้นที่ 1 — คืน (สถานะ, ข้อความใต้ช่อง)
+
+    "match"    = จำนวนเท่ากันและทุกชื่อตรงกันตามลำดับ (committee_name_key) → ติ้ก "ตรวจแล้ว" ให้
+    "mismatch" = อักษรเดียวกัน อ่านชัด แต่จำนวนหรือบางลำดับไม่ตรง → ไม่ติ้ก บอกลำดับที่ไม่ตรงเป็นคำใบ้
+    ""         = เทียบไม่ได้: คนละอักษร (เล่มอังกฤษ + รายชื่อไทยจาก MIS) อ่านไม่ชัด (committee_read_is_trustworthy
+                 ตัวเดียวกับที่รายงานใช้นับจำนวน) หรือไม่มีข้อมูล บฑ.
+    """
+    want = [n for n in _committee_names(expected or []) if (n or "").strip()]
+    got = list(read_names or [])
+    if not want or not got:
+        return "", ""
+    script = _names_script([committee_name_for_case(n) for n in got])
+    if not script or script != _names_script([committee_name_for_case(n) for n in want]):
+        return "", ""
+    if not committee_read_is_trustworthy(got):
+        return "", ""
+    if len(got) != len(want):
+        return "mismatch", PRECHECK_NAMES_COUNT.format(form=form)
+    differ = [str(k) for k, (book, approved) in enumerate(zip(got, want), start=1)
+              if committee_name_key(book) != committee_name_key(approved)]
+    if differ:
+        return "mismatch", PRECHECK_NAMES_ORDER.format(order=", ".join(differ), form=form)
+    return "match", PRECHECK_NAMES_MATCH.format(form=form)
+
+
+def head_box_has_name(bottom_text):
+    """ช่องล่างขวามีชื่อคนจริง — ไม่ใช่ช่องว่าง เส้นประ ข้อความ template ("ตำแหน่งทางวิชาการและชื่อ นามสกุล") หรือคำตำแหน่ง"""
+    name = _sig_clean_name(getattr(bottom_text, "right_name", "") or "")
+    core = committee_name_for_case(name or "")
+    return bool(core) and bool(_NAME_HAS_LETTER.search(core)) and _looks_like_person_name(core)
+
+
+def head_box_auto_tick(kind, heading_kind, bottom_text, approved, expected):
+    """ช่องล่างขวาของหน้าลงนาม (ประธานหลักสูตร / คณบดี-ผู้อำนวยการ) ผ่านครบ → ติ้ก "ตรวจแล้ว" ให้
+
+    ใช้ฟังก์ชันและเงื่อนไขชุดเดียวกับรายงาน (_check_committees / _check_signature_heads_without_committees)
+    ลงใน Report เปล่า: ตำแหน่งต้องตรวจได้ (หัวข้อบนหน้าไม่ขัดกับลำดับหน้า) · ชื่อหลักสูตร/ชื่อคณะตรวจเมื่อมีรายชื่อชุดนั้น
+    เหมือนรายงาน · ไม่มีข้อแดง/ส้มเลย + อ่านช่องได้ (_right_institution_box_read) + มีชื่อคนจริง = ติ้ก
+    """
+    if kind not in ("advisory", "exam") or heading_kind not in ("", kind):
+        return False
+    if not _right_institution_box_read(kind, bottom_text) or not head_box_has_name(bottom_text):
+        return False
+    approved = approved or {}
+    rep = Report()
+    if kind == "advisory":
+        _check_programme_head_title(rep, bottom_text, "")
+    else:
+        _check_faculty_head_title(rep, bottom_text, "", approved.get("faculty", ""))
+    if expected:
+        english_book = approved.get("program_language", "") in ("international", "thai_english")
+        _check_signature_institution(rep, kind, bottom_text, approved, english_book)
+    return not (rep.zones["RED"] or rep.zones["ORANGE"])
+
+
+def precheck_auto_ticks(pdf_path, approved, preview):
+    """ค่าเริ่มต้นของช่อง "ตรวจแล้ว" ในขั้นที่ 1 — {ชุด: {"tick": bool, "note": ข้อความใต้ช่อง}}
+
+    ชุด = advisory / exam / program_head / faculty_head (ตรงกับ main.PRECHECK_SECTIONS) · ชุดที่เทียบไม่ได้ไม่มีคีย์
+    หน้าลงนามจาก signature_preview (front_section_kind ตัวเดียวกับ run_check) อ่านแค่สองหน้า ไม่ต้องรอผลตรวจทั้งเล่ม
+    มีแผ่นสแกน = ไม่ติ้กอะไรเลย (run_check ตัดแผ่นสแกนออก ลำดับหน้าที่ใช้จับคู่ บฑ.1/บฑ.2 อาจเลื่อน)
+    """
+    approved = approved or {}
+    preview = list(preview or [])
+    if not preview or any(p.get("scanned") for p in preview):
+        return {}
+    sig_pages = [p["index"] for p in preview]
+    committees = approved.get("committees") or {}
+    out = {}
+    try:
+        with pdfplumber.open(pdf_path) as pdf:
+            for idx in sig_pages[:2]:
+                if not 0 <= idx < len(pdf.pages):
+                    continue
+                kind = signature_page_committee(sig_pages, idx)
+                page = pdf.pages[idx]
+                members, _quals, bottom_text, _raw = signature_committee_slots(page)
+                expected = committees.get(kind) or []
+                status, note = committee_auto_tick(committee_name_list(members), expected,
+                                                   committee_source_form(kind))
+                if status:
+                    out[kind] = {"tick": status == "match", "note": note}
+                if head_box_auto_tick(kind, _committee_page_kind(_page_text(page)), bottom_text,
+                                      approved, expected):
+                    out["program_head" if kind == "advisory" else "faculty_head"] = {
+                        "tick": True, "note": PRECHECK_HEAD_OK}
+    except Exception:
+        return {}
+    return out
 
 
 _ABS_COMMITTEE_HEADING = re.compile(
@@ -5323,11 +5458,14 @@ STAFF_CHECKS = [
         "id": "SIGNATURE_NAMES",
         "item": "รายชื่อกรรมการบนหน้าลงนาม",
         "item_en": "Committee names on the signature pages",
-        "why": "ระบบนับจำนวนกรรมการให้ แต่ไม่ได้เทียบชื่อ เจ้าหน้าที่เทียบรายชื่อกับ บฑ.1 / บฑ.2 "
-               "ในขั้นที่ 1 ข้อที่ติ๊กว่าผิดจะเข้าข้อความสรุปเป็นจุดที่ต้องแก้",
-        "why_en": "The system counts the committee members but does not compare their names. "
-                  "Staff compare the names with Forms GR.1 / GR.2 in step 1. Each item ticked "
-                  "as wrong goes into the summary as a fix.",
+        # อัปเดต 1.23: ขั้นที่ 1 เทียบชื่อให้เมื่ออ่านชัดและเป็นอักษรเดียวกัน (precheck_auto_ticks)
+        "why": "ระบบนับจำนวนกรรมการให้ และในขั้นที่ 1 เทียบชื่อกับ บฑ.1 / บฑ.2 ให้เมื่ออ่านชื่อได้ชัดและเป็นภาษาเดียวกัน "
+               "ชุดที่ตรงกันทุกชื่อและลำดับ ระบบติ้ก \"ตรวจแล้ว\" ให้ ชุดอื่นเจ้าหน้าที่เทียบเอง "
+               "ข้อที่ติ๊กว่าผิดจะเข้าข้อความสรุปเป็นจุดที่ต้องแก้",
+        "why_en": "The system counts the committee members. In step 1 it also compares the names with "
+                  "Forms GR.1 / GR.2 when it can read them clearly in the same language, and ticks "
+                  "\"Checked\" for a set whose names and order all match. Staff compare the other sets. "
+                  "Each item ticked as wrong goes into the summary as a fix.",
         "rule_id": "FRONT.COMMITTEE",
         "placement": "section",
         "section": "หน้าลงนาม",

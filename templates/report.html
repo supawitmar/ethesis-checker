@@ -2140,6 +2140,11 @@ var TR = [
   [/^รายชื่อไม่ถูกต้องและไม่ครบตามที่ได้รับอนุมัติใน (บฑ\.\d)$/g, 'The names are wrong and the list is short of what $1 approved'],
   // ไม่ยกรายชื่อ ให้ตรวจกับเอกสาร บฑ. เอง (เจ้าของยืนยัน 20 ต.ค. 2569)
   [/^กรุณาตรวจสอบรายชื่อตามเอกสาร (บฑ\.\d)$/g, 'Please check the names against $1'],
+  // บรรทัดใต้ช่อง "ตรวจแล้ว" ในขั้นที่ 1 (อัปเดต 1.23 checker.precheck_auto_ticks) — ผูกหัวท้าย
+  [/^ระบบเทียบชื่อกับ บฑ\.(\d) แล้ว ตรงกันทุกชื่อและลำดับ$/g, 'Checked by the system: names and order match GR.$1'],
+  [/^จำนวนชื่อในเล่มไม่เท่ากับ บฑ\.(\d)$/g, 'The number of names in the book does not match GR.$1'],
+  [/^ลำดับที่ ([\d, ]+) ในเล่มไม่ตรงกับ บฑ\.(\d)$/g, 'Name no. $1 in the book does not match GR.$2'],
+  [/^ระบบเช็กแล้ว: มีชื่อและตำแหน่งถูกต้อง \(ไม่ได้เทียบว่าเป็นผู้ดำรงตำแหน่งปัจจุบัน\)$/g, 'Checked by the system: a name and the correct position are present (not checked against the current office holder)'],
   [/ตรวจว่าหน้านี้มีรายชื่อครบหรือไม่ ถ้าครบแล้วแปลว่าระบบอ่านบางช่องไม่ออก ให้ผ่านได้/g, 'Check whether the page really lists everyone; if it does, the system simply could not read some cells and this can pass'],
   [/ระบบนับจำนวนอาจารย์เทียบกับ (บฑ\.\d) ให้แล้ว แต่ไม่ได้เทียบชื่อ โปรดทานรายชื่อเอง รายชื่อตาม (บฑ\.\d) คือ .+/g, 'The system compared the number of professors against $1 but did not compare the names themselves — please check them by eye against $2'],
   [/ระบบอ่านรายชื่อบนหน้านี้ได้ไม่ชัด จึงนับจำนวนเทียบกับ (บฑ\.\d) ไม่ได้ โปรดทานรายชื่อเอง และดูรายชื่อที่ระบบอ่านได้ในข้อมูลประกอบ รายชื่อตาม (บฑ\.\d) คือ .+/g, 'The system could not read the names on this page clearly, so it could not even compare the count with $1 — please check by eye against $2, and see what the system did read under supporting information'],

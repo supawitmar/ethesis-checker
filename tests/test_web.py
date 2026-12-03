@@ -712,6 +712,50 @@ class Update14PrecheckFlow(unittest.TestCase):
         self.assertIn("· ไฟล์สแกน แผ่นที่ 3", page)
         self.assertNotIn("ไม่พบหน้าลงนามในเล่ม", page)
 
+    def test_step_one_shows_the_system_ticks_and_hints(self):
+        """อัปเดต 1.23 — ชุดที่ระบบเทียบแล้วผ่านติ้กไว้ให้ (data-auto) พร้อมบรรทัดใต้ช่อง · ชุดที่ไม่ตรงมีคำใบ้ ไม่ติ้ก"""
+        auto = {"exam": {"tick": True, "note": "ระบบเทียบชื่อกับ บฑ.2 แล้ว ตรงกันทุกชื่อและลำดับ"},
+                "advisory": {"tick": False, "note": "ลำดับที่ 2 ในเล่มไม่ตรงกับ บฑ.1"},
+                "faculty_head": {"tick": True, "note": "ระบบเช็กแล้ว: มีชื่อและตำแหน่งถูกต้อง (ไม่ได้เทียบว่าเป็นผู้ดำรงตำแหน่งปัจจุบัน)"}}
+        with mock.patch.object(main, "precheck_auto_ticks", return_value=auto):
+            job_id = self._post().json()["job_id"]
+            page = self.client.get(f"/precheck/{job_id}").text
+        self.assertIn('data-tick="exam" data-auto="1"', page)
+        self.assertIn('data-tick="faculty_head" data-auto="1"', page)
+        self.assertIn('data-tick="advisory">', page)
+        self.assertIn('data-tick="program_head">', page)
+        self.assertIn('<p class="auto-note ok" data-auto-note="exam">ระบบเทียบชื่อกับ บฑ.2 แล้ว ตรงกันทุกชื่อและลำดับ</p>',
+                      page)
+        self.assertIn('<p class="auto-note" data-auto-note="advisory">ลำดับที่ 2 ในเล่มไม่ตรงกับ บฑ.1</p>', page)
+        self.assertIn("ระบบเช็กแล้ว: มีชื่อและตำแหน่งถูกต้อง (ไม่ได้เทียบว่าเป็นผู้ดำรงตำแหน่งปัจจุบัน)", page)
+        # ติ้กให้เฉพาะเมื่อยังไม่เคยตอบ · ไม่แตะช่องปัญหาของรายชื่อ
+        self.assertIn("// ยังไม่เคยตอบ — ช่องที่ระบบเทียบแล้วผ่านติ้กไว้ให้เป็นค่าเริ่มต้น", page)
+        self.assertIn("if (t.dataset.auto) t.checked = true;", page)
+        self.assertNotIn("dataset.auto) box.checked", page)
+        self.assertEqual(auto, main._get_job(job_id)["sig_auto"])
+
+    def test_the_answer_remembers_which_sets_the_system_ticked(self):
+        auto = {"exam": {"tick": True, "note": "x"}, "advisory": {"tick": False, "note": "y"},
+                "program_head": {"tick": True, "note": "z"}}
+        with mock.patch.object(main, "precheck_auto_ticks", return_value=auto):
+            job_id = self._post().json()["job_id"]
+            self.client.get(f"/precheck/{job_id}")
+        reply = self.client.post(f"/precheck/{job_id}", json=PRECHECK_ALL_PASS).json()
+        self.assertEqual(["exam", "program_head"], reply["auto_ticks"])
+        self.assertEqual(["exam", "program_head"], main._get_job(job_id)["precheck"]["auto_ticks"])
+        # ย้อนกลับมาแก้ = หน้าใช้คำตอบเดิม ไม่ติ้กทับ — คำตอบใหม่คงรายการเดิมไว้
+        with main.JOBS_LOCK:
+            main.JOBS[job_id]["sig_auto"] = {"advisory": {"tick": True, "note": "w"}}
+        again = self.client.post(f"/precheck/{job_id}", json=PRECHECK_ALL_PASS).json()
+        self.assertEqual(["exam", "program_head"], again["auto_ticks"])
+
+    def test_no_system_tick_keeps_the_answer_as_before(self):
+        job_id = self._post().json()["job_id"]
+        self.client.get(f"/precheck/{job_id}")
+        reply = self.client.post(f"/precheck/{job_id}", json=PRECHECK_ALL_PASS).json()
+        self.assertNotIn("auto_ticks", reply)
+        self.assertEqual({}, main._get_job(job_id)["sig_auto"])
+
     def test_an_incomplete_answer_is_refused(self):
         job_id = self._post().json()["job_id"]
         half = {"sections_ok": ["advisory"], "items": PRECHECK_ALL_PASS["items"]}

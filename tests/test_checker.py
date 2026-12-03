@@ -15914,3 +15914,187 @@ class Update1221FrontBoldWording(unittest.TestCase):
             if english:
                 self.assertEqual(english, translated)
             self.assertEqual([], i18n.translation_problems(thai, translated), thai)
+
+
+class Update123AutoTicks(unittest.TestCase):
+    """ขั้นที่ 1 ติ้ก "ตรวจแล้ว" ให้เอง (อัปเดต 1.23 เจ้าของ "ทำเลย" 3 ธ.ค. 2569) — ชื่อสมมุติทั้งหมด"""
+
+    TH_ADVISORY = [{"name": "รองศาสตราจารย์ ดร. สมชาย ใจดี"}, {"name": "อาจารย์ มานี มีนา"},
+                   {"name": "ผู้ช่วยศาสตราจารย์ ปิติ ชูใจ"}]
+
+    def test_the_name_key_drops_titles_qualifications_spaces_and_folds_sara_am(self):
+        key = checker_module.committee_name_key
+        self.assertEqual(key("รองศาสตราจารย์ ดร. สมชาย ใจดี"), key("สมชาย  ใจดี, ปร.ด. (ตัวอย่างศึกษา)"))
+        self.assertEqual(key("นายสมศักดิ์ นํ้าใจ"), key("สมศักดิ์ น้ำใจ"))
+        self.assertEqual(key("สมศักดิ ์ น้ำใจ"), key("สมศักดิ์ น้ำใจ"))       # วรรณยุกต์ที่หลุดเป็นคำของตัวเอง
+        self.assertEqual(key("Assoc. Prof. Somchai Jaidee, Ph.D."), key("SOMCHAI JAIDEE"))
+        self.assertNotEqual(key("สมชาย ใจดี"), key("สมชาย ใจดีย์"))         # ไม่ใช่ fuzzy
+
+    def test_a_full_match_in_order_ticks(self):
+        got = ["สมชาย ใจดี", "มานี มีนา", "ปิติ ชูใจ"]
+        self.assertEqual(("match", "ระบบเทียบชื่อกับ บฑ.1 แล้ว ตรงกันทุกชื่อและลำดับ"),
+                         checker_module.committee_auto_tick(got, self.TH_ADVISORY, "บฑ.1"))
+        english = [{"name": "Assoc. Prof. Somchai Jaidee"}, {"name": "Dr. Manee Meena"}]
+        self.assertEqual(("match", "ระบบเทียบชื่อกับ บฑ.2 แล้ว ตรงกันทุกชื่อและลำดับ"),
+                         checker_module.committee_auto_tick(["Somchai Jaidee", "Manee Meena"], english, "บฑ.2"))
+
+    def test_a_wrong_order_or_count_gives_a_hint_and_no_tick(self):
+        tick = checker_module.committee_auto_tick
+        self.assertEqual(("mismatch", "ลำดับที่ 2, 3 ในเล่มไม่ตรงกับ บฑ.1"),
+                         tick(["สมชาย ใจดี", "ปิติ ชูใจ", "มานี มีนา"], self.TH_ADVISORY, "บฑ.1"))
+        self.assertEqual(("mismatch", "ลำดับที่ 3 ในเล่มไม่ตรงกับ บฑ.2"),
+                         tick(["สมชาย ใจดี", "มานี มีนา", "ปิติ ชูใจย์"], self.TH_ADVISORY, "บฑ.2"))
+        self.assertEqual(("mismatch", "จำนวนชื่อในเล่มไม่เท่ากับ บฑ.1"),
+                         tick(["สมชาย ใจดี", "มานี มีนา"], self.TH_ADVISORY, "บฑ.1"))
+
+    def test_sets_that_cannot_be_compared_stay_as_before(self):
+        tick = checker_module.committee_auto_tick
+        # เล่มอังกฤษ + รายชื่อไทยจาก MIS = คนละอักษร
+        self.assertEqual(("", ""), tick(["Somchai Jaidee", "Manee Meena", "Piti Chujai"], self.TH_ADVISORY, "บฑ.1"))
+        # อ่านไม่ชัด (ท่อนเดียวโดด ๆ) — committee_read_is_trustworthy ตัวเดียวกับที่รายงานใช้นับจำนวน
+        self.assertEqual(("", ""), tick(["สมชาย", "มานี มีนา", "ปิติ ชูใจ"], self.TH_ADVISORY, "บฑ.1"))
+        # ไม่มีข้อมูล บฑ. / อ่านรายชื่อไม่ได้เลย
+        self.assertEqual(("", ""), tick(["สมชาย ใจดี"], [], "บฑ.1"))
+        self.assertEqual(("", ""), tick([], self.TH_ADVISORY, "บฑ.1"))
+
+    class _Page:
+        width = 595
+
+        def __init__(self, words):
+            self.words = words
+
+        def extract_words(self, **_kwargs):
+            return self.words
+
+    def _line(self, top, left="", right=""):
+        words = [{"text": tok, "top": top, "x0": 60 + k * 40} for k, tok in enumerate(left.split())]
+        return words + [{"text": tok, "top": top, "x0": 320 + k * 40} for k, tok in enumerate(right.split())]
+
+    def _slots(self, head_name):
+        rows = []
+        top = 100
+        for left_name, right_name in (("Somchai Example,", "Assoc. Prof. Anan One,"),
+                                      ("", "Assoc. Prof. Boon Two,")):
+            rows += self._line(top, "………………", "………………")
+            rows += self._line(top + 30, left_name, right_name)
+            rows += self._line(top + 43, "Candidate" if left_name else "", "Ph.D. (Example Studies)")
+            top += 80
+        rows += self._line(top, "………………", "………………")
+        rows += self._line(top + 30, "Prof. Dean Four,", head_name)
+        rows += self._line(top + 43, "Dean", "Program Director")
+        return checker_module.signature_committee_slots(self._Page(rows))
+
+    def test_the_head_box_name_is_read_from_the_last_name_row(self):
+        bottom = self._slots("Prof. Head Five,")[2]
+        self.assertEqual("Prof. Head Five,", bottom.right_name)
+        self.assertTrue(checker_module.head_box_has_name(bottom))
+        for empty in ("Academic rank First Name Last name,", ""):
+            with self.subTest(empty=empty):
+                self.assertFalse(checker_module.head_box_has_name(self._slots(empty)[2]))
+
+    def test_the_head_box_name_must_be_a_person(self):
+        has = checker_module.head_box_has_name
+        for text, want in (("รองศาสตราจารย์ สมมุติ ทดสอบ,", True), ("Prof. Head Five,", True),
+                           ("ตำแหน่งทางวิชาการและชื่อ นามสกุล,", False), ("Program Director", False),
+                           ("คณบดี", False), ("……………………", False), ("Five,", False)):
+            with self.subTest(text=text):
+                self.assertEqual(want, has(checker_module.BottomText("", "", text)))
+
+    def _bottom(self, left, right, name="Prof. Head Five,"):
+        return checker_module.BottomText(f"{left} {right}", right, name)
+
+    def test_the_programme_head_box_ticks_only_when_its_rules_are_clean(self):
+        approved = {"program_language": "international", "degree_cover_en": "Master of Science (Example Studies)"}
+        expected = [{"name": "Somchai Jaidee"}]
+        tick = checker_module.head_box_auto_tick
+        good = "Program Director Master of Science Program in Example Studies Faculty of Example Mahidol University"
+        left = "Dean Faculty of Graduate Studies Mahidol University"
+        self.assertTrue(tick("advisory", "", self._bottom(left, good), approved, expected))
+        self.assertTrue(tick("advisory", "advisory", self._bottom(left, good), approved, expected))
+        # ตำแหน่งผิด (แดง) · ชื่อหลักสูตรผิด (ส้ม) · ไม่มีชื่อคน · หัวข้อบนหน้าขัดกับลำดับหน้า = ไม่ติ้ก
+        wrong_title = good.replace("Program Director", "Director")
+        self.assertFalse(tick("advisory", "", self._bottom(left, wrong_title), approved, expected))
+        wrong_programme = good.replace("Example Studies", "Other Studies")
+        self.assertFalse(tick("advisory", "", self._bottom(left, wrong_programme), approved, expected))
+        self.assertFalse(tick("advisory", "", self._bottom(left, good, ""), approved, expected))
+        self.assertFalse(tick("advisory", "exam", self._bottom(left, good), approved, expected))
+        # ไม่มีรายชื่อชุดนี้ = รายงานไม่ตรวจชื่อหลักสูตร (_check_committees) ขั้นที่ 1 ก็ไม่ตรวจ
+        self.assertTrue(tick("advisory", "", self._bottom(left, wrong_programme), approved, []))
+
+    def test_the_dean_box_ticks_only_when_its_rules_are_clean(self):
+        tick = checker_module.head_box_auto_tick
+        thai = {"program_language": "thai", "faculty": "คณะตัวอย่างศาสตร์"}
+        left = "คณบดี บัณฑิตวิทยาลัย มหาวิทยาลัยมหิดล"
+        right = "คณบดี คณะตัวอย่างศาสตร์ มหาวิทยาลัยมหิดล"
+        name = "ศาสตราจารย์ สมมุติ ทดสอบ,"
+        expected = [{"name": "สมชาย ใจดี"}]
+        self.assertTrue(tick("exam", "", self._bottom(left, right, name), thai, expected))
+        self.assertFalse(tick("exam", "", self._bottom(left, right, name), {**thai, "faculty": "คณะอื่นศาสตร์"},
+                              expected))
+        self.assertFalse(tick("exam", "", self._bottom(left, "ประธานหลักสูตร คณะตัวอย่างศาสตร์", name), thai, expected))
+        self.assertFalse(tick("exam", "", self._bottom(left, "คณบดี/ผู้อำนวยการ คณะตัวอย่างศาสตร์", name), thai,
+                              expected))
+        # อ่านช่องขวาไม่ได้ (คำตำแหน่งหัวหน้าส่วนงานมีที่เดียว) = ไม่ติ้ก
+        self.assertFalse(tick("exam", "", checker_module.BottomText(left, "", name), thai, expected))
+        english = {"program_language": "international", "faculty": "คณะตัวอย่างศาสตร์"}
+        self.assertTrue(tick("exam", "", self._bottom("Dean Faculty of Graduate Studies",
+                                                      "Dean Faculty of Example Mahidol University"), english, []))
+
+    def _fake_pdf(self, pages):
+        class _Pdf:
+            def __init__(self):
+                self.pages = pages
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                return False
+        return _Pdf()
+
+    def test_precheck_auto_ticks_pairs_pages_by_order(self):
+        good = "Program Director Master of Science Program in Example Studies Faculty of Example Mahidol University"
+        slots = {
+            "p1": ({1: "Somchai Jaidee", 2: "Manee Meena"}, {}, self._bottom("Dean Faculty of Graduate Studies", good), {}),
+            "p2": ({1: "Piti Chujai", 2: "Somchai Jaidee"}, {}, self._bottom("Dean Faculty of Graduate Studies",
+                                                                             "Director Faculty of Example", ""), {}),
+        }
+        approved = {"program_language": "international", "degree_cover_en": "Master of Science (Example Studies)",
+                    "committees": {"advisory": [{"name": "Assoc. Prof. Somchai Jaidee"}, {"name": "Dr. Manee Meena"}],
+                                   "exam": [{"name": "Somchai Jaidee"}, {"name": "Piti Chujai"}]}}
+        preview = [{"index": 1, "label": "i"}, {"index": 2, "label": "ii"}]
+        with mock.patch.object(checker_module.pdfplumber, "open", return_value=self._fake_pdf(["p0", "p1", "p2"])), \
+                mock.patch.object(checker_module, "signature_committee_slots", side_effect=lambda page: slots[page]), \
+                mock.patch.object(checker_module, "_page_text", return_value=""):
+            auto = checker_module.precheck_auto_ticks("book.pdf", approved, preview)
+            scanned = checker_module.precheck_auto_ticks("book.pdf", approved, [{**preview[0], "scanned": True},
+                                                                                preview[1]])
+        self.assertEqual({
+            "advisory": {"tick": True, "note": "ระบบเทียบชื่อกับ บฑ.1 แล้ว ตรงกันทุกชื่อและลำดับ"},
+            "exam": {"tick": False, "note": "ลำดับที่ 1, 2 ในเล่มไม่ตรงกับ บฑ.2"},
+            "program_head": {"tick": True, "note": checker_module.PRECHECK_HEAD_OK},
+        }, auto)
+        self.assertEqual({}, scanned)            # มีแผ่นสแกน = ไม่ติ้กอะไรเลย
+        self.assertEqual({}, checker_module.precheck_auto_ticks("book.pdf", approved, []))
+
+    def test_the_card_text_follows_the_new_behaviour(self):
+        card = next(c for c in checker_module.STAFF_CHECKS if c["id"] == "SIGNATURE_NAMES")
+        self.assertNotIn("ไม่ได้เทียบชื่อ", card["why"])
+        self.assertIn("ในขั้นที่ 1 เทียบชื่อกับ บฑ.1 / บฑ.2 ให้", card["why"])
+        self.assertNotIn("does not compare", card["why_en"])
+        self.assertIn("In step 1 it also compares the names", card["why_en"])
+
+    def test_the_new_lines_translate(self):
+        import tools.check_i18n as i18n
+        _block, pairs = i18n.load_tr()
+        for thai, english in (
+                ("ระบบเทียบชื่อกับ บฑ.1 แล้ว ตรงกันทุกชื่อและลำดับ", "Checked by the system: names and order match GR.1"),
+                ("ระบบเทียบชื่อกับ บฑ.2 แล้ว ตรงกันทุกชื่อและลำดับ", "Checked by the system: names and order match GR.2"),
+                ("จำนวนชื่อในเล่มไม่เท่ากับ บฑ.1", "The number of names in the book does not match GR.1"),
+                ("ลำดับที่ 2, 3 ในเล่มไม่ตรงกับ บฑ.2", "Name no. 2, 3 in the book does not match GR.2"),
+                (checker_module.PRECHECK_HEAD_OK, "Checked by the system: a name and the correct position are present "
+                                                  "(not checked against the current office holder)")):
+            self.assertIsNotNone(i18n.tr_whole(thai, pairs), thai)
+            translated = i18n.tr_en(thai, pairs)
+            self.assertEqual(english, translated)
+            self.assertEqual([], i18n.translation_problems(thai, translated), thai)

@@ -9,7 +9,10 @@
 <title>ตรวจหน้าลงนามและค่าปรับ — E-Thesis Staff Checker</title>
 {#- อัปเดต 1.4 (เจ้าของสั่ง 19 ต.ค. 2569): ขั้นตรวจหน้าลงนามและค่าปรับ "ก่อน" หน้าผลตรวจ
     กดตรวจเล่มแล้วมาหน้านี้ทันที ระบบตรวจส่วนอื่นของเล่มอยู่เบื้องหลังระหว่างที่เจ้าหน้าที่ดูหน้านี้
-    - ติ้ก "ตรวจแล้ว" ทุกชุด = ยืนยันว่าดูแล้ว (ระบบนับจำนวนกรรมการเอง แต่ไม่เทียบชื่อ)
+    - ติ้ก "ตรวจแล้ว" ทุกชุด = ยืนยันว่าดูแล้ว (ระบบนับจำนวนกรรมการเอง)
+    - อัปเดต 1.23 (เจ้าของ "ทำเลย" 3 ธ.ค. 2569): ระบบติ้ก "ตรวจแล้ว" ให้เป็นค่าเริ่มต้น (data-auto) เมื่อรายชื่อตรงกับ บฑ.
+      ทุกชื่อและลำดับ หรือช่องมุมล่างขวามีชื่อและตำแหน่งถูกต้อง (checker.precheck_auto_ticks) พร้อมบรรทัดเล็กใต้ช่อง
+      เจ้าหน้าที่เอาออกได้ · เคยตอบแล้ว = ใช้คำตอบเดิม ไม่ติ้กทับ · ไม่ติ้กช่อง "รายชื่อไม่ถูกต้อง"/"รายชื่อไม่ครบ" ให้เอง
     - ช่องติ้ก "รายชื่อไม่ถูกต้อง" / "รายชื่อไม่ครบตามที่ได้รับอนุมัติ" ใต้รายชื่อ บฑ.1 / บฑ.2 (อัปเดต 1.5 เจ้าของสั่ง
       20 ต.ค. 2569) ข้อที่ติ้กเป็นจุดที่ต้องแก้ พร้อมรายชื่อตามที่ได้รับอนุมัติ (checker.signature_name_issues)
     - เช็กลิสต์ (1)-(5) ข้อที่ "ไม่ผ่าน" เท่านั้นที่เข้าข้อความโครงสร้างหน้าลงนาม (checker.signature_layout_text)
@@ -137,6 +140,9 @@
   .problem input { width:18px; height:18px; accent-color:var(--bad); flex:none; }
   .problem:has(input:checked) { color:var(--bad); font-weight:600; }
   .section.checked.has-problem { border-color:var(--bad-line); background:var(--bad-bg); }
+  /* บรรทัดใต้ช่อง "ตรวจแล้ว" (อัปเดต 1.23) — ระบบเทียบแล้วตรง = เขียว · ไม่ตรง = คำใบ้ว่าลำดับไหน */
+  .auto-note { margin:4px 0 0 30px; font-size:.8rem; color:#8a5300; }
+  .auto-note.ok { color:var(--ok); }
 
   .item { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:center;
        border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:8px; font-size:.88rem; }
@@ -348,9 +354,12 @@
       <section class="panel" aria-labelledby="names-title">
         <h2 id="names-title">รายชื่อบนหน้าลงนาม</h2>
         <p class="hint">เทียบกับภาพทีละชุด แล้วติ้กยืนยันว่าดูแล้ว — ระบบนับจำนวนกรรมการและตรวจตำแหน่งคณบดี/ผู้อำนวยการให้เอง
-          แต่ไม่ได้เทียบชื่อ ถ้ารายชื่อไม่ถูกต้องหรือไม่ครบ ให้ติ้กไว้ ผลตรวจจะแจ้งเป็นจุดที่ต้องแก้ (สีแดง)
+          และเทียบชื่อกับ บฑ.1 / บฑ.2 ให้เมื่ออ่านชื่อได้ชัดและเป็นภาษาเดียวกัน ชุดที่ตรงกันทุกชื่อและลำดับ
+          หรือช่องมุมล่างขวาที่มีชื่อและตำแหน่งถูกต้อง ระบบติ้ก "ตรวจแล้ว" ไว้ให้ (เอาออกได้)
+          ถ้ารายชื่อไม่ถูกต้องหรือไม่ครบ ให้ติ้กไว้ ผลตรวจจะแจ้งเป็นจุดที่ต้องแก้ (สีแดง)
           พร้อมรายชื่อตามที่ได้รับอนุมัติ</p>
         {% for key, label in sections %}
+        {% set auto_tick = (auto or {}).get(key) or {} %}
         <div class="section" data-section="{{ key }}">
           <div class="tick-label" style="font-weight:600; font-size:.92rem; color:var(--navy);">{{ label }}</div>
           {% if key in ('advisory', 'exam') %}
@@ -370,7 +379,8 @@
             {% endfor %}
           </div>
           {% endif %}
-          <label class="tick"><input type="checkbox" data-tick="{{ key }}"> ตรวจแล้ว</label>
+          <label class="tick"><input type="checkbox" data-tick="{{ key }}"{% if auto_tick.tick %} data-auto="1"{% endif %}> ตรวจแล้ว</label>
+          {% if auto_tick.note %}<p class="auto-note{% if auto_tick.tick %} ok{% endif %}" data-auto-note="{{ key }}">{{ auto_tick.note }}</p>{% endif %}
         </div>
         {% endfor %}
       </section>
@@ -667,6 +677,9 @@
       tiiRadios.forEach(function(r){ r.checked = r.value === tii.choice; });
       if (tii.choice === 'value' && tiiInput) tiiInput.value = String(tii.similarity);
     }
+  } else {
+    // ยังไม่เคยตอบ — ช่องที่ระบบเทียบแล้วผ่านติ้กไว้ให้เป็นค่าเริ่มต้น (อัปเดต 1.23) เจ้าหน้าที่เอาออกได้
+    ticks.forEach(function(t){ if (t.dataset.auto) t.checked = true; });
   }
   refresh();
 
@@ -715,7 +728,9 @@
   // ตอบข้อใดในหน้านี้ไปแล้ว = ถามก่อน เพราะคำตอบหายไปพร้อมงานเดิม · ยังไม่ตอบ = กลับทันที
   var backButtons = Array.from(document.querySelectorAll('[data-back]'));
   function answeredSomething(){
-    return ticks.some(function(t){ return t.checked; }) || nameBoxes.some(function(b){ return b.checked; })
+    // ช่องที่ระบบติ้กให้ (อัปเดต 1.23) ยังไม่นับเป็นคำตอบของเจ้าหน้าที่ จนกว่าจะเปลี่ยน
+    return ticks.some(function(t){ return t.checked !== (!ANSWERED && !!t.dataset.auto); })
+      || nameBoxes.some(function(b){ return b.checked; })
       || Object.keys(answers).some(function(k){ return !!answers[k]; }) || !!tiiChoice()
       || !!(tiiInput && String(tiiInput.value || '').trim());
   }

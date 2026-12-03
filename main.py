@@ -59,6 +59,7 @@ from checker import (
     run_check,
     signature_layout_items,
     signature_preview,
+    precheck_auto_ticks,
     signature_tab_labels,
     sheet_row,
     sheet_staff_pending,
@@ -969,8 +970,10 @@ async def check(
 # เจ้าของสั่ง (19 ต.ค. 2569): กดตรวจเล่มแล้วขึ้นหน้าต่างให้ดูภาพหน้าลงนามคู่รายชื่อที่อนุมัติ ติ้กยืนยันรายชื่อ
 # ทีละชุด และเช็กลิสต์โครงสร้าง (1)-(5) ให้ครบก่อน ระหว่างนั้นระบบตรวจส่วนอื่นอยู่เบื้องหลัง
 # คำตอบเก็บกับงาน แล้วหน้ารายงานตั้งค่าหัวข้อรายชื่อกรรมการ โครงสร้างหน้าลงนาม และค่าปรับให้เอง (แก้ได้)
-# ติ้ก "ตรวจแล้ว" ทุกชุด = ยืนยันว่าดูแล้ว · ระบบนับจำนวนกรรมการเองแต่ไม่เทียบชื่อ จึงมีช่องติ้ก
-# "รายชื่อไม่ถูกต้อง" / "รายชื่อไม่ครบตามที่ได้รับอนุมัติ" ใต้รายชื่อ บฑ.1 / บฑ.2 (อัปเดต 1.5 เจ้าของสั่ง 20 ต.ค. 2569)
+# ติ้ก "ตรวจแล้ว" ทุกชุด = ยืนยันว่าดูแล้ว · มีช่องติ้ก "รายชื่อไม่ถูกต้อง" / "รายชื่อไม่ครบตามที่ได้รับอนุมัติ"
+# ใต้รายชื่อ บฑ.1 / บฑ.2 (อัปเดต 1.5 เจ้าของสั่ง 20 ต.ค. 2569)
+# อัปเดต 1.23 (เจ้าของ "ทำเลย" 3 ธ.ค. 2569): ระบบติ้ก "ตรวจแล้ว" ให้เป็นค่าเริ่มต้น เมื่อรายชื่อตรงกับ บฑ. ทุกชื่อและลำดับ
+# หรือช่องมุมล่างขวามีชื่อและตำแหน่งถูกต้อง (checker.precheck_auto_ticks) — ไม่ติ้กทับคำตอบเดิม และไม่ติ้กช่องปัญหาให้เอง
 PRECHECK_SECTIONS = (
     ("advisory", "รายชื่อคณะกรรมการที่ปรึกษา (บฑ.1)"),
     ("exam", "รายชื่อคณะกรรมการสอบ (บฑ.2)"),
@@ -1058,6 +1061,19 @@ def _sig_preview(job_id, job):
     return preview
 
 
+def _sig_auto(job_id, job, preview):
+    """ค่าเริ่มต้นของช่อง "ตรวจแล้ว" ที่ระบบติ้กให้ (อัปเดต 1.23) — คำนวณครั้งเดียวแล้วเก็บกับงาน"""
+    if job.get("sig_auto") is not None:
+        return job["sig_auto"]
+    path = _book_path(job)
+    try:
+        auto = precheck_auto_ticks(str(path), job.get("approved") or {}, preview) if path else {}
+    except Exception:
+        auto = {}
+    _update_job(job_id, sig_auto=auto)
+    return auto
+
+
 @app.get("/precheck/{job_id}", response_class=HTMLResponse)
 async def precheck_page(request: Request, job_id: str):
     job = _get_job(job_id)
@@ -1066,12 +1082,15 @@ async def precheck_page(request: Request, job_id: str):
     if job.get("cancelled"):
         return _cancelled_page(job)
     preview = await asyncio.to_thread(_sig_preview, job_id, job)
+    auto = await asyncio.to_thread(_sig_auto, job_id, job, preview)
     approved = job.get("approved") or {}
     _check, wrong = STAFF_CHOICE_BY_ID[SIGNATURE_LAYOUT_WRONG]
     return templates.TemplateResponse(request=request, name="precheck.html", context={
         "job_id": job_id, "pdf_name": job.get("pdf_name") or "",
         "student": approved, "committees": approved.get("committees") or {},
         "pages": preview, "sections": PRECHECK_SECTIONS,
+        # ช่อง "ตรวจแล้ว" ที่ระบบติ้กให้ + บรรทัดใต้ช่อง (อัปเดต 1.23) — ใช้เมื่อยังไม่เคยตอบเท่านั้น
+        "auto": auto,
         # ปุ่มสลับหน้าลงนาม "หน้าลงนาม 1 (ก)" ตามภาษาเล่ม (เจ้าของสั่ง 20 ต.ค. 2569)
         "tab_labels": signature_tab_labels(preview, approved.get("program_language")),
         "name_problems": PRECHECK_NAME_PROBLEMS,
@@ -1162,6 +1181,13 @@ async def precheck_answer(job_id: str, request: Request):
     answer = {"failed_items": failed, "name_items": name_items}
     if turnitin:
         answer["turnitin"] = turnitin
+    # ชุดที่ระบบติ้ก "ตรวจแล้ว" ให้ (อัปเดต 1.23) ไว้ตรวจย้อนหลัง — ตอบซ้ำ (ย้อนกลับมาแก้) หน้าใช้คำตอบเดิม ไม่ติ้กทับ
+    # จึงคงรายการเดิมไว้ · ไม่มีชุดไหน = ไม่มีคีย์นี้ (คำตอบหน้าตาเดิม)
+    previous = job.get("precheck")
+    auto_ticks = (list(previous.get("auto_ticks") or []) if previous else
+                  sorted(key for key, value in (job.get("sig_auto") or {}).items() if value.get("tick")))
+    if auto_ticks:
+        answer["auto_ticks"] = auto_ticks
     _update_job(job_id, precheck=answer)
     _settle_turnitin(job_id)
     return {"ok": True, **answer}
