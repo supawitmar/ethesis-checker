@@ -4336,14 +4336,17 @@ class TheExamPageHeadMustBeDeanOrDirector(unittest.TestCase):
                              heads(self._without_committees(bottom)), bottom)
 
     def test_run_check_falls_back_to_it_when_there_are_no_committees(self):
-        """ล็อกการต่อสาย ไม่ใช่ล็อกแค่ตัวฟังก์ชัน"""
-        source = inspect.getsource(checker_module.run_check)
-        with_names = source.index("checked_committee = _check_committees(")
+        """ล็อกการต่อสาย ไม่ใช่ล็อกแค่ตัวฟังก์ชัน — อัปเดต 1.24.1 ย้ายสองกิ่งนี้ไปอยู่ใน _check_signature_boxes
+        (ขั้นที่ 1 ใช้ร่วม) ซึ่ง run_check เรียก"""
+        self.assertIn("_check_signature_boxes(rep, A, sig_pages, pages, pdf_path, page_ref, page_labels)",
+                      inspect.getsource(checker_module.run_check))
+        source = inspect.getsource(checker_module._check_signature_boxes)
+        with_names = source.index("return _check_committees(")
         without = source.index(
             "_check_signature_heads_without_committees(rep, sig_pages, pages, pdf_path, page_ref,")
         self.assertLess(with_names, without)
         between = source[with_names:without]
-        self.assertIn("else:", between)        # อยู่ในกิ่งที่ไม่มีรายชื่อกรรมการ ไม่ใช่ทุกกรณี
+        self.assertIn("return _check_committees(", between)   # มีรายชื่อ = จบที่ _check_committees ไม่ตกมากิ่งนี้
 
     def test_it_translates(self):
         import tools.check_i18n as i18n
@@ -16194,3 +16197,152 @@ class Update1231FontOutlinesAndSlots(unittest.TestCase):
         found = [v for _k, v in sorted(members.items()) if v]
         self.assertEqual(len(found), 5)
         self.assertNotIn("F Six", found)
+
+
+class Update1241SignatureBoxFindings(unittest.TestCase):
+    """ขั้นที่ 1 แสดงข้อผิดของแต่ละชุดใต้ช่อง (อัปเดต 1.24.1 เจ้าของ 3 ธ.ค. 2569) — ผลต้องตรงกับรายงานเสมอ
+
+    เจ้าของ: "เคสนี้แบบ ก็แจ้งไปเลยว่าผิด เพราะเป็นประธานหลักสูตร และก็ติ้กไป สีแดงด้านล่างก็ได้" — ชื่อสมมุติทั้งหมด
+    """
+
+    SEE = "ดูรายละเอียดในหน้าสรุปผล"
+    CHECKED = "ระบบตรวจแล้ว — ดูผลในหน้าสรุปผล"
+    APPROVED = {"program_language": "international",
+                "committees": {"advisory": [{"name": "Assoc. Prof. Somchai Jaidee"}, {"name": "Dr. Manee Meena"},
+                                            {"name": "Dr. Piti Chujai"}],
+                               "exam": [{"name": "Prof. Somsri Samut"}, {"name": "Dr. Wira Klahan"}]}}
+
+    def test_a_set_with_findings_keeps_the_tick_and_swaps_the_line(self):
+        ticks = checker_module.precheck_auto_ticks
+        preview = [{"index": 1, "label": "i"}, {"index": 2, "label": "ii"}]
+        red = [{"zone": "red", "found": "x"}]
+        auto = ticks(preview, {"faculty_head": red})
+        self.assertEqual({"tick": True, "note": self.SEE, "findings": red}, auto["faculty_head"])
+        for key in ("advisory", "exam", "program_head"):
+            self.assertEqual({"tick": True, "note": self.CHECKED}, auto[key])
+        self.assertEqual(ticks(preview), ticks(preview, {}))
+        self.assertEqual({}, ticks([{**preview[0], "scanned": True}, preview[1]], {"advisory": red}))
+
+    def test_items_go_to_the_set_named_by_their_location(self):
+        box = checker_module.signature_box_of
+        sig = [1, 2]
+        self.assertEqual("program_head", box("หน้าลงนาม 1 ประธานหลักสูตร (หน้า i)", sig))
+        self.assertEqual("faculty_head", box("หน้าลงนาม 2 คณบดีคณะ (หน้า ii)", sig))
+        self.assertEqual("advisory", box("หน้าลงนาม 1 (หน้า i)", sig))
+        self.assertEqual("exam", box("หน้าลงนาม 2 (หน้า ii)", sig))
+        self.assertEqual("", box("หน้าลงนาม 3 (หน้า iii)", sig))
+        self.assertEqual("", box("บทคัดย่อ", sig))
+        self.assertEqual("advisory", box("หน้าลงนาม 1 (หน้า i)", [1]))
+
+    def test_the_line_drops_the_diff_tail(self):
+        text = checker_module.precheck_finding_text
+        self.assertEqual("ช่องคณบดีคณะ (มุมล่างขวา) สะกดชื่อคณะผิด เขียนว่า \"ก\"",
+                         text({"found": "ช่องคณบดีคณะ (มุมล่างขวา) สะกดชื่อคณะผิด เขียนว่า \"ก\" (จุดต่าง: ข)",
+                               "diff_tail": "(จุดต่าง: ข)"}))
+        self.assertEqual("ไม่มีท่อนต่าง", text({"found": "ไม่มีท่อนต่าง", "diff_tail": ""}))
+
+    def _book(self, folder):
+        page_one = NEWLINE.join(["THESIS", "ENTITLED", "AN EXAMPLE TITLE", "i"])
+        page_two = NEWLINE.join(["THESIS", "ENTITLED", "AN EXAMPLE TITLE", "ii"])
+        path = Path(folder) / "book.pdf"
+        path.write_bytes(_pdf_with_pages(["AN EXAMPLE TITLE", page_one, page_two, "CHAPTER I", "Body text."]))
+        return str(path)
+
+    @staticmethod
+    def _slots(page):
+        """หน้าลงนาม 1: อ่านได้ 2 ชื่อ (บฑ.1 มี 3) · หน้าลงนาม 2: สองชื่อสลับลำดับ + ช่องคณบดีเป็นประธานหลักสูตร"""
+        quals = {1: "Ph.D. (Example Studies)", 2: "Ph.D. (Example Studies)"}
+        if page.page_number == 2:
+            members = {1: "Somchai Jaidee", 2: "Manee Meena"}
+            bottom = checker_module.BottomText("Dean Program Director", "Program Director")
+        else:
+            members = {1: "Wira Klahan", 2: "Somsri Samut"}
+            bottom = checker_module.BottomText("Dean Program Director Example Program", "Program Director Example Program")
+        return members, quals, bottom, dict(members)
+
+    def test_step_one_lines_are_the_report_items_of_the_same_book(self):
+        import tempfile
+        captured = []
+
+        def capture(original):
+            def inner(rep, *args, **kwargs):
+                before = {zone: list(map(id, items)) for zone, items in rep.zones.items()}
+                out = original(rep, *args, **kwargs)
+                for zone, items in rep.zones.items():
+                    captured.extend((zone, item) for item in items if id(item) not in before[zone])
+                return out
+            return inner
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(checker_module, "signature_committee_slots", side_effect=self._slots), \
+                mock.patch.object(checker_module, "sig_visible_placeholders", return_value=[]):
+            path = self._book(folder)
+            preview = checker_module.signature_preview(path)
+            self.assertEqual([1, 2], [p["index"] for p in preview])
+            step_one = checker_module.signature_box_findings(path, self.APPROVED, preview)
+            with mock.patch.object(checker_module, "_check_signature_boxes",
+                                   side_effect=capture(checker_module._check_signature_boxes)), \
+                    mock.patch.object(checker_module, "_report_exam_page_advisory_heading",
+                                      side_effect=capture(checker_module._report_exam_page_advisory_heading)):
+                result = checker_module.run_check(path, self.APPROVED, skip_identity_check=True)
+        in_report = {id(i) for items in result["issues_by_zone"].values() for i in items}
+        self.assertTrue(captured and all(id(item) in in_report for _zone, item in captured))
+
+        class _Seen:
+            zones = {zone: [i for z, i in captured if z == zone] for zone in ("RED", "ORANGE", "YELLOW")}
+        self.assertEqual(checker_module.signature_box_items(_Seen, [1, 2]), step_one)
+        # สิ่งที่เจ้าของขอ: ช่องคณบดีที่เป็นประธานหลักสูตร = บรรทัดแดง · บฑ.1 จำนวนไม่ตรง = แดง · บฑ.2 ลำดับไม่ตรง = ส้ม
+        self.assertEqual([{"zone": "red", "found": 'ช่องคณบดีคณะ (มุมล่างขวา) ใช้ตำแหน่ง "Program Director"'}],
+                         step_one["faculty_head"])
+        self.assertEqual(["red"], [f["zone"] for f in step_one["advisory"]])
+        self.assertIn("หน้านี้มี 2 ชื่อ แต่อนุมัติไว้ 3 ชื่อ", step_one["advisory"][0]["found"])
+        self.assertEqual([{"zone": "orange", "found": "รายชื่อลำดับที่ 1, 2 ในเล่มไม่ตรงกับ บฑ.2"}], step_one["exam"])
+        self.assertNotIn("program_head", step_one)
+        auto = checker_module.precheck_auto_ticks(preview, step_one)
+        self.assertEqual({"tick": True, "note": self.CHECKED}, auto["program_head"])
+        self.assertEqual(self.SEE, auto["faculty_head"]["note"])
+
+    def test_marks_only_red_follows_the_font_of_the_whole_book(self):
+        """ข้อแดงที่ต่างแค่วรรณยุกต์เป็นส้มเมื่อฟอนต์ของเล่มเพี้ยน (Report.add) — ขั้นที่ 1 อ่านฟอนต์ทั้งเล่มเฉพาะกรณีนี้"""
+        def checks(rep, *_args, **_kwargs):
+            rep.add("RED", "front_matter", "หน้าลงนาม 2 คณบดีคณะ (หน้า ii)",
+                    checker_module.DetailText("ช่องคณบดีคณะ (มุมล่างขวา) สะกดชื่อคณะผิด", marks_only=True),
+                    "x", "y", "FRONT.COMMITTEE")
+        preview = [{"index": 0, "label": ""}, {"index": 1, "label": ""}]
+        for damaged, zone in ((True, "orange"), (False, "red")):
+            with mock.patch.object(checker_module.pdfplumber, "open") as opened, \
+                    mock.patch.object(checker_module, "_page_text", return_value=""), \
+                    mock.patch.object(checker_module, "_signature_box_checks", side_effect=checks), \
+                    mock.patch.object(checker_module, "_book_fonts_damaged", return_value=damaged) as scan:
+                opened.return_value.__enter__.return_value.pages = ["p0", "p1"]
+                found = checker_module.signature_box_findings("book.pdf", {"committees": {}}, preview)
+            self.assertEqual([zone], [f["zone"] for f in found["faculty_head"]])
+            scan.assert_called_once()
+
+    def test_no_marks_only_red_means_no_whole_book_font_scan(self):
+        def checks(rep, *_args, **_kwargs):
+            rep.add("RED", "front_matter", "หน้าลงนาม 2 คณบดีคณะ (หน้า ii)", "x", "y", "z", "FRONT.COMMITTEE")
+        preview = [{"index": 0, "label": ""}, {"index": 1, "label": ""}]
+        with mock.patch.object(checker_module.pdfplumber, "open") as opened, \
+                mock.patch.object(checker_module, "_page_text", return_value=""), \
+                mock.patch.object(checker_module, "_signature_box_checks", side_effect=checks), \
+                mock.patch.object(checker_module, "_book_fonts_damaged") as scan:
+            opened.return_value.__enter__.return_value.pages = ["p0", "p1"]
+            found = checker_module.signature_box_findings("book.pdf", {"committees": {}}, preview)
+        self.assertEqual([{"zone": "red", "found": "x"}], found["faculty_head"])
+        scan.assert_not_called()
+
+    def test_scanned_or_missing_signature_pages_have_no_findings(self):
+        self.assertEqual({}, checker_module.signature_box_findings("book.pdf", self.APPROVED, []))
+        scanned = [{"index": 1, "label": "", "scanned": True}]
+        self.assertEqual({}, checker_module.signature_box_findings("book.pdf", self.APPROVED, scanned))
+
+    def test_run_check_uses_the_shared_signature_box_step(self):
+        source = inspect.getsource(checker_module.run_check)
+        self.assertIn("_check_signature_boxes(rep, A, sig_pages, pages, pdf_path, page_ref, page_labels)", source)
+        self.assertNotIn("_check_committees(", source)
+        self.assertNotIn("_check_signature_heads_without_committees(", source)
+
+    def test_the_card_text_mentions_the_lines_under_the_boxes(self):
+        card = next(c for c in checker_module.STAFF_CHECKS if c["id"] == "SIGNATURE_NAMES")
+        self.assertIn("แสดงข้อผิดของชุดนั้นใต้ช่อง", card["why"])
+        self.assertIn("shows that set's errors under it", card["why_en"])

@@ -3609,6 +3609,22 @@ def _check_committees(rep, committees, sig_pages, pages, pdf_path, page_ref,
 
     return handled_any
 
+def _check_signature_boxes(rep, approved, sig_pages, pages, pdf_path, page_ref, page_labels=None):
+    """รายชื่อกรรมการ + ช่องล่างขวาของหน้าลงนาม (ส่วนที่ใช้ข้อมูลอนุมัติ) — คืน True ถ้าเทียบรายชื่อได้
+
+    run_check และขั้นที่ 1 (signature_box_findings อัปเดต 1.24.1) เรียกตัวเดียวกัน ข้อใต้ช่องขั้นที่ 1 จึงตรงกับรายงานเสมอ
+    มีรายชื่อกรรมการ = _check_committees · ไม่มี = ตรวจเฉพาะตำแหน่งมุมล่างขวา (_check_signature_heads_without_committees)
+    """
+    committees = approved.get("committees") or {}
+    if committees.get("advisory") or committees.get("exam"):
+        return _check_committees(rep, committees, sig_pages, pages, pdf_path, page_ref,
+                                 approved.get("program_language", ""), approved, page_labels)
+    # ไม่มีรายชื่อกรรมการ (ไม่ได้แนบ eThesis หรืออ่านไม่ได้) — ข้อตำแหน่ง Dean/Director
+    # ของหน้าลงนาม 2 ไม่ต้องใช้รายชื่อ ต้องตรวจต่อ ไม่ใช่ข้ามไปพร้อมทั้งหน้า
+    _check_signature_heads_without_committees(rep, sig_pages, pages, pdf_path, page_ref,
+                                              approved.get("faculty", ""))
+    return False
+
 
 # ---------- ขั้นที่ 1: ติ้ก "ตรวจแล้ว" ให้เอง (อัปเดต 1.23 · แนวใหม่ 1.24 เจ้าของ 3 ธ.ค. 2569) ----------
 # 1.24: "ระบบควรจะต้องติ้กให้สิ เหมือนประมาณว่า ระบบตรวจแล้วนะ ส่วนเงื่อนไขครบไม่ครบ ก็ให้ไปแจ้งในหน้าสรุปผล"
@@ -3670,8 +3686,11 @@ def compare_committee_names(read_names, expected):
     return ("order", differ) if differ else ("match", [])
 
 
-def precheck_auto_ticks(preview):
+def precheck_auto_ticks(preview, findings=None):
     """ค่าเริ่มต้นของช่อง "ตรวจแล้ว" ในขั้นที่ 1 — {ชุด: {"tick": True, "note": PRECHECK_CHECKED}} (อัปเดต 1.24)
+
+    findings = ข้อผิดของแต่ละชุด (signature_box_findings อัปเดต 1.24.1) — ชุดที่มีข้อ ได้ "findings" และบรรทัด
+    PRECHECK_SEE_SUMMARY แทน PRECHECK_CHECKED · ยังติ้กเหมือนเดิม
 
     หน้าลงนาม 1 = advisory + program_head · หน้าลงนาม 2 = exam + faculty_head (ลำดับหน้า signature_page_committee
     ตัวเดียวกับ run_check · ชุดตรงกับ main.PRECHECK_SECTIONS) · หน้าลงนามจาก signature_preview ไม่ต้องอ่านไฟล์
@@ -3681,13 +3700,24 @@ def precheck_auto_ticks(preview):
     if not preview or any(p.get("scanned") for p in preview):
         return {}
     sig_pages = [p["index"] for p in preview]
+    findings = findings or {}
     out = {}
     for idx in sig_pages[:2]:
         kind = signature_page_committee(sig_pages, idx)
         if kind in ("advisory", "exam"):
             for key in (kind, "program_head" if kind == "advisory" else "faculty_head"):
-                out[key] = {"tick": True, "note": PRECHECK_CHECKED}
+                found = findings.get(key) or []
+                out[key] = ({"tick": True, "note": PRECHECK_SEE_SUMMARY, "findings": found} if found
+                            else {"tick": True, "note": PRECHECK_CHECKED})
     return out
+
+
+# ---------- ขั้นที่ 1: ข้อผิดของแต่ละชุดใต้ช่อง (อัปเดต 1.24.1 เจ้าของ 3 ธ.ค. 2569) ----------
+# เจ้าของส่งภาพช่องคณบดีที่เล่มพิมพ์เป็นประธานหลักสูตร: "เคสนี้แบบ ก็แจ้งไปเลยว่าผิด เพราะเป็นประธานหลักสูตร และก็ติ้กไป
+# สีแดงด้านล่างก็ได้" — ยังติ้ก "ตรวจแล้ว" ทุกชุด · ชุดที่มีข้อผิด = บรรทัดข้อผิด (ข้อความ "พบ" ไม่มีท่อนจุดต่าง สีตามข้อ)
+# แล้วต่อด้วย PRECHECK_SEE_SUMMARY แทน PRECHECK_CHECKED · คำนวณด้วยฟังก์ชันชุดเดียวกับ run_check ลง Report เปล่า
+# (_signature_box_checks) ข้อใต้ช่องจึงเป็นข้อเดียวกับในรายงาน · ไม่ติ้กช่อง "รายชื่อไม่ถูกต้อง/ไม่ครบ" · ไม่มีข้อใหม่ในรายงาน
+PRECHECK_SEE_SUMMARY = "ดูรายละเอียดในหน้าสรุปผล"
 
 
 _ABS_COMMITTEE_HEADING = re.compile(
@@ -5771,11 +5801,13 @@ STAFF_CHECKS = [
         # อัปเดต 1.24: ขั้นที่ 1 ติ้กให้ทุกชุด ผลเทียบชื่ออยู่ในหน้าสรุปผล (compare_committee_names)
         "why": "ระบบนับจำนวนกรรมการ และเทียบชื่อกับ บฑ.1 / บฑ.2 ให้เมื่ออ่านชื่อได้ชัดและเป็นภาษาเดียวกัน "
                "ผลอยู่ในหน้าสรุปผล (จำนวนไม่ตรงเป็นสีแดง ชื่อบางลำดับไม่ตรงเป็นสีส้ม) ขั้นที่ 1 ระบบติ้ก \"ตรวจแล้ว\" ให้ทุกชุด "
+               "และแสดงข้อผิดของชุดนั้นใต้ช่อง "
                "ข้อที่ติ๊กว่าผิดจะเข้าข้อความสรุปเป็นจุดที่ต้องแก้",
         "why_en": "The system counts the committee members and compares the names with Forms GR.1 / GR.2 "
                   "when it can read them clearly in the same language. The results are on the summary page "
                   "(a wrong count is red, a name that differs is orange). In step 1 the system ticks "
-                  "\"Checked\" for every set. Each item ticked as wrong goes into the summary as a fix.",
+                  "\"Checked\" for every set and shows that set's errors under it. "
+                  "Each item ticked as wrong goes into the summary as a fix.",
         "rule_id": "FRONT.COMMITTEE",
         "placement": "section",
         "section": "หน้าลงนาม",
@@ -10719,6 +10751,117 @@ def signature_preview(pdf_path, limit=20):
             for i in sorted(set(sig) | set(scanned))]
 
 
+# ขั้นที่ 1 ข้อใต้ช่อง (อัปเดต 1.24.1 — ดู PRECHECK_SEE_SUMMARY) · ต้องอยู่หลัง class Report
+class _BoxProbeReport(Report):
+    """Report เปล่าของขั้นที่ 1 — จดไว้ว่ามีข้อแดงที่ต่างแค่วรรณยุกต์ไหม (สีของข้อแบบนี้ขึ้นกับฟอนต์ของทั้งเล่ม ดู Report.add)"""
+
+    def __init__(self):
+        super().__init__()
+        self.font_sensitive = False
+
+    def marks_doubtful(self, marks_only, read_text=""):
+        if marks_only and not self.marks_unreliable:
+            self.font_sensitive = True
+        return super().marks_doubtful(marks_only, read_text)
+
+
+def _book_fonts_damaged(pdf_path):
+    """ฟอนต์ของเล่มทำตัวอักษรเพี้ยนสักหน้าไหม — ค่าเดียวกับ rep.marks_unreliable ของ run_check (หยุดที่หน้าแรกที่เพี้ยน)"""
+    with pdfplumber.open(pdf_path) as pdf:
+        for pg in pdf.pages:
+            text = _page_text(pg)
+            try:
+                if font_damage_score(pg, text):
+                    return True
+            except Exception:
+                pass
+            try:
+                pg.flush_cache()
+            except Exception:
+                pass
+    return False
+
+
+def _signature_box_checks(rep, approved, sig_pages, pages, pdf_path, page_ref, doc_type=None, page_labels=None):
+    """ข้อของหน้าลงนามที่ขั้นที่ 1 แสดงใต้ช่อง — run_check เรียกสองตัวนี้ (ตำแหน่งต่างกันในโค้ด ผลเท่ากัน)"""
+    _report_exam_page_advisory_heading(rep, sig_pages, pages, page_ref,
+                                       (approved or {}).get("doc_type") or doc_type)
+    if approved:
+        _check_signature_boxes(rep, approved, sig_pages, pages, pdf_path, page_ref, page_labels)
+
+
+def signature_box_of(location, sig_pages):
+    """ข้อในรายงานอยู่ชุดไหนของขั้นที่ 1 — ดูจากตำแหน่งของข้อ · '' = ไม่ใช่ข้อของชุดใด
+
+    ตำแหน่งมี "ประธานหลักสูตร" = ช่องประธานหลักสูตร · "คณบดีคณะ" = ช่องคณบดี/ผู้อำนวยการ ·
+    ข้ออื่นบนหน้าลงนาม 1 / 2 (ตารางรายชื่อ) = บฑ.1 / บฑ.2 ตามลำดับหน้า (signature_page_committee ตัวเดียวกับรายงาน)
+    """
+    location = location or ""
+    if "ประธานหลักสูตร" in location:
+        return "program_head"
+    if "คณบดีคณะ" in location:
+        return "faculty_head"
+    for idx in list(sig_pages)[:2]:
+        label = signature_page_position(sig_pages, idx)
+        if label and (location == label or location.startswith(label + " ")):
+            kind = signature_page_committee(sig_pages, idx)
+            return kind if kind in ("advisory", "exam") else ""
+    return ""
+
+
+def precheck_finding_text(issue):
+    """ข้อความ "พบ" แบบสั้นของข้อ — ตัดท่อนจุดต่างท้ายข้อความ (diff_tail) ออก"""
+    found = str(issue.get("found") or "")
+    tail = issue.get("diff_tail") or ""
+    if tail and found.endswith(tail):
+        found = found[:-len(tail)].rstrip()
+    return found
+
+
+def signature_box_items(rep, sig_pages):
+    """{ชุด: [{"zone": "red"/"orange"/"yellow", "found": ข้อความพบแบบสั้น}, ...]} — แดงก่อน แล้วส้ม เหลือง"""
+    out = {}
+    for zone in ("RED", "ORANGE", "YELLOW"):
+        for issue in rep.zones.get(zone) or []:
+            box = signature_box_of(issue.get("location"), sig_pages)
+            if box:
+                out.setdefault(box, []).append({"zone": zone.lower(), "found": precheck_finding_text(issue)})
+    return out
+
+
+def signature_box_findings(pdf_path, approved, preview):
+    """ข้อผิดของแต่ละชุดในขั้นที่ 1 (อัปเดต 1.24.1) — คำนวณก่อนผลตรวจทั้งเล่มเสร็จ ผลเท่ากับรายงาน
+
+    หน้าลงนามจาก signature_preview (front_section_kind ตัวเดียวกับ run_check) · มีแผ่นสแกน = ไม่มีข้อ (ไม่ติ้กอยู่แล้ว)
+    ข้อความหน้าใช้ _page_text ตัวเดียวกับ run_check (ใช้เฉพาะหน้าลงนาม) · สีของข้อแดงที่ต่างแค่วรรณยุกต์ขึ้นกับฟอนต์
+    ของทั้งเล่ม จึงอ่านฟอนต์ทั้งเล่มเฉพาะเมื่อมีข้อแบบนี้ (_BoxProbeReport)
+    ข้อยกเว้นเดียว: เล่มที่ผิดภาษาทั้งเล่ม run_check หยุดตรวจก่อนถึงหน้าลงนาม (FORM.BOOK_LANGUAGE) แต่ขั้นที่ 1 ยังแสดงข้อ
+    """
+    preview = list(preview or [])
+    if not preview or any(p.get("scanned") for p in preview):
+        return {}
+    sig_pages = [p["index"] for p in preview]
+    with pdfplumber.open(pdf_path) as pdf:
+        last = min(max(sig_pages[:2]) + 1, len(pdf.pages))
+        pages = [""] * last
+        for idx in sig_pages[:2]:
+            if 0 <= idx < last:
+                pages[idx] = _page_text(pdf.pages[idx])
+    labels = {i: _extract_page_label(text) for i, text in enumerate(pages) if text}
+
+    def page_ref(page_index):
+        label = labels.get(page_index, "")
+        return f"หน้า {label}" if label else f"หน้าไม่ระบุเลข (แผ่นที่ {page_index + 1} ของไฟล์)"
+
+    rep = _BoxProbeReport()
+    _signature_box_checks(rep, approved, sig_pages, pages, pdf_path, page_ref)
+    if rep.font_sensitive and _book_fonts_damaged(pdf_path):
+        rep = Report()
+        rep.marks_unreliable = True
+        _signature_box_checks(rep, approved, sig_pages, pages, pdf_path, page_ref)
+    return signature_box_items(rep, sig_pages)
+
+
 _ROMAN_FRONT_LABELS = ("i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x")
 
 
@@ -11922,6 +12065,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     #     จะขึ้นแดงให้เห็นเองว่าเลือกไฟล์ผิด **ห้ามข้ามการเทียบเงียบ ๆ** — วัดกับเล่มจริง
     #     เล่ม 1 คู่กับไฟล์ของเล่ม 3 ถ้าข้ามโดยไม่มีการ์ด จะได้ "ผ่าน" ทั้งที่ไม่ได้เทียบอะไรเลย
     # หน้าลงนาม 2 ที่หัวข้อเป็นหน้าที่ปรึกษา (อัปเดต 1.21.3) — กฎ template ไม่ต้องใช้ข้อมูลอนุมัติ ประเภทเล่มใช้ค่าอนุมัติถ้ามี
+    # (ขั้นที่ 1 แสดงข้อนี้ใต้ช่อง บฑ.2 ด้วย — _signature_box_checks อัปเดต 1.24.1)
     _report_exam_page_advisory_heading(rep, sig_pages, pages, page_ref,
                                        (approved or {}).get("doc_type") or doc_type)
     if approved:
@@ -12569,16 +12713,8 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
         committees = A.get("committees") or {}
         prog_lang = A.get("program_language", "")
         english_book = prog_lang in ("international", "thai_english")
-        checked_committee = False
-        if committees.get("advisory") or committees.get("exam"):
-            checked_committee = _check_committees(
-                rep, committees, sig_pages, pages, pdf_path, page_ref,
-                prog_lang, A, page_labels)
-        else:
-            # ไม่มีรายชื่อกรรมการ (ไม่ได้แนบ eThesis หรืออ่านไม่ได้) — ข้อตำแหน่ง Dean/Director
-            # ของหน้าลงนาม 2 ไม่ต้องใช้รายชื่อ ต้องตรวจต่อ ไม่ใช่ข้ามไปพร้อมทั้งหน้า
-            _check_signature_heads_without_committees(rep, sig_pages, pages, pdf_path, page_ref,
-                                                      A.get("faculty", ""))
+        # ส่วนเดียวกับที่ขั้นที่ 1 ใช้แสดงข้อใต้ช่อง (signature_box_findings อัปเดต 1.24.1)
+        checked_committee = _check_signature_boxes(rep, A, sig_pages, pages, pdf_path, page_ref, page_labels)
         # หน้าบทคัดย่อ: รูปแบบรายชื่อกรรมการ (ตัวพิมพ์ใหญ่/วงเล็บ/ตำแหน่งวิชาการ) เป็นกฎ
         # ของ template ล้วน จึงตรวจเสมอ ส่วนการนับจำนวนทำเมื่อมีข้อมูล eThesis
         _check_abstract_committees(rep, committees, abs_en_pages, abs_th_pages,

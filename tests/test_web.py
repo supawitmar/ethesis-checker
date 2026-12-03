@@ -307,7 +307,8 @@ console.log(JSON.stringify(cases.map(function (text) {
         self.assertNotIn("setPF", card)
         # การ์ดของหัวข้อที่เจ้าหน้าที่ตัดสินเองยังต้องมีปุ่มอยู่
         self.assertIn('<div class="hc sf"', html)
-        self.assertIn("setPF", html.split('<div class="hc sf"', 1)[1][:1500])
+        # ตัดถึงการ์ดถัดไป ไม่ตัดตามจำนวนตัวอักษร — ถ้อยคำของการ์ดยาวขึ้นได้ (อัปเดต 1.24.1)
+        self.assertIn("setPF", html.split('<div class="hc sf"', 1)[1].split('<div class="hc', 1)[0])
 
     def test_a_junk_value_from_the_page_is_ignored(self):
         text = self._summary(failed=[], passed=[], staff=["nope", 1, None])
@@ -728,6 +729,44 @@ class Update14PrecheckFlow(unittest.TestCase):
         self.assertIn("if (t.dataset.auto) t.checked = true;", page)
         self.assertNotIn("dataset.auto) box.checked", page)
         self.assertEqual(auto, main._get_job(job_id)["sig_auto"])
+
+    def test_step_one_shows_the_findings_of_a_set_in_their_colour(self):
+        """อัปเดต 1.24.1 — ชุดที่ระบบพบข้อผิด แสดงข้อผิดใต้ช่อง (สีตามข้อ) แล้วต่อด้วย "ดูรายละเอียดในหน้าสรุปผล" ยังติ้กเหมือนเดิม"""
+        checked = {"tick": True, "note": "ระบบตรวจแล้ว — ดูผลในหน้าสรุปผล"}
+        findings = [{"zone": "red", "found": "ช่องคณบดีคณะ (มุมล่างขวา) ใช้ตำแหน่ง \"Program Director\""},
+                    {"zone": "orange", "found": "ข้อส้มตัวอย่าง"}]
+        auto = {"advisory": checked, "program_head": checked, "exam": checked,
+                "faculty_head": {"tick": True, "note": "ดูรายละเอียดในหน้าสรุปผล", "findings": findings}}
+        with mock.patch.object(main, "precheck_auto_ticks", return_value=auto):
+            job_id = self._post().json()["job_id"]
+            page = self.client.get(f"/precheck/{job_id}").text
+        self.assertIn('data-tick="faculty_head" data-auto="1"', page)
+        self.assertIn('<p class="auto-note red" data-auto-finding="faculty_head">'
+                      'ช่องคณบดีคณะ (มุมล่างขวา) ใช้ตำแหน่ง &#34;Program Director&#34;</p>', page)
+        self.assertIn('<p class="auto-note orange" data-auto-finding="faculty_head">ข้อส้มตัวอย่าง</p>', page)
+        self.assertIn('<p class="auto-note see" data-auto-note="faculty_head">ดูรายละเอียดในหน้าสรุปผล</p>', page)
+        self.assertNotIn('data-auto-note="faculty_head">ระบบตรวจแล้ว', page)
+        self.assertIn('<p class="auto-note ok" data-auto-note="advisory">ระบบตรวจแล้ว — ดูผลในหน้าสรุปผล</p>', page)
+
+    def test_step_one_findings_come_from_the_book_and_the_approved_data(self):
+        """_sig_auto ส่งไฟล์เล่ม + ข้อมูลอนุมัติของงานให้ signature_box_findings · อ่านไม่ได้ = ติ้กพร้อมบรรทัดเดิม"""
+        preview = [{"index": 1, "label": "i"}, {"index": 2, "label": "ii"}]
+        red = [{"zone": "red", "found": "x"}]
+        with mock.patch.object(main, "signature_preview", return_value=preview), \
+                mock.patch.object(main, "signature_box_findings", return_value={"exam": red}) as found:
+            job_id = self._post().json()["job_id"]
+            self.client.get(f"/precheck/{job_id}")
+        path, approved, given = found.call_args.args
+        self.assertTrue(path.endswith(".pdf"))
+        self.assertEqual(main._get_job(job_id)["approved"], approved)
+        self.assertEqual(preview, given)
+        self.assertEqual(red, main._get_job(job_id)["sig_auto"]["exam"]["findings"])
+        with mock.patch.object(main, "signature_preview", return_value=preview), \
+                mock.patch.object(main, "signature_box_findings", side_effect=RuntimeError("x")):
+            job_id = self._post().json()["job_id"]
+            self.client.get(f"/precheck/{job_id}")
+        self.assertEqual({"tick": True, "note": "ระบบตรวจแล้ว — ดูผลในหน้าสรุปผล"},
+                         main._get_job(job_id)["sig_auto"]["exam"])
 
     def test_the_answer_remembers_which_sets_the_system_ticked(self):
         auto = {"exam": {"tick": True, "note": "x"}, "advisory": {"tick": False, "note": "y"},

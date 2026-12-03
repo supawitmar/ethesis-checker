@@ -60,6 +60,7 @@ from checker import (
     signature_layout_items,
     signature_preview,
     precheck_auto_ticks,
+    signature_box_findings,
     signature_tab_labels,
     sheet_row,
     sheet_staff_pending,
@@ -1062,11 +1063,20 @@ def _sig_preview(job_id, job):
 
 
 def _sig_auto(job_id, job, preview):
-    """ค่าเริ่มต้นของช่อง "ตรวจแล้ว" ที่ระบบติ้กให้ (อัปเดต 1.23 · 1.24 ทุกชุดที่มีหน้าลงนาม) — คำนวณครั้งเดียวแล้วเก็บกับงาน"""
+    """ค่าเริ่มต้นของช่อง "ตรวจแล้ว" ที่ระบบติ้กให้ (อัปเดต 1.23 · 1.24 ทุกชุดที่มีหน้าลงนาม) — คำนวณครั้งเดียวแล้วเก็บกับงาน
+
+    อัปเดต 1.24.1: ข้อผิดของแต่ละชุดใต้ช่อง (checker.signature_box_findings — ฟังก์ชันชุดเดียวกับ run_check)
+    อ่านข้อผิดไม่ได้ = ยังติ้กพร้อมบรรทัด "ระบบตรวจแล้ว" ตามเดิม
+    """
     if job.get("sig_auto") is not None:
         return job["sig_auto"]
+    path = _book_path(job)
     try:
-        auto = precheck_auto_ticks(preview)
+        findings = signature_box_findings(str(path), job.get("approved") or {}, preview) if path else {}
+    except Exception:
+        findings = {}
+    try:
+        auto = precheck_auto_ticks(preview, findings)
     except Exception:
         auto = {}
     _update_job(job_id, sig_auto=auto)

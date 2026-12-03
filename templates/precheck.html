@@ -13,6 +13,8 @@
     - อัปเดต 1.23/1.24 (เจ้าของ 3 ธ.ค. 2569): ระบบติ้ก "ตรวจแล้ว" ให้เป็นค่าเริ่มต้น (data-auto) ทุกชุดที่มีหน้าลงนาม
       ไม่ว่าผลเทียบจะตรงหรือไม่ (checker.precheck_auto_ticks) พร้อมบรรทัด "ระบบตรวจแล้ว — ดูผลในหน้าสรุปผล" ใต้ช่อง
       เจ้าหน้าที่เอาออกได้ · เคยตอบแล้ว = ใช้คำตอบเดิม ไม่ติ้กทับ · ไม่ติ้กช่อง "รายชื่อไม่ถูกต้อง"/"รายชื่อไม่ครบ" ให้เอง
+    - อัปเดต 1.24.1 (เจ้าของ 3 ธ.ค. 2569): ชุดที่ระบบพบข้อผิด แสดงข้อผิดนั้นใต้ช่องแทนบรรทัด "ระบบตรวจแล้ว" สีตามข้อในรายงาน
+      แล้วต่อด้วย "ดูรายละเอียดในหน้าสรุปผล" (checker.signature_box_findings ฟังก์ชันชุดเดียวกับ run_check)
     - ช่องติ้ก "รายชื่อไม่ถูกต้อง" / "รายชื่อไม่ครบตามที่ได้รับอนุมัติ" ใต้รายชื่อ บฑ.1 / บฑ.2 (อัปเดต 1.5 เจ้าของสั่ง
       20 ต.ค. 2569) ข้อที่ติ้กเป็นจุดที่ต้องแก้ พร้อมรายชื่อตามที่ได้รับอนุมัติ (checker.signature_name_issues)
     - เช็กลิสต์ (1)-(5) ข้อที่ "ไม่ผ่าน" เท่านั้นที่เข้าข้อความโครงสร้างหน้าลงนาม (checker.signature_layout_text)
@@ -143,6 +145,11 @@
   /* บรรทัดใต้ช่อง "ตรวจแล้ว" (อัปเดต 1.23) — ระบบเทียบแล้วตรง = เขียว · ไม่ตรง = คำใบ้ว่าลำดับไหน */
   .auto-note { margin:4px 0 0 30px; font-size:.8rem; color:#8a5300; }
   .auto-note.ok { color:var(--ok); }
+  /* ข้อผิดของชุดนั้น สีตามข้อในรายงาน (อัปเดต 1.24.1) */
+  .auto-note.red { color:var(--bad); font-weight:600; }
+  .auto-note.orange { color:#b45309; font-weight:600; }
+  .auto-note.yellow { color:#8a6d00; }
+  .auto-note.see { color:var(--ink-2); }
 
   .item { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:center;
        border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:8px; font-size:.88rem; }
@@ -355,7 +362,7 @@
         <h2 id="names-title">รายชื่อบนหน้าลงนาม</h2>
         <p class="hint">ดูภาพคู่กับรายชื่อที่ได้รับอนุมัติ — ระบบนับจำนวนกรรมการ ตรวจตำแหน่งคณบดี/ผู้อำนวยการ
           และเทียบชื่อกับ บฑ.1 / บฑ.2 ให้เมื่ออ่านชื่อได้ชัดและเป็นภาษาเดียวกัน ผลอยู่ในหน้าสรุปผล
-          ระบบติ้ก "ตรวจแล้ว" ไว้ให้ทุกชุด (เอาออกได้)
+          ระบบติ้ก "ตรวจแล้ว" ไว้ให้ทุกชุด (เอาออกได้) ชุดที่ระบบพบข้อผิดจะแสดงข้อผิดใต้ช่อง สีเดียวกับหน้าสรุปผล
           ถ้ารายชื่อไม่ถูกต้องหรือไม่ครบ ให้ติ้กไว้ ผลตรวจจะแจ้งเป็นจุดที่ต้องแก้ (สีแดง)
           พร้อมรายชื่อตามที่ได้รับอนุมัติ</p>
         {% for key, label in sections %}
@@ -380,7 +387,10 @@
           </div>
           {% endif %}
           <label class="tick"><input type="checkbox" data-tick="{{ key }}"{% if auto_tick.tick %} data-auto="1"{% endif %}> ตรวจแล้ว</label>
-          {% if auto_tick.note %}<p class="auto-note{% if auto_tick.tick %} ok{% endif %}" data-auto-note="{{ key }}">{{ auto_tick.note }}</p>{% endif %}
+          {% if auto_tick.findings %}
+            {% for finding in auto_tick.findings %}<p class="auto-note {{ finding.zone }}" data-auto-finding="{{ key }}">{{ finding.found }}</p>{% endfor %}
+            <p class="auto-note see" data-auto-note="{{ key }}">{{ auto_tick.note }}</p>
+          {% elif auto_tick.note %}<p class="auto-note{% if auto_tick.tick %} ok{% endif %}" data-auto-note="{{ key }}">{{ auto_tick.note }}</p>{% endif %}
         </div>
         {% endfor %}
       </section>
