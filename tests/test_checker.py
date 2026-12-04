@@ -16960,3 +16960,43 @@ class Update1253QualificationIsNeverAName(unittest.TestCase):
         self.assertEqual(["รายชื่อเกินจากที่ได้รับอนุมัติใน บฑ.1: หน้านี้มี 4 ชื่อ แต่อนุมัติไว้ 2 ชื่อ"], found)
         # จำนวนตรง = ไม่มีข้อจำนวน
         self.assertEqual([], [i for i in self._report(4).zones["RED"] if "บฑ.1" in i["found"]])
+
+
+class Update1254TitleExtraSpacesAreNotReported(unittest.TestCase):
+    """ช่องว่างเกินในชื่อเรื่องไม่ใช่จุดที่ต้องแก้ (อัปเดต 1.25.4 เจ้าของ 4 ธ.ค. 2569 "แค่เรื่องช่องว่างนี้ น่าจะไม่ต้องเป็น
+    ประเด็นที่ต้องแก้นะ ถ้าสะกดผิด หรือคำผิดมากกว่า") — กลับคำสั่ง 6 ต.ค. 2569 · ชื่อเรื่องสมมุติ"""
+
+    TITLE = "ผลของโปรแกรมฝึกสมองโดยใช้เกมกระดานในผู้สูงอายุกรณีศึกษาชมรมตัวอย่าง"
+
+    def _report(self, printed, status="typo"):
+        rep = Report()
+        compared = {"status": status, "actual": printed, "score": 0.9}
+        rep.add("RED", "front_matter", "บทคัดย่อภาษาไทย (หน้า ง)",
+                checker_module.title_mismatch_detail("ชื่อเรื่อง", compared, self.TITLE),
+                f'ต้องตรงข้อมูลอนุมัติทุกตัวอักษร: "{self.TITLE}"', "แก้ชื่อเรื่องให้ตรงข้อมูลในระบบ", "FORM.APPROVED_MATCH")
+        return rep
+
+    def test_one_extra_word_and_three_extra_spaces_names_only_the_word(self):
+        printed = "ผลของ โปรแกรมฝึกสมองโดยใช้เกมกระดานสนุกในผู้สูงอายุกรณีศึกษา ชมรมตัว อย่าง"
+        rep = self._report(printed)
+        [card] = rep.zones["RED"]
+        self.assertEqual(['ให้ลบ "สนุก" ออก'], list(card["fix_steps"]))
+        self.assertEqual('มี "สนุก" เกินมา', card["diff_tail"])
+        self.assertNotIn("ช่องว่าง", str(card["found"]))
+        text = checker_module.plain_summary(checker_module.check_result(rep))
+        self.assertIn('   ชื่อเรื่องไม่ตรงกันกับในระบบ ต้องลบ "สนุก" ออก\n'
+                      f'   ต้องแก้ไขเป็น: "{self.TITLE}"', text)
+        self.assertNotIn("ช่องว่าง", text)
+
+    def test_spaces_alone_still_pass_and_a_wrong_word_is_still_named(self):
+        spaced = "ผลของ โปรแกรมฝึกสมอง โดยใช้เกมกระดาน ในผู้สูงอายุ กรณีศึกษาชมรมตัวอย่าง"
+        self.assertEqual("exact", checker_module.compare_values(spaced, self.TITLE, "title")["status"])
+        rep = self._report("ผลของ โปรแกรมฝึกสมองด้วยเกมกระดาน ในผู้สูงอายุกรณีศึกษาชมรมตัวอย่าง")
+        steps = rep.zones["RED"][0]["fix_steps"]
+        self.assertTrue(steps)
+        self.assertFalse([s for s in steps if "ช่องว่าง" in s], steps)
+
+    def test_the_title_check_no_longer_asks_for_spaces(self):
+        source = inspect.getsource(checker_module.title_mismatch_detail)
+        self.assertNotIn("spaces=True,", source)
+        self.assertIn("analyze_diff(compared['actual'], expected, case=True)", source)
