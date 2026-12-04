@@ -500,7 +500,11 @@ def _decode_sarabun_cids(chars):
 # ถอดเมื่อ (1) ตัวกว้างศูนย์ที่ตามหลังอักษรไทยบนบรรทัดเดียวกัน และรูปร่างเป็นสระ/วรรณยุกต์ หรือ (2) pdfminer ไม่มีคำแปลเลย
 # ("(cid:N)" — เดิมอ่านไม่ได้อยู่แล้ว ถอดแล้วไม่เสียอะไร) · "(cid:N)" ของ glyph ที่ไม่มีเส้นขอบ หรือรหัสที่ไม่มีใน cmap = ช่องว่าง
 # ฟอนต์อื่น/รูปร่างไม่ตรง = ไม่แตะ
-_OUTLINE_FONT = re.compile(r'(?:^|\+)(?:THSarabunPSK|CordiaNew)(?:[-,]|$)', re.I)
+# อัปเดต 1.25.5 (เจ้าของ "Fix both" 4 ธ.ค. 2569): Browallia New ที่ Word ฝังมา ToUnicode ชี้วรรณยุกต์/การันต์/เลขไปที่ตัวละติน
+# ("เพื?อ" "ที*ปรึกษา" "ซํKา" "ลิขสิทธิ^" ปีบนปก "Z[\]") รหัสต่างกันทุกฟอนต์ย่อย — ถอดด้วยรูปร่างเหมือนกัน · เลข 0-9 ถอดได้ทุกที่
+# (ตัวเลขกว้างจริง ไม่ใช่ตัวกว้างศูนย์) แต่เฉพาะเมื่อรหัสอื่นในฟอนต์เดียวกันไม่ได้ข้อความเดียวกัน: เล่มจริงเลข 9 กับขีด "–" จริงออกมาเป็น
+# "–" ทั้งคู่และกว้างเท่ากัน แยกไม่ได้ = ไม่แตะ
+_OUTLINE_FONT = re.compile(r'(?:^|\+)(?:THSarabunPSK|CordiaNew|BrowalliaNew|BrowalliaUPC)(?:[-,]|$)', re.I)
 _THAI_FONT_OUTLINES = {
     '2d95aab32cee87a4': '\u0030', 'a3515d38a38598f8': '\u0030', 'd4345557a0e277e4': '\u0030',
     'f561a893a981f9c5': '\u0030', '202d0e252884ce25': '\u0031', '879ca5a9b2473ee8': '\u0031',
@@ -610,7 +614,72 @@ _THAI_FONT_OUTLINES = {
     '690078ceaf69fa19': '\u0e4e', '6e37a8c042655f9c': '\u0e4e', '8323f9dc3538ffce': '\u0e4e',
     '8bc4457cc59f7804': '\u0e4e', 'b85db54c742bfe28': '\u0e4e', 'bf8591c151ff90ee': '\u0e4e',
     'c88660ac28cbc813': '\u0e4e',
+    # Browallia New / BrowalliaUPC 4 แบบ (อัปเดต 1.25.5 · browalia.ttc ของ Windows · รูปร่างเหมือนกันทั้งสองชื่อ): สระบน-ล่าง
+    # วรรณยุกต์ รูปสำรองรหัส PUA และเลข 0-9 (Word ฝังเลขมาโดย ToUnicode ชี้ไปตัวละติน "Z[\]" = 2569)
+    '257f7e0b2ac9bb0c': '\u0030', '37476735cce15322': '\u0030', '44fcc30f1955e28e': '\u0030',
+    '48eec8413adb9439': '\u0030', '6182cc17d9539c73': '\u0030', '7aceddd011512f5c': '\u0030',
+    'a83a6710a2819155': '\u0030', 'fd9e97a987ce7167': '\u0030', '000341f8f0ac1500': '\u0031',
+    '1616afb1e507f422': '\u0031', '1b3e5c815c6527db': '\u0031', '2a892ee1498f29ba': '\u0031',
+    '42602895e7d56797': '\u0031', '645389ffcca36aa0': '\u0031', 'ac808f0741d38d94': '\u0031',
+    'bd425a8e69226e87': '\u0031', '189cfc177d12aee6': '\u0032', '2de7b0659232c461': '\u0032',
+    '385aa69d15fe631b': '\u0032', '7554afec2aaa9932': '\u0032', '816060d67a5e686d': '\u0032',
+    '92b395989475d192': '\u0032', 'bc97ac86282c5eea': '\u0032', 'e730518102989dbe': '\u0032',
+    '015eeed023b06d5f': '\u0033', '228edf1dc65d4dd6': '\u0033', 'a6b1724cf3117320': '\u0033',
+    'b47da3b34044c912': '\u0033', 'bbdb549cd35c58e3': '\u0033', 'c712f485a309a684': '\u0033',
+    'd5b832d139c4a595': '\u0033', 'e032dc4271a7ad04': '\u0033', '00c93472b18e60e7': '\u0034',
+    '2762640c6ff64134': '\u0034', '8990e14687bf1b1e': '\u0034', 'bff2a25541ddf69c': '\u0034',
+    'ca1cbc805263b360': '\u0034', 'd873e5f8a2cb17dd': '\u0034', 'e175b5773d129d3b': '\u0034',
+    'feffa5b24ed2a372': '\u0034', '175af5a0ce34918e': '\u0035', '280386de17984c1c': '\u0035',
+    '41708924d2c96725': '\u0035', '42a917ca6c120be3': '\u0035', '7058601950699d70': '\u0035',
+    'd5121c3f9e4e2dc8': '\u0035', 'f0bd7bf38151b450': '\u0035', 'f5b9585603be0941': '\u0035',
+    '1959779056743a3e': '\u0036', '67de49cf435f01a7': '\u0036', '7b80bda10ce6fc55': '\u0036',
+    '9a8e5e5de1d6e25b': '\u0036', 'a88602a7d9f1d3bd': '\u0036', 'bdfaf298c9662f23': '\u0036',
+    'c65e1554170b1dfa': '\u0036', 'dbf6b54d7b1eee45': '\u0036', '1735b49c8f5dc049': '\u0037',
+    '26c3f6022543f790': '\u0037', '762cfab35602b3ef': '\u0037', '966bd60550992718': '\u0037',
+    'aa60667cbfb54cc4': '\u0037', 'dfb7a8d30a25f9e5': '\u0037', 'e0216d7588af7d42': '\u0037',
+    'e46146a4b4bdf0e0': '\u0037', '2ae57ef2f9bbb7b5': '\u0038', '387b94423b3d2fab': '\u0038',
+    '57ed70212b0b63d8': '\u0038', '71642a416d6d30be': '\u0038', '87c4b8ea74bdca0a': '\u0038',
+    'a66d76a56c8505c4': '\u0038', 'f039623afd99c835': '\u0038', 'f3828664bdf7b0d6': '\u0038',
+    '082a38a5b3ef582e': '\u0039', '23476307bdc0a8ab': '\u0039', '4f43fee2ef3738e6': '\u0039',
+    '79e56aaf31c024c7': '\u0039', '92d458938e088639': '\u0039', 'b4082c60bb4593b7': '\u0039',
+    'ba6ca9dc3a00007a': '\u0039', 'e3ad72b7d8ba3604': '\u0039', '0275dbe8d1e315e5': '\u0e31',
+    '40c8bf1a6e2e6cdf': '\u0e31', '4f8b92de5fc905cd': '\u0e31', 'a79b0539ded7f39c': '\u0e31',
+    '14b42dc35f78db71': '\u0e34', '8d3091c3794e81d3': '\u0e34', 'c079064ac7c959b3': '\u0e34',
+    'd66483913667792c': '\u0e34', '25f2c8cdd47ae31e': '\u0e35', '5e293276888383c2': '\u0e35',
+    'a4b72db03c132ef9': '\u0e35', 'aca0824b07115080': '\u0e35', '219038ea6170fdfa': '\u0e36',
+    '4233fc7cdda30476': '\u0e36', '4faa8babe403ab9f': '\u0e36', 'c3599774f0eb05f4': '\u0e36',
+    '24de623860c04ce6': '\u0e37', '6f7edd44c743b4ae': '\u0e37', '6f9fb9d8eabe59e4': '\u0e37',
+    '8b95fbeffa2ed196': '\u0e37', '05a740ccb3759b44': '\u0e38', '4e74ce6cc2ca6c19': '\u0e38',
+    '4f4924cf611ad2ff': '\u0e38', 'a5be4722c208533a': '\u0e38', '58dc1791a6d22033': '\u0e39',
+    '992d1edcfa62cdf7': '\u0e39', 'c526c76ba72e08cc': '\u0e39', 'f39864a6783de04b': '\u0e39',
+    '1e693a2090ee36a0': '\u0e3a', '70500a7ef59249e8': '\u0e3a', 'bfb6749e4d748b79': '\u0e3a',
+    'dd4b53dd5f7587c3': '\u0e3a', '02d8204d7db81f30': '\u0e47', '071a7ed22e13b996': '\u0e47',
+    '5c1a9c530621af5d': '\u0e47', '6f4d9f4420324aee': '\u0e47', '7cb99718775057f7': '\u0e47',
+    'ca0e949fcc7dd0d4': '\u0e47', 'd636c54199915b38': '\u0e47', 'd6d5cbdbfd355441': '\u0e47',
+    '06025a507abe2343': '\u0e48', '092154921a013bfc': '\u0e48', '4c3c0b830d4ef6ec': '\u0e48',
+    '730331b449d376a2': '\u0e48', '86b32f830350ce74': '\u0e48', '86ff145d73880069': '\u0e48',
+    'c9471b88a8129389': '\u0e48', 'cdf0b214275ae35a': '\u0e48', '17bd6a516596a4e0': '\u0e49',
+    '4831c002a033cc10': '\u0e49', '505a18711f5c219a': '\u0e49', '75de542ee83a2dcc': '\u0e49',
+    '77db72a32508b0cc': '\u0e49', '7fd15958ab0f521a': '\u0e49', '8d0f898ed5ebba89': '\u0e49',
+    'f4f2783ef0c84b28': '\u0e49', '215fdb99d7d9d494': '\u0e4a', '21af40778cbbfbbc': '\u0e4a',
+    '37626ac708c76c48': '\u0e4a', '632e4c2f52646ff1': '\u0e4a', '7ec325a69f2bd87b': '\u0e4a',
+    'a330c0d84ef5edfb': '\u0e4a', 'b05fadde40cbaefa': '\u0e4a', 'fdf45c03389230fb': '\u0e4a',
+    '41132c2f2eafee44': '\u0e4b', '59d1e982ad9567af': '\u0e4b', '7dfa71057c4f87be': '\u0e4b',
+    '94668f4bfebec063': '\u0e4b', 'a90cc0ca9d6cd507': '\u0e4b', 'aa92f74e363e048d': '\u0e4b',
+    'ad24d8bc924321d0': '\u0e4b', 'e5b709b298dd5a16': '\u0e4b', '23a686cd53a279c5': '\u0e4c',
+    '556cd0a198047118': '\u0e4c', '57e9331f60ae7d96': '\u0e4c', '68b744db428fe211': '\u0e4c',
+    '8ca1f6892b388876': '\u0e4c', 'c7b651a1a53c6380': '\u0e4c', 'd436feca6df4af2d': '\u0e4c',
+    'e22e00ef657d6de6': '\u0e4c', '358690092b2d4e70': '\u0e4d', '4b78ae7b0039bf83': '\u0e4d',
+    '729eacca19dbf3f1': '\u0e4d', 'a58953cfe0ff5957': '\u0e4d', 'e6705b2eca0f41da': '\u0e4d',
+    'eb2fad94b55f4064': '\u0e4d', 'f2551d02316f7eeb': '\u0e4d', 'f8a8ee35523419df': '\u0e4d',
+    '26788c7dbfffbe17': '\u0e4e', '423466e288f087bb': '\u0e4e', '559f183257136f46': '\u0e4e',
+    '87e7ea43f480a528': '\u0e4e', '98754ac14f2f9317': '\u0e4e', 'a08602ed7862e7d6': '\u0e4e',
+    'a755d14a30bc8166': '\u0e4e', 'cd28f4780a377381': '\u0e4e',
 }
+
+
+_BROWALLIA_FONT = re.compile(r'(?:^|\+)Browallia(?:New|UPC)(?:[-,]|$)', re.I)
+_OUTLINE_DIGITS = frozenset('0123456789')
 
 
 def _sfnt_tables(data):
@@ -725,22 +794,28 @@ def _sfnt_outline_key(data, tables, glyph):
 _UNMAPPED_CODE = re.compile(r'[^\s\u0e00-\u0e7f]|\(cid:\d+\)')
 
 
+_OUTLINE_CODES_CACHE = {}   # (sha1 ฟอนต์, sha1 ToUnicode, Encoding) -> รหัสที่ถอดได้ ดู _outline_glyph_codes
+
+
 def _outline_glyph_codes(page):
     """{ชื่อฟอนต์: {ข้อความที่ pdfminer ส่งออก ("%" / "(cid:150)"): อักขระจริง}} ของหน้านี้ — ดูหัวข้อข้างบน
 
-    อ่านเฉพาะฟอนต์ TH SarabunPSK / Cordia New แบบ TrueType ที่ฝังมา และเฉพาะเมื่อหน้านั้นมีตัวกว้างศูนย์ที่ไม่ใช่อักษรไทยจริง
-    หรือมี "(cid:N)" · ชื่อฟอนต์ซ้ำสองตัวบนหน้าเดียว = แยกไม่ได้ว่าตัวอักษรมาจากตัวไหน ไม่แตะทั้งคู่ (แบบ _fonts_missing_sara_aa)
+    อ่านเฉพาะฟอนต์ TH SarabunPSK / Cordia New / Browallia New แบบ TrueType ที่ฝังมา และเฉพาะเมื่อหน้านั้นมีตัวกว้างศูนย์ที่ไม่ใช่
+    อักษรไทยจริง หรือมี "(cid:N)" หรือ (Browallia New อัปเดต 1.25.5) มีตัวที่ไม่ใช่อักษรไทยเลย — เลขที่ map ผิดกว้างเท่าตัวเลขจริง ·
+    ชื่อฟอนต์ซ้ำสองตัวบนหน้าเดียว = แยกไม่ได้ว่าตัวอักษรมาจากตัวไหน ไม่แตะทั้งคู่ (แบบ _fonts_missing_sara_aa)
+    เลข 0-9 เก็บเฉพาะเมื่อทุกรหัสที่ pdfminer ส่งข้อความนั้นออกมาเป็น glyph เลขตัวเดียวกัน (ดูหัวข้อข้างบน)
     อ่านไม่ได้ = {} · รหัสที่ไม่มีใน cmap = glyph 0 (.notdef) ตามข้อกำหนด TrueType ฟอนต์ไม่มีอักษรตัวนั้นเลย = ช่องว่าง
     """
     chars = getattr(page, 'chars', None) or []
     wanted = {c.get('fontname') for c in chars
               if _OUTLINE_FONT.search(c.get('fontname') or '') and _UNMAPPED_CODE.fullmatch(c.get('text') or '')
-              and (float(c.get('x1', 0)) - float(c.get('x0', 0)) < 0.5 or _CID_GLYPH.fullmatch(c.get('text') or ''))}
+              and (float(c.get('x1', 0)) - float(c.get('x0', 0)) < 0.5 or _CID_GLYPH.fullmatch(c.get('text') or '')
+                   or _BROWALLIA_FONT.search(c.get('fontname') or ''))}
     if not wanted:
         return {}
     try:
         from pdfminer.pdfinterp import PDFResourceManager
-        from pdfminer.pdftypes import resolve1, stream_value
+        from pdfminer.pdftypes import resolve1, resolve_all, stream_value
         table = resolve1((page.page_obj.resources or {}).get('Font')) or {}
         manager = PDFResourceManager()
         items = list(table.values())
@@ -755,26 +830,52 @@ def _outline_glyph_codes(page):
             if name not in wanted or getattr(resolve1(spec.get('Subtype')), 'name', None) != 'TrueType':
                 continue
             data = stream_value(resolve1(spec.get('FontDescriptor'))['FontFile2']).get_data()
+            # ฟอนต์ย่อยเดียวกันถูกอ่านซ้ำทุกหน้าและหลายครั้งต่อหน้า — จำผลไว้ตามเนื้อฟอนต์ + ToUnicode + Encoding
+            # (อัปเดต 1.25.5: Browallia New อ่านเกือบทุกหน้า เล่มจริงช้าลง 37% ถ้าไม่จำ)
+            to_unicode = resolve1(spec.get('ToUnicode'))
+            cache_key = (hashlib.sha1(data).digest(),
+                         hashlib.sha1(stream_value(to_unicode).get_data() if to_unicode is not None else b'').digest(),
+                         repr(resolve_all(spec.get('Encoding'))))
+            cached = _OUTLINE_CODES_CACHE.get(cache_key)
+            if cached is not None:
+                if cached:
+                    found[name] = dict(cached)
+                continue
             tables = _sfnt_tables(data)
             font = manager.get_font(None, spec)
-            codes, cmap = {}, _sfnt_byte_cmap(data, tables)
+            codes, cmap, meanings = {}, _sfnt_byte_cmap(data, tables), {}
             for code in range(256):
                 glyph = cmap.get(code, 0)
                 key = _sfnt_outline_key(data, tables, glyph)
                 char = ' ' if not glyph or key == _EMPTY_OUTLINE else _THAI_FONT_OUTLINES.get(key)
-                if not char:
-                    continue
                 try:
                     text = font.to_unichr(code)
                 except Exception:
                     text = f'(cid:{code})'
+                meanings.setdefault(text, set()).add(char)
+                if not char:
+                    continue
                 if _UNMAPPED_CODE.fullmatch(text or ''):
                     codes[text] = char
+            codes = _clear_digit_codes(codes, meanings)
+            if len(_OUTLINE_CODES_CACHE) >= 512:
+                _OUTLINE_CODES_CACHE.clear()
+            _OUTLINE_CODES_CACHE[cache_key] = dict(codes)
             if codes:
                 found[name] = codes
         except Exception:
             continue
     return {name: codes for name, codes in found.items() if seen.get(name) == 1}
+
+
+def _clear_digit_codes(codes, meanings):
+    """ตัดเลขที่ถอดแล้วไม่แน่นอนออก (อัปเดต 1.25.5) — meanings = {ข้อความ: {อักขระจริงของทุกรหัสที่ได้ข้อความนี้ (None = รูปร่างที่ไม่รู้จัก)}}
+
+    เลขเก็บเฉพาะเมื่อทุกรหัสที่ได้ข้อความนั้นเป็น glyph เลขตัวเดียวกัน — เล่มจริงเลข 9 กับขีด "–" จริงออกมาเป็น "–" ทั้งคู่และกว้างเท่ากัน
+    แยกไม่ได้ = ไม่แตะ · ข้อความที่เป็นเลขตัวนั้นอยู่แล้วไม่ต้องถอด · สระ/วรรณยุกต์คงแบบ 1.24 (แยกด้วยความกว้างศูนย์ตอนถอด)
+    """
+    return {text: char for text, char in codes.items()
+            if char not in _OUTLINE_DIGITS or (meanings.get(text) == {char} and text != char)}
 
 
 def _decode_outline_glyphs(chars, glyph_codes):
@@ -783,6 +884,8 @@ def _decode_outline_glyphs(chars, glyph_codes):
     - "(cid:N)" (pdfminer ไม่มีคำแปลเลย) = แทนทุกตัว
     - อักษรอื่นที่ pdfminer เดาจากตารางรหัสของฟอนต์ ("%" "7") = แทนเฉพาะตัวกว้างศูนย์ที่ตามหลังอักษรไทยบนบรรทัดเดียวกัน
       และรูปร่างเป็นสระ/วรรณยุกต์ — ที่เหลืออาจเป็นอักษรละตินจริง ไม่แตะ
+    - ฟอนต์ Browallia New และรูปร่างเป็นเลข 0-9 = แทนทุกตัว (อัปเดต 1.25.5 · _outline_glyph_codes เก็บเฉพาะข้อความที่มาจาก
+      glyph เลขตัวนั้นอย่างเดียว) · TH SarabunPSK / Cordia New คงแบบ 1.24
     """
     if not glyph_codes:
         return chars
@@ -791,7 +894,8 @@ def _decode_outline_glyphs(chars, glyph_codes):
         codes = glyph_codes.get(c.get('fontname')) or {}
         text = c.get('text') or ''
         char = codes.get(text)
-        if char and (_CID_GLYPH.fullmatch(text) or (
+        digit = char in _OUTLINE_DIGITS and _BROWALLIA_FONT.search(c.get('fontname') or '')
+        if char and (_CID_GLYPH.fullmatch(text) or digit or (
                 _TH_MARKS.match(char) and float(c.get('x1', 0)) - float(c.get('x0', 0)) < 0.5
                 and _follows_thai_on_line(out, c))):
             c = {**c, 'text': char}
@@ -4749,11 +4853,13 @@ def _check_exam_date(rep, exam_date, sig_pages, pages, page_ref):
                     "วันที่บนหน้าลงนาม = วันที่มีผลสอบผ่าน", "", "FORM.APPROVED_MATCH")
 
 
-def _check_cover_year(rep, year, cover_text):
+def _check_cover_year(rep, year, cover_text, unreadable=False):
     """ปีต้องอยู่ใน "บรรทัดปี" ของหน้าปก ไม่ใช่เจอเลขปีที่ไหนก็ได้บนหน้า
 
     ชื่อเรื่องบางเล่มมีปีอยู่ในชื่อ การค้นทั้งหน้าจึงผ่านได้ทั้งที่หน้าปกไม่มีบรรทัดปี
     บรรทัดปีอาจเขียน "2569" หรือ "พ.ศ. 2569" ก็ได้
+    unreadable = ฟอนต์ของหน้าปกทำให้อ่านข้อความเพี้ยน (font_damage_score) — ไม่พบปีเลยจึงเป็นสีส้มให้เปิดดู ไม่ใช่แดง
+    (อัปเดต 1.25.5 เจ้าของ "Fix both" 4 ธ.ค. 2569: เล่มจริงพิมพ์ 2569 ถูกแต่ฟอนต์ส่งเลขออกมาเป็นตัวละติน)
     """
     lines = [soft(line) for line in (cover_text or "").splitlines() if soft(line)]
     year_lines = [line for line in lines if year in line]
@@ -4761,7 +4867,8 @@ def _check_cover_year(rep, year, cover_text):
     # บรรทัดที่เป็นปีล้วน (มี/ไม่มี "พ.ศ.") แต่เป็นปีอื่น — ไว้บอกว่าเล่มพิมพ์ปีอะไร
     other_year_line = next((line for line in lines
                             if re.fullmatch(r'\d{4}', soft(_ERA_PREFIX.sub(' ', line)))), "")
-    rep.add_verification("ปีบนหน้าปก", "หน้าปก", "pass" if year_ok else "fail",
+    _guess = not year_ok and unreadable and not year_lines and not other_year_line
+    rep.add_verification("ปีบนหน้าปก", "หน้าปก", "pass" if year_ok else "pending" if _guess else "fail",
                          "" if year_ok else (year_lines[0] if year_lines else other_year_line))
     if year_ok:
         return
@@ -4781,6 +4888,11 @@ def _check_cover_year(rep, year, cover_text):
                 # ทั้งประโยคนี้ ไม่ย่อเหลือ 'ต้องแก้เป็น "<ปี>"' (ดู _corrected_value)
                 f'ต้องแก้เป็น "{year}" โดยอ้างอิงจากปีที่มีผลสอบผ่าน',
                 f'แก้ปีบนหน้าปกจาก "{other_year_line}" เป็น "{year}"', "FRONT.COVER")
+    elif _guess:
+        rep.add(FONT_UNREADABLE_ZONE, "front_matter", "หน้าปก",
+                f"ระบบอ่านปี {year} บนหน้าปกไม่ออก เพราะฟอนต์ในไฟล์ทำให้ตัวอักษรบนหน้านี้เพี้ยน",
+                f"หน้าปกต้องมีบรรทัดปี {year} ซึ่งเป็นปีที่มีผลสอบผ่าน",
+                "เปิดหน้าปกดูปีด้วยตา ถ้าพิมพ์ถูกต้องให้กดผ่าน", "FORM.FONT_UNREADABLE")
     else:
         rep.add("RED", "front_matter", "หน้าปก", f"ไม่พบปี {year} บนหน้าปก",
                 "ปี = ปีที่มีผลสอบผ่าน", "", "FRONT.COVER")
@@ -9142,6 +9254,30 @@ def bold_is_undetectable(pdf_page):
     return not any(_is_bold_font(name) for name in names)
 
 
+# จุดนำสายตาในสารบัญ: จุดติดกันตั้งแต่ 2 ตัว หรือจุดไข่ปลาตัวเดียว (… ‥ ⋯) — จุดเดี่ยว ("1.1" "Ph.D.") ยังนับ · ช่องว่างไม่นับอยู่แล้ว
+_LEADER_OR_SPACE = re.compile(r'[.\u00b7\u2024]{2,}|[\u2025\u2026\u22ef]+|\s+')
+_TRAILING_TAIL = re.compile(r'[\s.\u00b7\u2024\u2025\u2026\u22ef]+(?:\d+|[ivxlcdm]+)?\s*$', re.I)
+_ALL_DOTS = re.compile(r'[.\u00b7\u2024\u2025\u2026\u22ef]+')
+_LEADER = re.compile(r'[.\u00b7\u2024]\s*[.\u00b7\u2024]|[\u2025\u2026\u22ef]')
+
+
+def _heading_len(text):
+    """จำนวนตัวของคำที่นับเป็นตัวหัวข้อ — ไม่นับช่องว่างและจุดนำสายตา · คำที่เป็นจุดล้วน (". . . ." แยกคำ) = 0"""
+    text = text or ''
+    if _ALL_DOTS.fullmatch(text.strip()):
+        return 0
+    return len(_LEADER_OR_SPACE.sub('', text))
+
+
+def _strip_trailing_leader(text):
+    """ตัดจุดนำสายตาท้ายชื่อหัวข้อ พร้อมเลขหน้าที่ติดกับจุด ("บทนำ........1") ถ้ามี (อัปเดต 1.25.5)
+
+    ตัดเฉพาะท้ายที่มีจุดติดกันตั้งแต่ 2 ตัวหรือจุดไข่ปลา — จุดเดี่ยวท้ายคำ ("Ph.D.") ไม่ใช่จุดนำ
+    """
+    tail = _TRAILING_TAIL.search(text or '')
+    return text[:tail.start()].rstrip() if tail and _LEADER.search(tail.group()) else text
+
+
 def _font_lines(pdf_page, tolerance=2.5):
     """Group extracted PDF words into visual lines and calculate their bold ratio."""
     words = sorted(
@@ -9174,9 +9310,11 @@ def _font_lines(pdf_page, tolerance=2.5):
         heading_words = list(line_words)
         if heading_words and re.fullmatch(r'(?:\d+|[IVXLCDM]+)', heading_words[-1].get('text', ''), re.I):
             heading_words = heading_words[:-1]
-        total = sum(len(re.sub(r'\s+', '', word.get('text', ''))) for word in heading_words)
+        # จุดไข่ปลา/จุดนำสายตาไม่ใช่ตัวหัวข้อ (อัปเดต 1.25.5 เจ้าของ "Fix both" 4 ธ.ค. 2569) — เล่มจริงหัวข้อกับเลขหน้าหนาทั้งหมด
+        # แต่จุดนำเป็นตัวธรรมดายาวกว่าหัวข้อ เดิมนับรวมแล้วได้ส้ม "หัวข้อหลักในสารบัญไม่เป็นตัวหนา" ทั้งที่หนาครบ
+        total = sum(_heading_len(word.get('text', '')) for word in heading_words)
         bold = sum(
-            len(re.sub(r'\s+', '', word.get('text', '')))
+            _heading_len(word.get('text', ''))
             for word in heading_words if _is_bold_font(word.get('fontname'))
         )
         # ท่อนตัวหนาประกอบจาก chars ในช่วงของคำหนาเหมือนข้อความบรรทัด — คำจาก extract_words มีรหัส glyph
@@ -10328,6 +10466,14 @@ def chapter_title_orange_spelling(title, chapter_no, option):
 _TITLE_RANK = {'exact': 2, 'variant': 1, 'wrong': 0}
 
 
+def _toc_titles_differ_by_a_typo(toc_title, body_title):
+    """ชื่อบทในสารบัญกับในเนื้อหาต่างกันแค่ระดับพิมพ์ผิด (อัปเดต 1.25.5) — เกณฑ์เดียวกับหัวข้อสารบัญ (toc_heading 0.90)
+
+    ต่างแค่ตัวพิมพ์ใหญ่-เล็ก หรือแค่วรรณยุกต์/สระ (compare_values ให้ typo เสมอ) นับด้วย · ชื่อคนละชื่อ = ไม่ใช่
+    """
+    return compare_values(toc_title, body_title, "toc_heading")['status'] in ('typo', 'case')
+
+
 def _correctly_spelled_side(body_title, toc_title, chapter_no, option):
     """ฝั่งไหนสะกดชื่อบทถูกตามประกาศ — คืน 'body' | 'toc' | None ถ้าบอกไม่ได้
 
@@ -10335,8 +10481,8 @@ def _correctly_spelled_side(body_title, toc_title, chapter_no, option):
     เล่มจริงพิมพ์สารบัญว่า "LITURATURE REVIEW" ส่วนเนื้อหาว่า "LITERATURE REVIEW"
     ของเดิมยึดสารบัญเป็นหลักเสมอ จึงบอกให้แก้เนื้อหาเป็นคำที่สะกดผิด
 
-    ใช้ได้แม้ในโหมดยกเว้นบท เพราะโหมดนั้นแค่ไม่บังคับว่าต้อง "ใช้ชื่อตามประกาศ"
-    ไม่ได้แปลว่าปล่อยให้สะกดผิดได้ — ถ้าฝั่งหนึ่งตรงประกาศมากกว่า อีกฝั่งคือฝั่งที่ผิด
+    ใช้กับบทที่ประกาศไม่บังคับชื่อในโหมด strict — ถ้าฝั่งหนึ่งตรงประกาศมากกว่า อีกฝั่งคือฝั่งที่ผิด
+    (โหมดยกเว้นบทใช้เฉพาะเมื่อสองฝั่งต่างกันแค่พิมพ์ผิด _toc_titles_differ_by_a_typo · อัปเดต 1.25.5 เจ้าของ 4 ธ.ค. 2569)
 
     เทียบกันด้วย "ระดับความตรงกับประกาศ" ไม่ใช่แค่ผ่าน/ไม่ผ่าน จึงตัดสินได้ด้วยว่า
     ฝั่งที่ตรงประกาศเป๊ะ ชนะฝั่งที่เป็นเพียงตัวสะกดที่คู่มือยอมรับ
@@ -11708,6 +11854,12 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                         and not enforced_title:
                     toc_title = _toc_chapter_title(t_raw)
                     right = _correctly_spelled_side(title, toc_title, cn, option)
+                    # โหมดยกเว้นบท: ชื่อต่างกันทั้งชื่อ = ข้อ "ไม่ตรงกัน" แบบเดียวกันทุกบท ไม่ยกชื่อตามประกาศมาตัดสิน (อัปเดต 1.25.5
+                    # เจ้าของ "Add to 1.25.5" 4 ธ.ค. 2569: เล่มจริงบทที่ 3 เนื้อหาบังเอิญตรงชื่อประกาศ เลยได้ 'ต้องแก้เป็น <ชื่อประกาศ>'
+                    # ที่สารบัญ) · ต่างแค่สะกดผิด (เกณฑ์พิมพ์ผิดเดิม toc_heading 0.90) ยังชี้ฝั่งที่ผิด (เจ้าของ "Point to the side"
+                    # 4 ธ.ค. 2569: สารบัญพิมพ์ "RECOMMENDATONS" ต้องบอกว่าแก้ที่สารบัญ) · โหมด strict ไม่เปลี่ยน
+                    if chapters_mode == "free" and not _toc_titles_differ_by_a_typo(toc_title, title):
+                        right = None
                     if right is None:
                         # ไม่รู้ว่าฝั่งไหนถูก จึงห้ามชี้ว่า "ต้องเป็นเหมือนอีกฝั่ง"
                         # เพราะอาจไปสั่งให้แก้ฝั่งที่ถูกอยู่แล้ว
@@ -11717,8 +11869,8 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                                 "ชื่อบทในสารบัญกับในเนื้อหาต้องสะกดตรงกัน",
                                 "", "FRONT.TOC")
                     else:
-                        # ฝั่งหนึ่งสะกดตรงประกาศ อีกฝั่งจึงเป็นฝั่งที่ต้องแก้ — แม้อยู่ใน
-                        # โหมดยกเว้นบท (ไม่บังคับ "ชื่อ" ตามประกาศ) ก็ยังต้องสะกดให้ถูก
+                        # ฝั่งหนึ่งสะกดตรงประกาศ อีกฝั่งจึงเป็นฝั่งที่ต้องแก้ (โหมด strict บทที่ประกาศไม่บังคับชื่อ ·
+                        # โหมดยกเว้นบทเฉพาะเมื่อต่างกันแค่พิมพ์ผิด ตั้งแต่ 1.25.5)
                         # ของเดิมยึดสารบัญเป็นหลักเสมอ เล่มที่สารบัญพิมพ์ผิดจึงถูกสั่งให้
                         # แก้เนื้อหาที่ถูกอยู่แล้วให้กลายเป็นคำที่ผิดตาม
                         wrong_side, wrong_text, loc = (
@@ -11787,7 +11939,9 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                     nonbold = []
                     for line in _font_lines(_pl.pages[toc_idx]):
                         if _is_toc_major_heading(line['text']) and line['bold_ratio'] < 0.8:
-                            nonbold.append(re.sub(r'\s+(?:\d+|[ivxlcdm]+)\s*$', '', line['text'], flags=re.I))
+                            # ไม่ยกจุดนำสายตายาว ๆ ต่อท้ายชื่อหัวข้อ (อัปเดต 1.25.5)
+                            nonbold.append(_strip_trailing_leader(re.sub(r'\s+(?:\d+|[ivxlcdm]+)\s*$', '',
+                                                                         line['text'], flags=re.I)))
                     if nonbold:
                         rep.add(
                             BOLD_FAILURE_ZONE, "front_matter", f"สารบัญ ({page_ref(toc_idx)})",
@@ -12890,7 +13044,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
         if A.get("exam_date"):
             _check_exam_date(rep, A["exam_date"], sig_pages, pages, page_ref)
         if A.get("year"):
-            _check_cover_year(rep, str(A["year"]), cover_text)
+            _check_cover_year(rep, str(A["year"]), cover_text, unreadable=cover_idx in font_damaged)
 
         # ---------- รายชื่อกรรมการบนหน้าลงนาม ----------
         # ถ้ามีข้อมูลกรรมการจาก eThesis → นับจำนวนเทียบกับ บฑ.1 / บฑ.2 ของหน้านั้น

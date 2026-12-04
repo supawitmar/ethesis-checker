@@ -17000,3 +17000,201 @@ class Update1254TitleExtraSpacesAreNotReported(unittest.TestCase):
         source = inspect.getsource(checker_module.title_mismatch_detail)
         self.assertNotIn("spaces=True,", source)
         self.assertIn("analyze_diff(compared['actual'], expected, case=True)", source)
+
+
+
+class Update1255BrowalliaGlyphCodes(unittest.TestCase):
+    """อัปเดต 1.25.5 (เจ้าของ "Fix both" 4 ธ.ค. 2569): Browallia New ที่ Word ฝังมา ToUnicode ชี้วรรณยุกต์/การันต์/เลขไปที่ตัวละติน
+    — ถอดจากรูปร่าง glyph แบบ 1.24 · ข้อมูลสมมุติทั้งหมด (รหัส glyph ไม่ใช่ข้อความจากเล่ม)"""
+
+    FONT = "AAAAAC+BrowalliaNew-Bold"
+    CODES = {FONT: {"?": "่", "^": "์", "Z": "2", "[": "5", "\\": "6", "]": "9"},
+             "AAAAAA+THSarabunPSK": {"7": "2"}}
+
+    @staticmethod
+    def _c(text, x0, x1, font=FONT, top=10.0):
+        return {"text": text, "x0": x0, "x1": x1, "top": top, "fontname": font}
+
+    def _decode(self, chars):
+        return "".join(c["text"] for c in checker_module._decode_outline_glyphs(chars, self.CODES))
+
+    def test_every_browallia_style_is_read_by_shape(self):
+        for name in ("AAAAAC+BrowalliaNew", "AAAAAC+BrowalliaNew-Bold", "AAAAAE+BrowalliaNew-Italic",
+                     "AAAAAG+BrowalliaNew-BoldItalic", "BrowalliaUPC", "AAAAAB+BrowalliaUPC,Bold"):
+            with self.subTest(name=name):
+                self.assertTrue(checker_module._OUTLINE_FONT.search(name))
+                self.assertTrue(checker_module._BROWALLIA_FONT.search(name))
+        for name in ("AAAAAA+THSarabunPSK", "AAAAAB+Tahoma", "AAAAAB+BrowalliaNewX"):
+            with self.subTest(name=name):
+                self.assertFalse(checker_module._BROWALLIA_FONT.search(name))
+
+    def test_the_table_holds_browallia_marks_and_digits(self):
+        values = list(checker_module._THAI_FONT_OUTLINES.values())
+        self.assertGreaterEqual(len(values), 498)
+        self.assertTrue(set("0123456789") <= set(values))
+        self.assertTrue({"่", "้", "์"} <= set(values))
+
+    def test_a_zero_width_mark_and_a_wide_year_are_decoded(self):
+        self.assertEqual(self._decode([self._c("ก", 0, 6), self._c("?", 6, 6)]), "ก่")
+        self.assertEqual(self._decode([self._c("ส", 0, 6), self._c("^", 6, 6)]), "ส์")
+        year = [self._c(ch, 6 * k, 6 * k + 6) for k, ch in enumerate("Z[\\]")]
+        self.assertEqual(self._decode(year), "2569")
+
+    def test_a_mark_code_is_kept_when_it_is_a_real_letter_here(self):
+        self.assertEqual(self._decode([self._c("A", 0, 6), self._c("?", 6, 6)]), "A?")
+        self.assertEqual(self._decode([self._c("ก", 0, 6), self._c("?", 6, 11)]), "ก?")
+
+    def test_digits_of_other_fonts_keep_the_1_24_rule(self):
+        sarabun = "AAAAAA+THSarabunPSK"
+        self.assertEqual(self._decode([self._c("ก", 0, 6, sarabun), self._c("7", 6, 6, sarabun)]), "ก7")
+        other = [self._c("Z", 0, 6, "AAAAAB+Tahoma"), self._c("[", 6, 12, "AAAAAB+Tahoma")]
+        self.assertEqual(self._decode(other), "Z[")
+
+    def test_a_digit_whose_text_also_comes_from_another_glyph_is_not_decoded(self):
+        codes = {"Z": "2", "–": "9", "x": "4", "5": "5", "?": "่"}
+        meanings = {"Z": {"2"}, "–": {"9", None}, "x": {"4", "7"}, "5": {"5"}, "?": {"่", None}}
+        self.assertEqual(checker_module._clear_digit_codes(codes, meanings), {"Z": "2", "?": "่"})
+
+
+class Update1255CoverYearUnreadableIsOrange(unittest.TestCase):
+    """อัปเดต 1.25.5: หน้าปกที่ฟอนต์ทำให้อ่านเพี้ยนแล้วไม่พบปี = ส้มให้เปิดดู ไม่ใช่แดง · ปีอื่นที่อ่านได้ยังแดง"""
+
+    def _run(self, cover, unreadable):
+        rep = Report()
+        _check_cover_year(rep, "2569", cover, unreadable=unreadable)
+        return rep
+
+    def test_an_unreadable_cover_without_the_year_is_orange(self):
+        rep = self._run("ชื่อเรื่องสมมุติ\nZ[\\]", unreadable=True)
+        self.assertEqual(rep.zones["RED"], [])
+        items = rep.zones[checker_module.FONT_UNREADABLE_ZONE]
+        self.assertEqual([i["rule_id"] for i in items], ["FORM.FONT_UNREADABLE"])
+        self.assertIn("2569", items[0]["found"])
+        self.assertEqual(rep.verification[0]["checks"][0]["status"], "pending")
+
+    def test_a_readable_cover_without_the_year_is_still_red(self):
+        rep = self._run("ชื่อเรื่องสมมุติ\nบัณฑิตวิทยาลัย", unreadable=False)
+        self.assertIn("ไม่พบปี 2569", rep.zones["RED"][0]["found"])
+
+    def test_a_wrong_year_that_was_read_is_still_red(self):
+        rep = self._run("ชื่อเรื่องสมมุติ\n2568", unreadable=True)
+        self.assertIn("2568", rep.zones["RED"][0]["found"])
+
+    def test_run_check_passes_the_cover_damage(self):
+        source = inspect.getsource(checker_module.run_check)
+        self.assertIn("unreadable=cover_idx in font_damaged", source)
+
+
+class Update1255TocBoldIgnoresDotLeaders(unittest.TestCase):
+    """อัปเดต 1.25.5: จุดนำสายตาตัวธรรมดาในสารบัญไม่นับในสัดส่วนตัวหนาของหัวข้อ · หัวข้อที่ไม่หนาจริงยังฟ้อง"""
+
+    class _Page:
+        chars = []
+
+        def __init__(self, words):
+            self.words = words
+
+        def extract_words(self, **_kwargs):
+            return self.words
+
+    @staticmethod
+    def _line(parts, top=100):
+        return [{"text": text, "fontname": font, "top": top, "x0": 10 + 60 * k}
+                for k, (text, font) in enumerate(parts)]
+
+    def _ratio(self, parts):
+        lines = checker_module._font_lines(self._Page(self._line(parts)))
+        self.assertEqual(len(lines), 1)
+        return lines[0]["bold_ratio"]
+
+    def test_a_bold_heading_with_plain_leaders_is_bold(self):
+        bold, plain = "AAAAAA+SampleFont-Bold", "AAAAAA+SampleFont"
+        self.assertEqual(self._ratio([("บทที่", bold), ("1", bold), ("บทนำ", bold),
+                                      ("." * 60, plain), ("1", bold)]), 1.0)
+        self.assertEqual(self._ratio([("บทนำ", bold), ("…" * 20, plain), ("3", bold)]), 1.0)
+        self.assertEqual(self._ratio([("บทนำ", bold)] + [(".", plain)] * 30 + [("3", bold)]), 1.0)
+
+    def test_a_plain_heading_is_still_not_bold(self):
+        bold, plain = "AAAAAA+SampleFont-Bold", "AAAAAA+SampleFont"
+        self.assertLess(self._ratio([("บทที่", plain), ("1", plain), ("บทนำ", plain),
+                                     ("." * 60, bold), ("1", bold)]), 0.8)
+
+    def test_quoted_headings_do_not_carry_the_leader(self):
+        strip = checker_module._strip_trailing_leader
+        self.assertEqual(strip("บทที่ 1 บทนำ ........"), "บทที่ 1 บทนำ")
+        self.assertEqual(strip("บทนำ........1"), "บทนำ")
+        self.assertEqual(strip("ภาคผนวก ก . . . . ."), "ภาคผนวก ก")
+        self.assertEqual(strip("บทนำ …"), "บทนำ")
+        self.assertEqual(strip("Ph.D."), "Ph.D.")
+        self.assertEqual(strip("บทนำ"), "บทนำ")
+
+
+
+class Update1255FreeModeTocTitles(unittest.TestCase):
+    """อัปเดต 1.25.5 (เจ้าของ "Add to 1.25.5" 4 ธ.ค. 2569): โหมดยกเว้นบท ชื่อบทสารบัญ≠เนื้อหาทั้งชื่อ ได้ข้อแบบเดียวกันทุกบท
+    ไม่ว่าฝั่งไหนบังเอิญตรงชื่อประกาศ · ต่างแค่พิมพ์ผิดยังชี้ฝั่ง ("Point to the side") · โหมด strict ไม่เปลี่ยน · ชื่อบทสมมติ"""
+
+    NEUTRAL = "ชื่อบทในสารบัญกับในเนื้อหาไม่ตรงกัน"
+    CHAPTERS_TOC = ["CHAPTER 1 INTRODUCTION 1", "CHAPTER 2 LITERATURE REVIEW 2"]
+
+    def _run(self, toc_title, body_title, mode="free"):
+        toc = [("iii", "TABLE OF CONTENTS", self.CHAPTERS_TOC + [f"CHAPTER 3 {toc_title} 3"])]
+        chapters = (("CHAPTER 1", "INTRODUCTION"), ("CHAPTER 2", "LITERATURE REVIEW"), ("CHAPTER 3", body_title))
+        issues = Update121TocSplitLinesAndFreeTitles()._run(toc, chapters, mode=mode)
+        return [i for i in issues if "บทที่ 3" in i["location"] or "ชื่อบท" in str(i["found"])]
+
+    def _assert_neutral(self, toc_title, body_title):
+        items = self._run(toc_title, body_title)
+        self.assertEqual(len(items), 1, items)
+        [item] = items
+        self.assertEqual(item["rule_id"], "FRONT.TOC")
+        self.assertEqual(item["zone"], "ORANGE")
+        self.assertEqual(item["location"], "บทที่ 3 (หน้า 3)")
+        self.assertEqual(item["found"], f'{self.NEUTRAL}: สารบัญพิมพ์ "{toc_title}" ส่วนเนื้อหาพิมพ์ "{body_title}"')
+        self.assertEqual(item["expected"], "ชื่อบทในสารบัญกับในเนื้อหาต้องสะกดตรงกัน")
+        self.assertNotIn("ต้องแก้เป็น", item["expected"])
+
+    def test_free_mode_when_the_body_happens_to_match_the_announcement(self):
+        self._assert_neutral("MADE-UP SITUATION ANALYSIS", "RESEARCH METHODOLOGY")
+
+    def test_free_mode_when_the_contents_happen_to_match_the_announcement(self):
+        self._assert_neutral("RESEARCH METHODOLOGY", "MADE-UP SITUATION ANALYSIS")
+
+    def test_free_mode_when_neither_side_matches(self):
+        self._assert_neutral("MADE-UP SITUATION ANALYSIS", "MADE-UP FIELD ANALYSIS")
+
+    def test_strict_mode_still_lets_the_announcement_decide(self):
+        items = self._run("MADE-UP SITUATION ANALYSIS", "RESEARCH METHODOLOGY", mode="strict")
+        self.assertTrue(items)
+        self.assertFalse([i for i in items if self.NEUTRAL in str(i["found"])], items)
+        self.assertEqual({i["zone"] for i in items}, {"RED"}, items)
+        source = inspect.getsource(checker_module.run_check)
+        self.assertIn('if chapters_mode == "free" and not _toc_titles_differ_by_a_typo(toc_title, title):', source)
+
+    # ---------- เจ้าของ "Point to the side" (4 ธ.ค. 2569): ต่างแค่พิมพ์ผิด ยังชี้ฝั่ง ----------
+    def _pointed(self, toc_title, body_title):
+        items = self._run(toc_title, body_title)
+        self.assertEqual(len(items), 1, items)
+        self.assertEqual(items[0]["zone"], "ORANGE")
+        self.assertNotIn(self.NEUTRAL, items[0]["found"])
+        return items[0]
+
+    def test_free_mode_points_to_a_contents_typo(self):
+        item = self._pointed("RESEARCH METHODOLGY", "RESEARCH METHODOLOGY")
+        self.assertEqual(item["location"], "สารบัญ (หน้า iii) บทที่ 3")
+        self.assertIn('ชื่อบทในสารบัญเขียนว่า "RESEARCH METHODOLGY"', item["found"])
+        self.assertEqual(item["expected"], 'ต้องแก้เป็น "RESEARCH METHODOLOGY"')
+
+    def test_free_mode_points_to_a_body_typo(self):
+        item = self._pointed("RESEARCH METHODOLOGY", "RESEARCH METHODOLGY")
+        self.assertEqual(item["location"], "บทที่ 3 (หน้า 3)")
+        self.assertIn('ชื่อบทในเนื้อหาเขียนว่า "RESEARCH METHODOLGY"', item["found"])
+        self.assertEqual(item["expected"], 'ต้องแก้เป็น "RESEARCH METHODOLOGY"')
+
+    def test_the_typo_measure(self):
+        typo = checker_module._toc_titles_differ_by_a_typo
+        self.assertTrue(typo("CONCLUSION AND RECOMMENDATONS", "CONCLUSION AND RECOMMENDATIONS"))
+        self.assertTrue(typo("Research Methodology", "RESEARCH METHODOLOGY"))
+        self.assertTrue(typo("บทนำ", "บทน่ำ"))                     # ต่างแค่วรรณยุกต์
+        self.assertFalse(typo("RESULTS", "STUDY RESULTS"))
+        self.assertFalse(typo("MADE-UP SITUATION ANALYSIS", "RESEARCH METHODOLOGY"))

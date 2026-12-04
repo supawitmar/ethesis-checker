@@ -1485,6 +1485,10 @@ var TR = [
   [/ระบบอ่านรหัสนักศึกษาบนหน้านี้ไม่ออก เพราะฟอนต์ในไฟล์ทำให้ตัวเลขถูกดึงออกมาเป็น ("[^"]*")/g, 'The system cannot read the student ID on this page: the font embedded in the file turns the digits into $1'],
   [/รหัสนักศึกษาต้องเป็น ("[^"]*")/g, 'The student ID must be $1'],
   [/เปิดหน้านี้ดูรหัสนักศึกษาด้วยตา ถ้าพิมพ์ถูกต้องให้กดผ่าน/g, 'Check the student ID on this page by eye; if it is printed correctly, press Pass'],
+  // ปีบนหน้าปกที่ฟอนต์ทำให้อ่านไม่ออก (อัปเดต 1.25.5) — ต้องมาก่อนกฎแปลคำว่า หน้าปก ตัวเดียว
+  [/ระบบอ่านปี (\S+) บนหน้าปกไม่ออก เพราะฟอนต์ในไฟล์ทำให้ตัวอักษรบนหน้านี้เพี้ยน/g, 'The system cannot read the year $1 on the cover page: the font embedded in the file garbles the letters on this page'],
+  [/หน้าปกต้องมีบรรทัดปี (\S+) ซึ่งเป็นปีที่มีผลสอบผ่าน/g, 'The cover page must have the year line $1, the exam pass year'],
+  [/เปิดหน้าปกดูปีด้วยตา ถ้าพิมพ์ถูกต้องให้กดผ่าน/g, 'Check the year on the cover page by eye; if it is printed correctly, press Pass'],
   [/(ชื่อภาษาไทย|ชื่อภาษาอังกฤษ|ชื่อนักศึกษา)ที่ระบบอ่านได้คือ ("[^"]*") ซึ่งอาจเพี้ยนเพราะฟอนต์ในไฟล์/g, 'The name the system could read is $2, which may be garbled by the font in the file'],
   [/(ชื่อภาษาไทย|ชื่อภาษาอังกฤษ|ชื่อนักศึกษา)ต้องเป็น ("[^"]*")/g, 'The name must be $2'],
   [/เปิดหน้านี้ดูชื่อด้วยตา ถ้าพิมพ์ถูกต้องให้กดผ่าน/g, 'Check the name on this page by eye; if it is printed correctly, press Pass'],
