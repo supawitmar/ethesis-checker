@@ -969,6 +969,10 @@ var TR = [
   [/^ตาม template สารบัญต้องเขียนเลขบท ชื่อบท และเลขหน้าไว้ในบรรทัดเดียวกัน \(เช่น ("[^"]*")\)$/g,
    'As in the template, the table of contents must give the chapter number, the chapter title and the page number on the same line (e.g. $1)'],
   [/^ย้ายชื่อบทขึ้นไปต่อท้าย ("[^"]*") ให้อยู่บรรทัดเดียวกัน$/g, 'Move the chapter title up to follow $1 on the same line'],
+  // อัปเดต 1.26: หัวข้อส่วนนำค้างท้ายหน้า (FRONT.HEADING_NEW_PAGE)
+  [/^หัวข้อ ("[^"]*") อยู่ท้าย(หน้า [^\s()]+|หน้าไม่ระบุเลข \(แผ่นที่ \d+ ของไฟล์\)) แต่รายการเริ่ม(หน้า [^\s()]+|หน้าไม่ระบุเลข \(แผ่นที่ \d+ ของไฟล์\))$/g, 'The heading $1 is at the bottom of $2, but its list starts on $3'],
+  [/^หัวข้อต้องขึ้นหน้าใหม่ อยู่บนหน้าเดียวกับรายการ$/g, 'The heading must start a new page, on the same page as its list'],
+  [/^แทรกตัวแบ่งหน้าก่อนหัวข้อ ("[^"]*") ให้หัวข้อขึ้นไปอยู่บนสุดของ(หน้า [^\s()]+|หน้าไม่ระบุเลข \(แผ่นที่ \d+ ของไฟล์\))$/g, 'Insert a page break before the heading $1 so that the heading moves to the top of $2'],
   // อัปเดต 1.14: บรรทัดชื่อปริญญาเล่มไทยไม่มีคำว่า "ปริญญา" นำหน้า (FORM.DEGREE_PREFIX)
   [/^บรรทัดชื่อปริญญาไม่มีคำว่า "ปริญญา" นำหน้า: ("[^"]*")$/g, 'The degree line does not start with the word "ปริญญา" (degree): $1'],
   [/^บรรทัดนี้ต้องเป็น ("[^"]*") ตาม template$/g, 'This line must read $1, as in the template'],

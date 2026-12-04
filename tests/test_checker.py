@@ -17198,3 +17198,103 @@ class Update1255FreeModeTocTitles(unittest.TestCase):
         self.assertTrue(typo("บทนำ", "บทน่ำ"))                     # ต่างแค่วรรณยุกต์
         self.assertFalse(typo("RESULTS", "STUDY RESULTS"))
         self.assertFalse(typo("MADE-UP SITUATION ANALYSIS", "RESEARCH METHODOLOGY"))
+
+
+
+class Update126StrandedFrontHeading(unittest.TestCase):
+    """อัปเดต 1.26 (เจ้าของ 4 ธ.ค. 2569 "Orange"): หัวข้อสารบัญ/สารบัญตาราง/สารบัญรูปภาพที่ค้างท้ายหน้า แล้วรายการเริ่มหน้าถัดไป
+    → หน้าถัดไปเป็นหน้าของหัวข้อนั้น + ส้ม FRONT.HEADING_NEW_PAGE ข้อละหัวข้อ · ข้อมูลสมมติ"""
+
+    BODY = Update115OneLineChapterHeading.BODY
+
+    @staticmethod
+    def _front():
+        return ["ปก",
+                "ABSTRACT\nบรรทัดบทคัดย่อ\nบรรทัดบทคัดย่อ\n120 pages\nสารบัญ\nช",
+                "ซ\nหน้า\nกิตติกรรมประกาศ ค\nบทคัดย่อภาษาไทย ง\nบทคัดย่อภาษาอังกฤษ ฉ\nบทที่ 1 บทนำ 1\n"
+                "ภาคผนวก 100\nประวัติผู้วิจัย 110\nสารบัญตาราง",
+                "ฌ\nตาราง หน้า\n1.1 ตารางสมมุติ 5\n2.1 ตารางสมมุติ 20\nสารบัญรูปภาพ",
+                "ญ\nภาพที่ หน้า\n1.1 ภาพสมมุติ 6",
+                "1\nบทที่ 1\nบทนำ"]
+
+    def test_a_heading_alone_on_the_last_line_is_stranded(self):
+        held = checker_module.stranded_front_heading
+        self.assertEqual(held("บรรทัดบทคัดย่อ\n120 pages\nสารบัญ\nช"), ("toc", "สารบัญ"))
+        self.assertEqual(held("บรรทัด\nTABLE OF CONTENTS"), ("toc", "TABLE OF CONTENTS"))
+        self.assertEqual(held("รายการ 5\nLIST OF FIGURES\nvii"), ("list", "LIST OF FIGURES"))
+
+    def test_the_word_in_a_sentence_or_an_entry_is_not_a_heading(self):
+        held = checker_module.stranded_front_heading
+        self.assertEqual(held("บรรทัด\nรายละเอียดดูได้จากสารบัญ"), ("", ""))
+        self.assertEqual(held("หน้า\nบทที่ 1 บทนำ 1\nสารบัญตาราง ฌ"), ("", ""))       # รายการสารบัญมีเลขหน้า
+        self.assertEqual(held("สารบัญ\nช"), ("", ""))                               # หน้าที่มีแต่หัวข้อ = หน้าของหัวข้อเอง
+
+    def test_each_list_page_gets_its_heading(self):
+        pages = self._front()
+        moved = checker_module.move_stranded_front_headings(pages, 20)
+        self.assertEqual(moved, [(1, 2, "สารบัญ"), (2, 3, "สารบัญตาราง"), (3, 4, "สารบัญรูปภาพ")])
+        kinds = [checker_module.front_section_kind(page)[0] for page in pages]
+        self.assertEqual(kinds, ["", "abstract_en", "toc", "list", "list", ""])
+        self.assertNotIn("สารบัญ", pages[1])                                       # หน้าที่หัวข้อค้างไม่มีหัวข้อนั้นแล้ว
+        self.assertEqual([checker_module._extract_page_label(page) for page in pages[1:5]], ["ช", "ซ", "ฌ", "ญ"])
+
+    def test_normal_front_matter_is_not_touched(self):
+        pages = ["ABSTRACT\nบรรทัด\n120 pages\nช", "ซ\nสารบัญ\nหน้า\nบทที่ 1 บทนำ 1\nภาคผนวก 100",
+                 "ฌ\nสารบัญตาราง\nตาราง หน้า\n1.1 ตารางสมมุติ 5"]
+        before = list(pages)
+        self.assertEqual(checker_module.move_stranded_front_headings(pages, 20), [])
+        self.assertEqual(pages, before)
+
+    def test_a_next_page_with_its_own_heading_or_no_list_is_not_taken(self):
+        own = ["ABSTRACT\nบรรทัด\nสารบัญ\nช", "ซ\nกิตติกรรมประกาศ\nบรรทัดขอบคุณ"]
+        self.assertEqual(checker_module.move_stranded_front_headings(own, 20), [])
+        prose = ["ABSTRACT\nบรรทัด\nสารบัญ\nช", "ซ\nบรรทัดเนื้อความธรรมดา\nอีกบรรทัด"]
+        self.assertEqual(checker_module.move_stranded_front_headings(prose, 20), [])
+
+    def _run(self, stranded):
+        import tempfile
+        abstract = [(300, 800, "v", 12, False), (260, 770, "ABSTRACT", 12, False),
+                    *[(72, 740 - 16 * k, self.BODY, 12, False) for k in range(3)], (72, 680, "120 pages", 12, False)]
+        toc = [(300, 800, "vi", 12, False)]
+        if stranded:
+            abstract.append((230, 100, "TABLE OF CONTENTS", 12, True))
+        else:
+            toc.append((230, 720, "TABLE OF CONTENTS", 12, True))        # ใต้แถบหัวกระดาษ
+        toc += [(500, 700, "Page", 12, False)]
+        toc += [(72, 680 - 16 * k, text, 12, True) for k, text in enumerate(       # หัวข้อหลักในสารบัญหนาตาม template
+            ["ABSTRACT v", "CHAPTER 1 INTRODUCTION 1", "CHAPTER 2 METHODS 2", "APPENDIX 3"])]
+        pages = [abstract, toc]
+        for number, (head, title) in enumerate((("CHAPTER 1", "INTRODUCTION"), ("CHAPTER 2", "METHODS")), start=1):
+            pages.append([(300, 800, str(number), 12, False), (255, 770, head, 14, True), (240, 752, title, 14, True),
+                          *[(72, 720 - 16 * k, self.BODY, 12, False) for k in range(3)]])
+        pages.append([(300, 800, "3", 12, False), (270, 770, "APPENDIX", 14, True), (72, 720, self.BODY, 12, False)])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_styled_lines(pages))
+            result = checker_module.run_check(str(path), None, "free")
+        return [dict(i, zone=zone) for zone in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][zone]]
+
+    def test_the_book_is_read_as_if_the_heading_were_on_the_list_page(self):
+        normal, stranded = self._run(False), self._run(True)
+        new = [i for i in stranded if i["rule_id"] == "FRONT.HEADING_NEW_PAGE"]
+        self.assertEqual(len(new), 1, stranded)
+        [item] = new
+        self.assertEqual(item["zone"], "ORANGE")
+        self.assertEqual(item["location"], "TABLE OF CONTENTS (หน้า vi)")
+        self.assertEqual(item["found"], 'หัวข้อ "TABLE OF CONTENTS" อยู่ท้ายหน้า v แต่รายการเริ่มหน้า vi')
+        self.assertEqual(item["expected"], "หัวข้อต้องขึ้นหน้าใหม่ อยู่บนหน้าเดียวกับรายการ")
+        key = lambda i: (i["zone"], i["rule_id"], i["location"], i["found"])
+        self.assertEqual(sorted(map(key, (i for i in stranded if i is not item))), sorted(map(key, normal)))
+        self.assertFalse([i for i in normal if i["rule_id"] == "FRONT.HEADING_NEW_PAGE"])
+
+    def test_the_rule_and_its_english(self):
+        from ethesis_rules import RULE_CATALOG
+        self.assertEqual(RULE_CATALOG["FRONT.HEADING_NEW_PAGE"]["failure_zone"], "ORANGE")
+        import tools.check_i18n as i18n
+        _block, pairs = i18n.load_tr()
+        for thai in ('หัวข้อ "สารบัญ" อยู่ท้ายหน้า ช แต่รายการเริ่มหน้า ซ',
+                     "หัวข้อต้องขึ้นหน้าใหม่ อยู่บนหน้าเดียวกับรายการ",
+                     'แทรกตัวแบ่งหน้าก่อนหัวข้อ "สารบัญ" ให้หัวข้อขึ้นไปอยู่บนสุดของหน้า ซ'):
+            english = i18n.tr_en(thai, pairs)
+            self.assertIsNotNone(i18n.tr_whole(thai, pairs), thai)
+            self.assertFalse(re.search(r"[ก-๙]{2,}", english.replace('"สารบัญ"', "").replace("หน้า", "")), english)

@@ -67,6 +67,7 @@ DEGREE_PREFIX_ZONE = rule_zone("FORM.DEGREE_PREFIX", "ORANGE")
 CHAPTER_HEADING_LINES_ZONE = rule_zone("BODY.CHAPTER_HEADING_LINES", "ORANGE")
 # อัปเดต 1.21 (เจ้าของ 2 ธ.ค. 2569): สารบัญเขียนเลขบทแยกบรรทัดกับชื่อบท = ส้ม ข้อเดียวต่อสารบัญ ทุกโหมด
 TOC_CHAPTER_LINES_ZONE = rule_zone("FRONT.TOC_CHAPTER_LINES", "ORANGE")
+HEADING_NEW_PAGE_ZONE = rule_zone("FRONT.HEADING_NEW_PAGE", "ORANGE")
 # อัปเดต 1.21.1 (เจ้าของ 2 ธ.ค. 2569): หัวข้อส่วนนำ/ส่วนท้ายในสารบัญสะกดผิด = ส้มรอยืนยัน ทุกกรณี (เดิมแดง FRONT.TOC_CONTENT)
 TOC_HEADING_SPELLING_ZONE = rule_zone("FRONT.TOC_HEADING_SPELLING", "ORANGE")
 # ชื่อบทในสารบัญกับในเนื้อหาไม่ตรงกัน: โหมด free = ส้มรอยืนยัน ให้เจ้าหน้าที่ดูด้วยตา · strict = แดง (กฎ FRONT.TOC)
@@ -9511,12 +9512,13 @@ def add_front_bold(rep, loc, parts):
 
 
 def _report_front_bold(rep, pdf_path, pages, page_ref, cover_idx, sig_pages, abstract_pages,
-                       ack_pages, toc_pages, list_pages):
+                       ack_pages, toc_pages, list_pages, stranded=None):
     """ตัวหนาส่วนนำ หน้าปก → สารบัญ — ส้ม `FORMAT.FRONT_BOLD` หน้าละข้อ (อัปเดต 1.22 เจ้าของ 2 ธ.ค. 2569)
 
     เจ้าของ: *"เขียนแจ้งให้กระชับและมองเป็นหน้าๆ มากกว่าแจ้งเป็นจุดๆ เช่น หน้าปก ทั้งหน้าไม่เป็นตัวหนา"*
     abstract_pages = [(ชื่อบทคัดย่อ, ดัชนีหน้า)] รวมหน้าต่อ · ไฟล์ที่ไม่มีฟอนต์ชื่อบอกว่าหนาเลยในหน้าส่วนนำ (ตัวหนาเทียม
     หรือชื่อฟอนต์ไม่มีความหมาย) ไม่ฟันธง — ไม่แจ้งข้อนี้ (ข้อสารบัญ FORMAT.BOLD แจ้ง "ตรวจด้วยตา" อยู่แล้ว)
+    stranded = {ดัชนีหน้า: หัวข้อที่ค้างท้ายหน้านั้น} (อัปเดต 1.26) — บรรทัดนั้นเป็นของหน้าถัดไป ไม่นับเป็นตัวหนาของหน้านี้
     ดูทั้งเล่ม ไม่ใช่ทีละหน้า: หน้าปกที่ไม่มีตัวหนาเลยมีฟอนต์ธรรมดาอย่างเดียวเสมอ ถ้าดูทีละหน้าจะไม่เคยแจ้งหน้าปก
     """
     checks = []                                  # (ดัชนีหน้า, ชนิด, ตำแหน่ง, ข้อมูลเสริม)
@@ -9552,7 +9554,7 @@ def _report_front_bold(rep, pdf_path, pages, page_ref, cover_idx, sig_pages, abs
     except Exception:
         return
     for idx, kind, loc, extra in checks:
-        page_lines = lines.get(idx) or []
+        page_lines = _without_heading_line(lines.get(idx) or [], (stranded or {}).get(idx))
         if kind == "cover":
             parts = front_bold_cover(page_lines)
         elif kind == "signature":
@@ -10981,6 +10983,106 @@ class Report:
         return "ผ่าน"
 
 
+# หัวข้อส่วนนำที่ค้างท้ายหน้า (อัปเดต 1.26 เจ้าของ 4 ธ.ค. 2569 เลือก "Orange") — เล่มจริงพิมพ์ "สารบัญ" เป็นบรรทัดสุดท้ายของหน้า
+# บทคัดย่ออังกฤษ แล้วรายการเริ่มหน้าถัดไป ("สารบัญตาราง" / "สารบัญรูปภาพ" ก็ค้างท้ายหน้าก่อนเหมือนกัน) · front_section_kind อ่านหัวข้อ
+# จากบรรทัดบนของหน้าเท่านั้น หน้ารายการจึงถูกนับเป็นหน้าต่อของบทคัดย่อ แล้วได้แดงผิดเป็นทอด (บทคัดย่อกินพื้นที่ 3 หน้า /
+# ไม่พบหน้าสารบัญ / ภาคผนวกไม่ปรากฏในสารบัญ) · หัวคอลัมน์ของหน้ารายการ: "หน้า" / "ตาราง … หน้า" / "ภาพที่ … หน้า" / "Page"
+_LIST_COLUMN_HEADER = re.compile(
+    r'(?:(?:ตาราง|ภาพ|รูปภาพ|รูป|แผนภาพ|แผนภูมิ)(?:ที่)?|tables?|figures?|illustrations?)?\s*(?:หน้า|pages?)', re.I)
+_BARE_PAGE_LABEL = re.compile(r'\d{1,4}|[ivxlcdm]{1,10}|[ก-ฮ]', re.I)
+
+
+def _is_bare_page_label_line(line):
+    """บรรทัดที่มีแต่เลขหน้า หรือหัวกระดาษแบบ "ข้อความ / เลข" — ไม่ใช่เนื้อหาของหน้า"""
+    bare = _PAGE_LABEL_NOISE.sub('', (line or '').strip())
+    return bool(_BARE_PAGE_LABEL.fullmatch(bare) or _running_head_label(line))
+
+
+def _content_lines(page_text):
+    """บรรทัดเนื้อหาของหน้า ไม่รวมบรรทัดว่างและบรรทัดเลขหน้าที่หัว/ท้ายหน้า"""
+    lines = [line.strip() for line in (page_text or '').splitlines() if _PAGE_LABEL_NOISE.sub('', line.strip())]
+    while lines and _is_bare_page_label_line(lines[0]):
+        lines.pop(0)
+    while lines and _is_bare_page_label_line(lines[-1]):
+        lines.pop()
+    return lines
+
+
+def stranded_front_heading(page_text):
+    """("toc" / "list", หัวข้อตามที่พิมพ์) เมื่อบรรทัดสุดท้ายของหน้าคือหัวข้อสารบัญ/สารบัญตาราง/สารบัญรูปภาพล้วน ๆ (อัปเดต 1.26)
+
+    ต้องเป็นทั้งบรรทัด — คำว่า "สารบัญ" ในประโยค หรือรายการสารบัญที่มีเลขหน้าต่อท้าย ("สารบัญตาราง ฌ") ไม่ใช่หัวข้อ ·
+    หน้าที่มีแต่หัวข้อ = หน้าของหัวข้อเอง ไม่ใช่หัวข้อค้าง · ไม่ใช่ = ("", "")
+    """
+    lines = _content_lines(page_text)
+    if len(lines) < 2:
+        return "", ""
+    last = norm(lines[-1])
+    if last in N_TOC:
+        return "toc", soft(lines[-1])
+    if last in N_LISTS or last in LIST_HEADING_SINGULAR:
+        return "list", soft(lines[-1])
+    return "", ""
+
+
+def _starts_like_listing(page_text, header_only=False):
+    """หน้านี้ขึ้นต้นด้วยรายการของหัวข้อที่ค้างท้ายหน้าก่อนไหม (อัปเดต 1.26)
+
+    บรรทัดแรกเป็นหัวคอลัมน์ ("หน้า" / "ตาราง หน้า" / "Page") หรือ (header_only=False) ทั้งหน้าเป็นรายการ + เลขหน้า
+    หน้าก่อนเป็นหน้ารายการเอง (หัวข้อถัดไปค้างท้ายหน้าสารบัญ) ใช้ header_only — หน้าต่อของสารบัญก็เป็นรายการ + เลขหน้า
+    """
+    lines = _content_lines(page_text)
+    if not lines:
+        return False
+    if _LIST_COLUMN_HEADER.fullmatch(soft(lines[0])):
+        return True
+    return not header_only and looks_like_contents_page(page_text, min_entries=3)
+
+
+def _drop_last_heading(page_text, heading):
+    """ข้อความของหน้าโดยตัดบรรทัดหัวข้อตัวสุดท้ายที่ตรงกับ heading ออก — heading ว่าง = ไม่แตะ"""
+    if not heading:
+        return page_text
+    lines = (page_text or '').split('\n')
+    at = [k for k, line in enumerate(lines) if norm(line) == norm(heading)]
+    return '\n'.join(lines[:at[-1]] + lines[at[-1] + 1:]) if at else page_text
+
+
+def move_stranded_front_headings(pages, limit):
+    """ย้ายหัวข้อที่ค้างท้ายหน้าไปไว้บนสุดของหน้ารายการ (แก้ใน pages) → [(หน้าที่หัวข้อค้าง, หน้ารายการ, หัวข้อ)] (อัปเดต 1.26)
+
+    หน้ารายการต้องไม่มีหัวข้อของตัวเอง (front_section_kind ว่าง) และขึ้นต้นด้วยรายการ (_starts_like_listing) ·
+    ย้ายแล้วกฎอื่นทุกข้อเห็นหน้ารายการเป็นหน้าของหัวข้อนั้น และหน้าที่หัวข้อค้างไม่มีบรรทัดหัวข้อนั้นอีก ·
+    บรรทัดหัวข้อแทรกหลังบรรทัดเลขหน้าที่หัวหน้า เลขหน้าของหน้ายังอ่านได้เหมือนเดิม
+    """
+    moved = []
+    for i in range(1, min(limit, len(pages))):
+        # ขึ้นต้นด้วยหัวคอลัมน์ = ไม่มีหัวข้อของตัวเอง (รายการ "ABSTRACT v" บนหน้าสารบัญสั้น ๆ ไม่ใช่หัวข้อบทคัดย่อ) ·
+        # หัวข้อถัดไปที่ค้างท้ายหน้านี้เอง (สารบัญตาราง ท้ายหน้าสารบัญที่สั้น) ก็ไม่ใช่หัวข้อของหน้านี้
+        first = _content_lines(pages[i])[:1]
+        if not (first and _LIST_COLUMN_HEADER.fullmatch(soft(first[0]))) and front_section_kind(
+                _drop_last_heading(pages[i], stranded_front_heading(pages[i])[1]))[0]:
+            continue
+        kind, heading = stranded_front_heading(pages[i - 1])
+        if not kind or not _starts_like_listing(pages[i], header_only=looks_like_contents_page(pages[i - 1], 3)):
+            continue
+        pages[i - 1] = _drop_last_heading(pages[i - 1], heading)
+        lines = pages[i].split('\n')
+        at = 0
+        while at < len(lines) and (not lines[at].strip() or _is_bare_page_label_line(lines[at])):
+            at += 1
+        pages[i] = '\n'.join(lines[:at] + [heading] + lines[at:])
+        moved.append((i - 1, i, heading))
+    return moved
+
+
+def _without_heading_line(lines, heading):
+    """บรรทัดจาก _font_lines โดยตัดบรรทัดหัวข้อที่ค้างท้ายหน้าออก — หัวข้อนั้นเป็นของหน้าถัดไป (อัปเดต 1.26)"""
+    if not heading:
+        return lines
+    return [line for line in lines if norm(line.get('text', '')) != norm(heading)]
+
+
 def front_section_kind(page_text):
     """หน้าส่วนนำหน้านี้เป็นชนิดไหน — ตัดสินจากเนื้อความบนหน้า ไม่ใช่บรรทัดเป๊ะบรรทัดเดียว
 
@@ -11381,6 +11483,8 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     # ---------- แผนที่ section ส่วนนำ (จากหัวเรื่องบนหน้าเท่านั้น) ----------
     _p("ระบุตำแหน่ง section ส่วนนำ")
     front_limit = min(n, 20)
+    # หัวข้อสารบัญ/สารบัญตาราง/สารบัญรูปภาพที่ค้างท้ายหน้า ย้ายไปหน้ารายการก่อนจำแนกหน้า (อัปเดต 1.26) — ส้มรายหัวข้อหลังรู้เลขหน้า
+    stranded_headings = move_stranded_front_headings(pages, front_limit)
     sig_pages, abs_th_pages, abs_en_pages, ack_pages, toc_pages, list_pages = [], [], [], [], [], []
     toc_heading_wrong = []      # (ดัชนีหน้า, หัวข้อที่เล่มพิมพ์) เมื่อไม่ใช่ TABLE OF CONTENTS
     list_heading_typos = []     # (ดัชนีหน้า, หัวข้อที่เล่มพิมพ์, หัวข้อตาม template) หน้า LIST OF … เอกพจน์ (1.25)
@@ -11512,6 +11616,14 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
         แผ่นที่ของไฟล์มีเสมอ ไม่ซ้ำ และเป็นตัวที่เจ้าหน้าที่ใช้เปิดไปดูใน PDF จริง
         """
         return f"แผ่นที่ {page_index + 1} ของไฟล์"
+
+    # ---------- หัวข้อส่วนนำค้างท้ายหน้า (อัปเดต 1.26 เจ้าของ 4 ธ.ค. 2569 "Orange") ----------
+    for _held_at, _list_at, _held in stranded_headings:
+        rep.add(HEADING_NEW_PAGE_ZONE, "front_matter", f"{_held} ({page_ref(_list_at)})",
+                f'หัวข้อ "{_held}" อยู่ท้าย{page_ref(_held_at)} แต่รายการเริ่ม{page_ref(_list_at)}',
+                "หัวข้อต้องขึ้นหน้าใหม่ อยู่บนหน้าเดียวกับรายการ",
+                f'แทรกตัวแบ่งหน้าก่อนหัวข้อ "{_held}" ให้หัวข้อขึ้นไปอยู่บนสุดของ{page_ref(_list_at)}',
+                "FRONT.HEADING_NEW_PAGE")
 
     # ---------- หน้าปกต้องเป็นแผ่นแรก ----------
     # (cover_idx / cover_text หาไว้ตั้งแต่ก่อนด่านภาษาของเล่มแล้ว)
@@ -12370,13 +12482,15 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 "FRONT.ABSTRACT")
 
     # พบข้อความตัวหนาในบทคัดย่อ = ข้อสังเกตสีเหลือง แต่ยังผ่านได้
+    _stranded_at = {held_at: held for held_at, _list_at, held in stranded_headings}   # หัวข้อค้างท้ายหน้า (1.26)
     if abstract_idxs:
         try:
             with pdfplumber.open(pdf_path) as _pl:
                 for ai in abstract_idxs:
                     abs_label = abstract_page_label(ai, abs_en_pages, abs_th_pages)
                     for abs_page_idx in range(ai, min(ai + span_of(ai), n)):
-                        lines = _font_lines(_pl.pages[abs_page_idx])
+                        lines = _without_heading_line(_font_lines(_pl.pages[abs_page_idx]),
+                                                      _stranded_at.get(abs_page_idx))
                         # ชื่อเรื่องบนหน้านี้ต้องชิดซ้ายและไม่หนา (แยกจากข้อสังเกตตัวหนาทั่วไป
                         # เพราะเป็นกฎเฉพาะของบรรทัดชื่อเรื่อง ไม่ใช่ทั้งหน้า)
                         _report_abstract_title_format(
@@ -12395,7 +12509,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
         rep, pdf_path, pages, page_ref, cover_idx, sig_pages,
         [(abstract_page_label(ai, abs_en_pages, abs_th_pages), p)
          for ai in abstract_idxs for p in range(ai, min(ai + span_of(ai), n))],
-        ack_pages, toc_pages, list_pages)
+        ack_pages, toc_pages, list_pages, {held_at: held for held_at, _list_at, held in stranded_headings})
 
     # ---------- เทียบข้อมูลอนุมัติ ----------
     _p("เทียบข้อมูลอนุมัติ (ชื่อเรื่อง/ชื่อนักศึกษา)")
