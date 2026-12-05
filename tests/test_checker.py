@@ -17298,3 +17298,90 @@ class Update126StrandedFrontHeading(unittest.TestCase):
             english = i18n.tr_en(thai, pairs)
             self.assertIsNotNone(i18n.tr_whole(thai, pairs), thai)
             self.assertFalse(re.search(r"[ก-๙]{2,}", english.replace('"สารบัญ"', "").replace("หน้า", "")), english)
+
+
+
+class Update1261TocPageStartingWithChapter(unittest.TestCase):
+    """อัปเดต 1.26.1 (เจ้าของ 5 ธ.ค. 2569 "Fix it"): หน้าสารบัญต่อที่ไม่มีหัวข้อ "สารบัญ (ต่อ)" แต่ขึ้นต้นด้วยชื่อบทเดิมซ้ำ
+    ไม่มีเลขหน้า ("บทที่ 3 <ชื่อบท>   หน้า") ต้องนับเป็นหน้าสารบัญ · บรรทัดนั้นเป็นหัวต่อของบทเดิม ไม่ใช่รายการใหม่ · ข้อมูลสมมติ"""
+
+    BODY = Update115OneLineChapterHeading.BODY
+    FIRST = NEWLINE.join(["ซ", "สารบัญ", "หน้า", "บทที่ 1 บทนำสมมุติ 1", "1.1 หัวข้อสมมุติ 1", "บทที่ 2 ทบทวนสมมุติ 5",
+                          "2.1 หัวข้อสมมุติ 5", "บทที่ 3 วิธีสมมุติ 20", "3.1 หัวข้อสมมุติ 20", "3.2 หัวข้อสมมุติ 22"])
+
+    def _scan(self, second, third=None):
+        pages = [self.FIRST, second] + ([third] if third else [])
+        return checker_module._toc_continuation_pages(pages, 0, len(pages))
+
+    def test_a_listing_page_that_starts_with_the_chapter_line_is_contents(self):
+        rows = ["3.3 หัวข้อสมมุติ 24", "บทที่ 4 ผลสมมุติ 30", "4.1 หัวข้อสมมุติ 30", "บรรณานุกรม 90", "ภาคผนวก 111"]
+        same_line = NEWLINE.join(["ฌ", "บทที่ 3 วิธีสมมุติ หน้า"] + rows)          # หัวคอลัมน์ต่อท้ายบรรทัดชื่อบท
+        own_line = NEWLINE.join(["ฌ", "บทที่ 3 วิธีสมมุติ", "หน้า"] + rows)          # หัวคอลัมน์บรรทัดของตัวเอง
+        english = NEWLINE.join(["iv", "CHAPTER 3 METHODS Page", "3.3 Sample 24", "CHAPTER 4 RESULTS 30", "REFERENCES 90"])
+        no_header = NEWLINE.join(["ฌ", "บทที่ 3 วิธีสมมุติ"] + rows)                 # ไม่มีหัวคอลัมน์ ทั้งหน้าเป็นรายการ
+        for page in (same_line, own_line, english, no_header):
+            self.assertEqual(self._scan(page), [0, 1], page)
+
+    def test_a_page_that_starts_with_a_contents_chapter_line_is_still_contents(self):
+        """พฤติกรรมเดิม (เล่มที่ 1): บรรทัดบทในสารบัญมีเลขหน้าต่อท้าย ไม่ใช่หัวบท"""
+        page = NEWLINE.join(["iv", "CHAPTER 4 RESULTS 23", "4.1 Findings 23", "REFERENCES 52", "BIOGRAPHY 60"])
+        self.assertEqual(self._scan(page), [0, 1])
+
+    def test_the_first_chapter_page_after_the_contents_stops_the_scan(self):
+        prose = [self.BODY] * 6 + ["ตามรายงานปี 2563", "ข้อมูลจากการสำรวจ 2564", "ผลการศึกษาครั้งก่อน 2565"]
+        for chapter in (NEWLINE.join(["1", "บทที่ 1", "บทนำสมมุติ"] + prose),
+                        NEWLINE.join(["1", "บทที่ 1 บทนำสมมุติ"] + prose),
+                        NEWLINE.join(["1", "CHAPTER 1", "INTRODUCTION"] + prose)):
+            self.assertEqual(self._scan(chapter), [0], chapter)
+        listing = NEWLINE.join(["ฌ", "บทที่ 3 วิธีสมมุติ หน้า", "3.3 หัวข้อสมมุติ 24", "บรรณานุกรม 90", "ภาคผนวก 111"])
+        self.assertEqual(self._scan(listing, NEWLINE.join(["1", "บทที่ 1", "บทนำสมมุติ"] + prose)), [0, 1])
+
+    def test_only_the_repeated_chapter_line_is_a_header(self):
+        def lines(*pages):
+            return [(idx, line) for idx, page in enumerate(pages) for line in page.split(NEWLINE)]
+        repeat = checker_module.toc_repeated_chapter_lines
+        second = NEWLINE.join(["ฌ", "บทที่ 3 วิธีสมมุติ หน้า", "3.3 หัวข้อสมมุติ 24", "บทที่ 4 ผลสมมุติ 30"])
+        toc = lines(self.FIRST, second)
+        self.assertEqual([toc[k][1] for k in sorted(repeat(toc))], ["บทที่ 3 วิธีสมมุติ หน้า"])
+        split = NEWLINE.join(["ฌ", "บทที่ 3", "วิธีสมมุติ", "3.3 หัวข้อสมมุติ 24", "บทที่ 4 ผลสมมุติ 30"])
+        toc = lines(self.FIRST, split)
+        self.assertEqual([toc[k][1] for k in sorted(repeat(toc))], ["บทที่ 3", "วิธีสมมุติ"])
+        # มีเลขหน้า = รายการจริง · เลขบทใหม่ = บทใหม่ · หน้าแรกของสารบัญ = รายการจริง → ไม่ข้าม (ข้อเดิมยังตรวจ)
+        for page in (NEWLINE.join(["ฌ", "บทที่ 3 วิธีสมมุติ 20", "3.3 หัวข้อสมมุติ 24"]),
+                     NEWLINE.join(["ฌ", "บทที่ 4 ผลสมมุติ", "4.1 หัวข้อสมมุติ 30"])):
+            self.assertEqual(repeat(lines(self.FIRST, page)), set(), page)
+        self.assertEqual(repeat(lines(self.FIRST)), set())
+
+    def _run(self, repeated):
+        import tempfile
+        toc = [(300, 800, "iii", 12, False), (230, 770, "TABLE OF CONTENTS", 12, True), (500, 750, "Page", 12, False)]
+        toc += [(72, 730 - 16 * k, text, 12, False) for k, text in enumerate(
+            ["CHAPTER 1 INTRODUCTION 1", "1.1 Background 1", "CHAPTER 2 REVIEW 2", "2.1 Theory 2",
+             "CHAPTER 3 METHODS 3", "3.1 Design 3"])]
+        more = [(300, 800, "iv", 12, False)]
+        if repeated:                                  # ชื่อบทเดิมซ้ำต้นหน้า + หัวคอลัมน์บรรทัดเดียวกัน (แบบเล่มจริง)
+            more += [(72, 770, "CHAPTER 3 METHODS", 12, False), (500, 770, "Page", 12, False)]
+        else:                                         # ควบคุม: หน้าต่อแบบที่ระบบอ่านได้อยู่แล้ว
+            more += [(500, 770, "Page", 12, False)]
+        more += [(72, 730 - 16 * k, text, 12, False) for k, text in enumerate(
+            ["3.2 Sample 3", "CHAPTER 4 RESULTS 4", "4.1 Findings 4", "REFERENCES 5", "APPENDIX 6", "BIOGRAPHY 7"])]
+        pages = [toc, more]
+        for number, (head, title) in enumerate((("CHAPTER 1", "INTRODUCTION"), ("CHAPTER 2", "REVIEW"),
+                                                ("CHAPTER 3", "METHODS"), ("CHAPTER 4", "RESULTS")), start=1):
+            pages.append([(300, 800, str(number), 12, False), (255, 770, head, 14, True), (240, 752, title, 14, True),
+                          *[(72, 720 - 16 * k, self.BODY, 12, False) for k in range(3)]])
+        for number, head in ((5, "REFERENCES"), (6, "APPENDIX"), (7, "BIOGRAPHY")):
+            pages.append([(300, 800, str(number), 12, False), (260, 770, head, 14, True), (72, 720, self.BODY, 12, False)])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_styled_lines(pages))
+            result = checker_module.run_check(str(path), None, "free")
+        return [dict(i, zone=zone) for zone in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][zone]]
+
+    def test_the_repeated_line_changes_nothing(self):
+        repeated, control = self._run(True), self._run(False)
+        key = lambda i: (i["zone"], i["rule_id"], i["location"], i["found"])
+        self.assertEqual(sorted(map(key, repeated)), sorted(map(key, control)))
+        toc = [i for i in repeated if i["rule_id"].startswith("FRONT.TOC")]
+        self.assertFalse([i for i in toc if i["zone"] == "RED"], toc)
+        self.assertFalse([i for i in toc if "ไม่มีเลขหน้า" in i["found"] or "ซ้ำ" in i["found"]], toc)

@@ -1934,6 +1934,28 @@ def _looks_like_chapter_start(line):
     return bool(_CHAPTER_HEAD_LINE.match(s)) and not _TOC_CHAPTER_LINE.match(s)
 
 
+# หัวคอลัมน์ "หน้า" / "Page" ที่พิมพ์ต่อท้ายบรรทัดแรกของหน้าสารบัญต่อ ("บทที่ 3 วิธีการดำเนินการวิจัย   หน้า") — อัปเดต 1.26.1
+_TRAILING_COLUMN_HEADER = re.compile(r'\s(?:หน้า|pages?)\s*$', re.I)
+
+
+def _is_page_number_line(line):
+    """บรรทัดที่มีแต่เลขหน้า ("ฌ" / "iv" / "12") — "บทที่ 3" บรรทัดเดียวเป็นหัวต่อของบท ไม่ใช่เลขหน้า"""
+    return bool(_BARE_PAGE_LABEL.fullmatch(_PAGE_LABEL_NOISE.sub('', (line or '').strip())))
+
+
+def _is_listing_page(lines):
+    """หน้ารายการ (สารบัญต่อ) ไหม — หัวคอลัมน์ "หน้า"/"Page" ในบรรทัดต้นหน้า หรือบรรทัดครึ่งหน้าขึ้นไปลงท้ายด้วยเลขหน้า ≥ 5 บรรทัด (อัปเดต 1.26.1)
+
+    หน้าแรกของบทจริงเป็นร้อยแก้ว: บรรทัดที่ลงท้ายด้วยตัวเลข (ปี พ.ศ. เลขอ้างอิง) มีไม่กี่บรรทัด และไม่มีหัวคอลัมน์
+    """
+    content = [ln for ln in lines if not _is_page_number_line(ln)]
+    if any(_LIST_COLUMN_HEADER.fullmatch(soft(ln)) or _TRAILING_COLUMN_HEADER.search(ln) for ln in content[:3]):
+        return True
+    # ไม่มีหัวคอลัมน์ ต้องเป็นรายการยาวพอ (≥ 5) — หน้าบทสั้น ๆ "เนื้อหา 1 / เนื้อหา 2 / เนื้อหา 3" ไม่ใช่รายการ
+    numbered = sum(1 for ln in content if re.search(r'\d{1,3}\s*$', ln))
+    return numbered >= 5 and numbered * 2 >= len(content)
+
+
 def _toc_continuation_pages(pages, toc_start, hard_stop, limit=12):
     """หน้าทั้งหมดที่เป็น "สารบัญ" ต่อเนื่องจากหน้าแรก
 
@@ -1959,12 +1981,60 @@ def _toc_continuation_pages(pages, toc_start, hard_stop, limit=12):
         # ขึ้นบทแล้ว = พ้นสารบัญแน่นอน (บรรทัดแรกมักเป็นเลขหน้า หัวข้อจึงอยู่บรรทัด 2)
         # ต้องแยกจาก "บรรทัดบทในสารบัญ" ให้ออก — หน้าสารบัญหน้าที่ 2 ขึ้นต้นด้วย
         # "CHAPTER 4 RESULTS 23" ได้ตามปกติ ถ้าเหมารวมจะตัดหน้าสารบัญทิ้ง (เล่มที่ 1)
-        if any(_looks_like_chapter_start(ln) for ln in lines[:2]):
+        # หน้าสารบัญต่อที่พิมพ์ชื่อบทเดิมซ้ำต้นหน้า ไม่มีเลขหน้า ("บทที่ 3 วิธีการดำเนินการวิจัย   หน้า") ไม่ใช่หน้าแรกของบท —
+        # ดูว่าทั้งหน้าเป็นรายการไหม (อัปเดต 1.26.1 เล่มจริง: หน้าต่อหลุด แล้วแดงผิด 7 ข้อ ไม่พบบรรณานุกรม/ภาคผนวก/บทที่ 4-6 ในสารบัญ)
+        if any(_looks_like_chapter_start(ln) for ln in lines[:2]) and not _is_listing_page(lines):
             break
         if sum(1 for ln in lines if re.search(r'\d{1,3}\s*$', ln)) < 3:
             break
         out.append(idx)
     return out
+
+
+_TOC_CHAPTER_NUMBER = re.compile(r'^(?:CHAPTER|บทที่)\s*(\d{1,2}|[IVXL]+)\b', re.I)
+
+
+def toc_repeated_chapter_lines(toc_lines):
+    """ดัชนีใน toc_lines ของบรรทัดชื่อบทเดิมที่พิมพ์ซ้ำต้นหน้าสารบัญต่อ — หัวต่อของบท ไม่ใช่รายการใหม่ (อัปเดต 1.26.1)
+
+    เล่มจริง: หน้า ซ จบที่หัวข้อย่อย 3.2 หน้า ฌ ขึ้นต้นด้วย "บทที่ 3 วิธีการดำเนินการวิจัย   หน้า" (ไม่มีเลขหน้า) แล้วต่อ 3.3 ·
+    ต้องเป็นบรรทัดเนื้อหาแรกของหน้าที่ไม่ใช่หน้าแรกของสารบัญ ไม่มีเลขหน้า และเป็นเลขบทเดียวกับบทสุดท้ายของหน้าก่อน ·
+    พิมพ์ "บทที่ 3" แยกบรรทัดกับชื่อบท (ไม่มีเลขหน้าทั้งคู่) ข้ามบรรทัดชื่อบทด้วย · ไม่ใช่ข้อผิด ไม่มีข้อแจ้ง
+    """
+    def chapter_no(text):
+        m = _TOC_CHAPTER_NUMBER.match(text)
+        if not m:
+            return None
+        token = m.group(1).upper()
+        return int(token) if token.isdigit() else _roman_to_int(token)
+
+    skip = set()
+    last_chapter = None
+    seen_pages = []
+    for k, (page_idx, line) in enumerate(toc_lines):
+        raw = (line or "").strip()
+        if not raw or _is_page_number_line(raw):
+            continue
+        if page_idx not in seen_pages:
+            seen_pages.append(page_idx)
+            head = _TRAILING_COLUMN_HEADER.sub("", raw).strip()
+            number = chapter_no(head)
+            if (len(seen_pages) > 1 and number is not None and number == last_chapter
+                    and not re.search(r'\d{1,3}\s*$', head[_TOC_CHAPTER_NUMBER.match(head).end():])):
+                skip.add(k)
+                if _chapter_match(head) is not None:                       # "บทที่ 3" แยกบรรทัดกับชื่อบท
+                    for j in range(k + 1, min(k + 3, len(toc_lines))):
+                        nxt = toc_lines[j][1].strip()
+                        if not nxt or toc_lines[j][0] != page_idx:
+                            continue
+                        if not re.match(r'\d', nxt) and not re.search(r'\d{1,3}\s*$', nxt):
+                            skip.add(j)
+                        break
+                continue
+        number = chapter_no(raw)
+        if number is not None:
+            last_chapter = number
+    return skip
 
 
 def ethesis_matches_book(approved, pages):
@@ -11724,8 +11794,9 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     toc_bare = []  # เลขบทของบรรทัดสารบัญที่มีแต่เลขบท ไม่มีชื่อบท (toc_bare_chapter)
     _toc_title_lines = set()   # บรรทัดชื่อบทที่รวมกับบรรทัด "บทที่ N" ข้างบนแล้ว (อัปเดต 1.20.4)
     toc_split = []             # (เลขบท, "บทที่ N" ตามที่พิมพ์, หน้าสารบัญ) ที่เลขบทกับชื่อบทอยู่คนละบรรทัด (อัปเดต 1.21)
+    _toc_repeat_heads = toc_repeated_chapter_lines(toc_lines)     # ชื่อบทเดิมพิมพ์ซ้ำต้นหน้าสารบัญต่อ (อัปเดต 1.26.1)
     for _k, (source_page_idx, line) in enumerate(toc_lines):
-        if _k in _toc_title_lines:
+        if _k in _toc_title_lines or _k in _toc_repeat_heads:
             continue
         next_toc_line = toc_lines[_k + 1][1].strip() if _k + 1 < len(toc_lines) else ""
         raw = line.strip()
