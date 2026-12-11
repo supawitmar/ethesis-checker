@@ -2499,9 +2499,24 @@ def signature_dot_overflow(pdf_page):
     ห่างเกินหนึ่งบรรทัดคือช่องว่างของ template ไม่นับ · ล้นสามบรรทัดยังนับเป็นช่องเดียว · แบ่งคอลัมน์ด้วยกึ่งกลางของคำ
     ยกเว้นเส้นประที่คร่อมกึ่งกลางหน้า (ซ้ายกับขวาติดกันเป็นคำเดียว) นับเป็นเส้นประของทั้งสองฝั่ง
     """
+    lines, sides = _sig_dot_layout(pdf_page)
+    wraps = [lines[i + 1]['top'] - lines[i]['top'] <= _SIG_DOTS_WRAP_GAP for i in range(len(lines) - 1)]
+    count = 0
+    for i in range(len(lines) - 1):
+        if not wraps[i]:
+            continue
+        for side in sides[i] & sides[i + 1]:
+            if not (i > 0 and wraps[i - 1] and side in sides[i - 1]):
+                count += 1
+    return count
+
+
+def _sig_dot_layout(pdf_page):
+    """(บรรทัด, ฝั่งที่เป็นเส้นประล้วนของแต่ละบรรทัด {'L','R'}) ของหน้าลงนาม — ใช้ร่วมกันระหว่างข้อเส้นประล้น (1.11)
+    กับข้อเส้นลงนามเปล่า (1.27) · บรรทัด = {'top', 'words', 'mid'} · ไม่มีคำ = ([], [])"""
     words = [w for w in _sig_words(pdf_page) if not _is_white_fill(w.get("non_stroking_color"))]
     if not words:
-        return 0
+        return [], []
     mid = float(getattr(pdf_page, 'width', 595) or 595) / 2
     # เส้นแบ่งคอลัมน์จากเส้นประช่องขวาเหมือน signature_committee_slots — ช่องขวาเริ่มที่ x0 297.5 ซึ่งเลยกึ่งกลางหน้า (297.66)
     # ไปนิดเดียว ถ้าใช้กึ่งกลางหน้า เส้นประช่องขวาทุกเส้นจะ "คร่อมกึ่งกลาง" แล้วถูกนับเป็นสองฝั่ง
@@ -2533,16 +2548,68 @@ def signature_dot_overflow(pdf_page):
             sides.setdefault(side, []).append(dotted)
         return {side for side, flags in sides.items() if all(flags)}
 
-    sides = [dotted_sides(line) for line in lines]
-    wraps = [lines[i + 1]['top'] - lines[i]['top'] <= _SIG_DOTS_WRAP_GAP for i in range(len(lines) - 1)]
-    count = 0
-    for i in range(len(lines) - 1):
-        if not wraps[i]:
+    for line in lines:
+        line['mid'] = mid
+    return lines, [dotted_sides(line) for line in lines]
+
+
+def signature_blank_lines(pdf_page):
+    """[(ฝั่ง 'L'/'R', แถวที่)] ของเส้นลงนามที่ใต้เส้นไม่มีชื่อ (อัปเดต 1.27 เจ้าของ 11 ธ.ค. 2569 "Red")
+
+    เจ้าของ: เส้นประที่ไม่มีชื่อ "ต้องไม่มีเส้นประในตำแหน่งนั้น ๆ" — เล่มจริงหน้า ก คอลัมน์ซ้ายมีเส้นเปล่า 3 เส้น (แถว 2, 3, 5)
+    - แถว = ชุดบรรทัดเส้นประติดกัน (เส้นที่ล้นขึ้นบรรทัดใหม่ห่างไม่เกิน _SIG_DOTS_WRAP_GAP = เส้นเดียว แบบ 1.8.3/1.11) เริ่มนับ
+      ที่บรรทัดเส้นประแรกที่มีทั้งสองคอลัมน์ (แถวผู้วิจัย + กรรมการคนที่ 1) — เส้นประใต้ชื่อเรื่อง (1.11.1) อยู่เหนือนั้น ไม่นับ
+    - เส้นเปล่า = ฝั่งนั้นเป็นเส้นประ แต่ใต้เส้นจนถึงแถวถัดไป/ท้ายหน้า ฝั่งเดียวกันไม่มีข้อความเลย
+    - แถวที่มีคำตำแหน่งของช่องสถาบัน (คณบดี / ประธานหลักสูตร / Dean / Director) ไม่ตรวจ — มีข้อช่องสถาบันของตัวเอง
+    - เส้นประที่ถมขาว (มองไม่เห็น) ไม่ใช่เส้น · อ่านคำไม่ได้ = ไม่มีข้อ
+    """
+    lines, sides = _sig_dot_layout(pdf_page)
+
+    def own_columns(line):
+        """เส้นประแยกกันคนละคอลัมน์ — เส้นประใต้ชื่อเรื่องที่ลากยาวคร่อมกึ่งกลางหน้าเป็นคำเดียว ไม่ใช่แถวลงนาม
+        (เส้นประช่องซ้ายของเล่มจริงเลยเส้นแบ่งคอลัมน์ไป 0.5 pt — ยังเป็นเส้นของคอลัมน์ซ้าย ต้องคร่อมเกิน 10 pt ทั้งสองฝั่ง)"""
+        mid = line['mid']
+        found = set()
+        for w in line['words']:
+            x0 = float(w['x0'])
+            x1 = float(w.get('x1', x0 + 5 * len(w.get('text', ''))))
+            if _sig_is_dotted(w['text']) and not x0 < mid - 10 < mid + 10 < x1:
+                found.add('R' if (x0 + x1) / 2 >= mid else 'L')
+        return found == {'L', 'R'}
+
+    start = next((i for i, side in enumerate(sides) if side == {'L', 'R'} and own_columns(lines[i])), None)
+    if start is None:
+        return []
+    runs = []                                   # [(บรรทัดแรก, บรรทัดสุดท้าย, ฝั่งที่เป็นเส้นประ)]
+    for i in range(start, len(lines)):
+        if not sides[i]:
             continue
-        for side in sides[i] & sides[i + 1]:
-            if not (i > 0 and wraps[i - 1] and side in sides[i - 1]):
-                count += 1
-    return count
+        if runs and runs[-1][1] == i - 1 and lines[i]['top'] - lines[i - 1]['top'] <= _SIG_DOTS_WRAP_GAP:
+            runs[-1] = (runs[-1][0], i, runs[-1][2] | sides[i])
+        else:
+            runs.append((i, i, set(sides[i])))
+
+    def text_on(line, side):
+        mid = line['mid']
+        out = []
+        for w in line['words']:
+            x0 = float(w['x0'])
+            x1 = float(w.get('x1', x0 + 5 * len(w.get('text', ''))))
+            if ('R' if (x0 + x1) / 2 >= mid else 'L') == side and not _sig_is_dotted(w['text']):
+                out.append(w['text'])
+        return ''.join(out).strip()
+
+    blank = []
+    for row, (first, last, dotted) in enumerate(runs, start=1):
+        end = runs[row][0] if row < len(runs) else len(lines)
+        below = lines[last + 1:end]
+        everything = ''.join(text_on(line, side) for line in lines[first:end] for side in ('L', 'R'))
+        if _SIG_INSTITUTION_ROLE.search(re.sub(r'\s+', '', everything)):
+            continue
+        for side in ('L', 'R'):
+            if side in dotted and not any(text_on(line, side) for line in below):
+                blank.append((side, row))
+    return blank
 
 
 def signature_title_has_dots(page_text):
@@ -2593,6 +2660,37 @@ def _report_signature_dot_overflow(rep, pdf_path, sig_pages, page_ref):
                     f"เส้นประสำหรับลงนามยาวเกินหนึ่งบรรทัด (ล้นขึ้นบรรทัดใหม่) {counts[idx]} ช่อง",
                     "เส้นประของแต่ละช่องต้องอยู่ในบรรทัดเดียว",
                     "ลดความยาวเส้นประให้อยู่ในบรรทัดเดียว", "PAGE.SIGNATURE_DOTS")
+
+
+def signature_blank_line_text(blank):
+    """ข้อความ "พบ" ของข้อเส้นลงนามเปล่า เช่น "มีเส้นลงนามที่ไม่มีชื่อ 3 เส้น (คอลัมน์ซ้าย แถวที่ 2, 3, 5)" (อัปเดต 1.27)"""
+    parts = []
+    for side, label in (('L', 'คอลัมน์ซ้าย'), ('R', 'คอลัมน์ขวา')):
+        rows = [str(row) for s, row in blank if s == side]
+        if rows:
+            parts.append(f"{label} แถวที่ {', '.join(rows)}")
+    return f"มีเส้นลงนามที่ไม่มีชื่อ {len(blank)} เส้น ({' และ '.join(parts)})"
+
+
+def _report_signature_blank_lines(rep, pdf_path, sig_pages, page_ref):
+    """เส้นลงนามที่ไม่มีชื่อ — แดง ข้อเดียวต่อหน้าลงนาม (อัปเดต 1.27 เจ้าของ 11 ธ.ค. 2569 "Red") · ดู signature_blank_lines"""
+    if not sig_pages:
+        return
+    found = {}
+    try:
+        with pdfplumber.open(pdf_path) as _pl:
+            for idx in sig_pages[:2]:
+                if 0 <= idx < len(_pl.pages):
+                    found[idx] = signature_blank_lines(_pl.pages[idx])
+    except Exception:
+        return
+    for idx in sig_pages[:2]:
+        if found.get(idx):
+            rep.add("RED", "front_matter",
+                    f"{signature_page_position(sig_pages, idx)} ({page_ref(idx)})",
+                    signature_blank_line_text(found[idx]),
+                    "ต้องมีเส้นลงนามเท่าจำนวนผู้ลงนามที่ได้รับอนุมัติ",
+                    "ลบเส้นลงนามที่ไม่มีชื่อออก", "FRONT.SIGNATURE_BLANK_LINE")
 
 
 # หัวคอลัมน์ของสารบัญตาราง/รูปภาพ (ไทย/อังกฤษ) — หน้าต่อที่มีแค่คำพวกนี้กับเลขหน้า = ไม่มีรายการ (อัปเดต 1.11)
@@ -4402,6 +4500,26 @@ def _is_person_in_degree_slot(tok):
             and not _DEGREE_WORDS.search(text) and _looks_like_person_name(text))
 
 
+_PAREN_DEGREE = re.compile(r'^(?P<name>.*?\S)\s*\((?P<degree>[^()]+)\)\s*\.?\s*$')
+
+
+def _paren_degree(tok):
+    """(ชื่อ, คุณวุฒิ) ของช่อง "ชื่อ นามสกุล (คุณวุฒิ)" — ในวงเล็บต้องเป็นคุณวุฒิล้วน (อัปเดต 1.27) · ไม่ใช่ = None
+
+    เล่มจริง (เจ้าของ 11 ธ.ค. 2569): "ชื่อ (ค.ด.), ชื่อ (ค.ด.), ชื่อ (สส.ด.), ชื่อ (ปร.ด.), ชื่อ (Ph.D.)" — เดิมอ่านทั้งช่องเป็นชื่อ
+    แล้วช่องถัดไปเป็นคุณวุฒิของคนก่อน ได้ 3 ชื่อจาก 5 คน · สาขาในวงเล็บ ("(การพยาบาล)") และ "ค.ด. (สาขา)" ไม่ใช่แบบนี้
+    """
+    m = _PAREN_DEGREE.match((tok or "").strip())
+    if not m or not _is_degree_only(m.group("degree")) or not _looks_like_person_name(m.group("name")):
+        return None
+    return m.group("name").strip(), m.group("degree").strip()
+
+
+def abstract_committee_paren_degrees(block):
+    """คุณวุฒิที่พิมพ์ในวงเล็บหลังชื่อกรรมการ ตามลำดับ เช่น ["(ค.ด.)", "(Ph.D.)"] (อัปเดต 1.27)"""
+    return [f"({split[1]})" for split in map(_paren_degree, _committee_tokens(block)) if split]
+
+
 def _scan_abstract_committee(block):
     """ไล่อ่านก้อนรายชื่อกรรมการทีละช่อง — yield (kind, text, missing_comma)
 
@@ -4416,6 +4534,15 @@ def _scan_abstract_committee(block):
     last_kind = None
     tokens = [t for t in _committee_tokens(block) if t]
     for at, tok in enumerate(tokens):
+        # "ชื่อ นามสกุล (คุณวุฒิ)" = ชื่อกับคุณวุฒิของคนเดียวกัน (อัปเดต 1.27) — ข้อแดงคุณวุฒิในวงเล็บแจ้งแยก
+        # อยู่ช่องคุณวุฒิ (คนก่อนไม่มีคุณวุฒิ) ก็เป็นคนใหม่ เหมือนชื่อคนในช่องคุณวุฒิ (1.19)
+        split = _paren_degree(tok)
+        if split:
+            yield "name", split[0], False
+            yield "degree", split[1], False
+            expect_name = True
+            last_kind = "degree"
+            continue
         if expect_name:
             # คุณวุฒิตัวที่ 2 ของคนเดิม (เช่น "..., M.D., Ph.D., ชื่อคนถัดไป, ...")
             # ไม่ใช่ชื่อคนใหม่ ถ้านับผิดจะเลื่อนสลับ ชื่อ/คุณวุฒิ ไปทั้งชุด
@@ -4755,9 +4882,23 @@ def _check_abstract_committees(rep, committees, abs_en_pages, abs_th_pages, page
                 continue
             loc = f"{abs_label} ({page_ref(ai)}) รายชื่อคณะกรรมการที่ปรึกษา"
 
+            # รูปแบบ 0: คุณวุฒิอยู่ในวงเล็บหลังชื่อ "ชื่อ นามสกุล (ค.ด.)" — แดง หน้าละข้อ (อัปเดต 1.27 เจ้าของ 11 ธ.ค. 2569)
+            # วงเล็บพวกนี้ไม่ใช่สาขาวิชา จึงไม่เข้าข้อส้มสาขาในวงเล็บข้างล่าง
+            paren_degrees = abstract_committee_paren_degrees(block)
+            if paren_degrees:
+                shown = ", ".join(f'"{d}"' for d in paren_degrees)
+                rep.add("RED", "front_matter", loc,
+                        f"คุณวุฒิของกรรมการอยู่ในวงเล็บ: {shown}",
+                        "รูปแบบต้องเป็น 'ชื่อ นามสกุล, คุณวุฒิ' โดยไม่มีวงเล็บ",
+                        "เอาวงเล็บรอบคุณวุฒิออก แล้วคั่นชื่อกับคุณวุฒิด้วยจุลภาค", "FRONT.ABSTRACT")
+            subjects = [f"({s})" for s in re.findall(r'\(([^)]*)\)', block)]
+            for paren in paren_degrees:
+                same = next((s for s in subjects if re.sub(r'\s+', '', s) == re.sub(r'\s+', '', paren)), None)
+                if same is not None:
+                    subjects.remove(same)
             # รูปแบบ 1: ห้ามมีสาขาวิชาในวงเล็บ — สีส้ม (เจ้าของ 18 พ.ย. 2569 "อันนี้ปรับเป็นสีส้ม เป็นส่วนที่ยอมรับได้" · เดิมแดง)
-            if "(" in block or ")" in block:
-                inside = ", ".join(f'"({s})"' for s in re.findall(r'\(([^)]*)\)', block))
+            if subjects or (("(" in block or ")" in block) and not paren_degrees):
+                inside = ", ".join(f'"{s}"' for s in subjects)
                 rep.add("ORANGE", "front_matter", loc,
                         f"รายชื่อกรรมการที่ปรึกษามีสาขาวิชาในวงเล็บ: {inside}"
                         if inside else "รายชื่อกรรมการที่ปรึกษามีสาขาวิชาในวงเล็บ",
@@ -11740,6 +11881,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     # เลขหน้าลงนาม i/ii หรือ ก/ข
     _report_signature_page_count(rep, sig_pages, scanned_sig, front_label_style)
     _report_signature_dot_overflow(rep, pdf_path, sig_pages, page_ref)    # อัปเดต 1.11 (เจ้าของ 25 พ.ย. 2569)
+    _report_signature_blank_lines(rep, pdf_path, sig_pages, page_ref)     # อัปเดต 1.27 (เจ้าของ 11 ธ.ค. 2569)
     _report_signature_title_dots(rep, pages, sig_pages, page_ref)         # อัปเดต 1.11.1 (เจ้าของ 25 พ.ย. 2569)
     sig_label_reported = _report_signature_page_labels(
         rep, sig_pages, pages, page_ref, label_style=front_label_style)

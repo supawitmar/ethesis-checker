@@ -17385,3 +17385,178 @@ class Update1261TocPageStartingWithChapter(unittest.TestCase):
         toc = [i for i in repeated if i["rule_id"].startswith("FRONT.TOC")]
         self.assertFalse([i for i in toc if i["zone"] == "RED"], toc)
         self.assertFalse([i for i in toc if "ไม่มีเลขหน้า" in i["found"] or "ซ้ำ" in i["found"]], toc)
+
+
+
+class Update127SignatureBlankLines(unittest.TestCase):
+    """อัปเดต 1.27 (เจ้าของ 11 ธ.ค. 2569 "Red"): เส้นลงนามที่ใต้เส้นไม่มีชื่อ = แดง FRONT.SIGNATURE_BLANK_LINE ข้อเดียวต่อหน้า
+    บอกคอลัมน์และแถว · ข้อมูลสมมติ"""
+
+    _Page = SignatureDotsOverflowOneLine._Page
+    DOTS = "………………………………"
+
+    def _dots(self, top, sides=("L", "R"), left_end=280):
+        x = {"L": (60, left_end), "R": (320, 540)}
+        return [{"text": self.DOTS, "top": top, "x0": x[s][0], "x1": x[s][1]} for s in sides]
+
+    @staticmethod
+    def _text(top, side, text="KAMOL SAMPLE"):
+        x0 = 60 if side == "L" else 320
+        return [{"text": text, "top": top, "x0": x0, "x1": x0 + 90}]
+
+    def _page(self, left_names=(True, False, True, False), title_dots=False, wrapped=False, left_end=280):
+        """แถว 1 ผู้วิจัย + กรรมการ 1 · แถว 2-5 กรรมการ · แถว 6 ช่องสถาบัน — left_names = มีชื่อฝั่งซ้ายของแถว 2-5 ไหม"""
+        words = []
+        if title_dots:                                         # เส้นประใต้ชื่อเรื่อง ลากคร่อมกึ่งกลางหน้า
+            words += [{"text": "……………………………………………………………………", "top": 40, "x0": 60, "x1": 540}]
+            words += self._text(55, "L", "SAMPLE TITLE")
+        top = 100
+        for row in range(1, 6):
+            words += self._dots(top, left_end=left_end)
+            if wrapped and row == 3:                           # เส้นประขวาล้นขึ้นบรรทัดใหม่ (1.11) = เส้นเดียว
+                words += self._dots(top + 15, ("R",))
+                top += 15
+            words += self._text(top + 18, "R") + self._text(top + 36, "R", "Ph.D.")
+            if row == 1 or left_names[row - 2]:
+                words += self._text(top + 18, "L") + self._text(top + 36, "L", "Ph.D." if row > 1 else "Candidate")
+            top += 72
+        words += self._dots(top) + self._text(top + 18, "L", "Dean") + self._text(top + 18, "R", "Program Director")
+        return self._Page(words)
+
+    def test_blank_lines_are_found_by_column_and_row(self):
+        self.assertEqual(checker_module.signature_blank_lines(self._page()), [("L", 3), ("L", 5)])
+        self.assertEqual(checker_module.signature_blank_lines(self._page((False, False, True, True))),
+                         [("L", 2), ("L", 3)])
+
+    def test_a_full_page_has_none(self):
+        self.assertEqual(checker_module.signature_blank_lines(self._page((True, True, True, True))), [])
+
+    def test_a_line_that_was_removed_is_not_blank(self):
+        page = self._page((True, True, True, True))
+        page._words = [w for w in page._words if not (w["top"] in (172, 190, 208) and w["x0"] == 60)]    # ลบทั้งเส้นและชื่อแถว 2 ซ้าย
+        self.assertEqual(checker_module.signature_blank_lines(page), [])
+
+    def test_title_dots_wrapped_dots_and_a_left_line_just_past_the_middle(self):
+        expected = [("L", 3), ("L", 5)]
+        self.assertEqual(checker_module.signature_blank_lines(self._page(title_dots=True)), expected)
+        self.assertEqual(checker_module.signature_blank_lines(self._page(wrapped=True)), expected)
+        # เส้นประช่องซ้ายเลยเส้นแบ่งคอลัมน์ไปนิดเดียว (เล่มจริง 0.5 pt) ยังเป็นเส้นของคอลัมน์ซ้าย
+        self.assertEqual(checker_module.signature_blank_lines(self._page(left_end=319)), expected)
+
+    def test_the_institution_row_is_not_checked(self):
+        page = self._page((True, True, True, True))
+        page._words = [w for w in page._words if w["text"] != "Program Director"]
+        page._words += self._text(478, "L", "คณบดี")
+        self.assertEqual(checker_module.signature_blank_lines(page), [])
+
+    def test_the_committee_reading_does_not_change(self):
+        full = checker_module.signature_committee_slots(self._page((True, True, True, True)))[0]
+        blank = checker_module.signature_committee_slots(self._page())[0]
+        self.assertEqual(sum(1 for v in blank.values() if v), sum(1 for v in full.values() if v) - 2)
+
+    def test_one_item_per_page_and_the_wording(self):
+        pages = [self._page(), self._page((True, True, True, True))]
+
+        class _Pdf:
+            def __init__(self):
+                self.pages = pages
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        rep = Report()
+        with mock.patch.object(checker_module.pdfplumber, "open", return_value=_Pdf()):
+            checker_module._report_signature_blank_lines(rep, "x.pdf", [0, 1], lambda i: f"หน้า {'กข'[i]}")
+        [item] = rep.zones["RED"]
+        self.assertEqual(item["location"], "หน้าลงนาม 1 (หน้า ก)")
+        self.assertEqual(item["found"], "มีเส้นลงนามที่ไม่มีชื่อ 2 เส้น (คอลัมน์ซ้าย แถวที่ 3, 5)")
+        self.assertEqual(item["expected"], "ต้องมีเส้นลงนามเท่าจำนวนผู้ลงนามที่ได้รับอนุมัติ")
+        self.assertEqual(item["fix"], "ลบเส้นลงนามที่ไม่มีชื่อออก")
+        self.assertEqual(item["rule_id"], "FRONT.SIGNATURE_BLANK_LINE")
+        self.assertEqual(checker_module.signature_blank_line_text([("L", 4), ("R", 2), ("R", 3)]),
+                         "มีเส้นลงนามที่ไม่มีชื่อ 3 เส้น (คอลัมน์ซ้าย แถวที่ 4 และ คอลัมน์ขวา แถวที่ 2, 3)")
+        from ethesis_rules import RULE_CATALOG
+        self.assertEqual(RULE_CATALOG["FRONT.SIGNATURE_BLANK_LINE"]["failure_zone"], "RED")
+        self.assertIn("_report_signature_blank_lines(rep, pdf_path, sig_pages, page_ref)",
+                      inspect.getsource(checker_module.run_check))
+
+    def test_english(self):
+        import tools.check_i18n as i18n
+        _block, pairs = i18n.load_tr()
+        for thai in ("มีเส้นลงนามที่ไม่มีชื่อ 3 เส้น (คอลัมน์ซ้าย แถวที่ 2, 3, 5)",
+                     "มีเส้นลงนามที่ไม่มีชื่อ 2 เส้น (คอลัมน์ซ้าย แถวที่ 4 และ คอลัมน์ขวา แถวที่ 3)",
+                     "มีเส้นลงนามที่ไม่มีชื่อ 1 เส้น (คอลัมน์ขวา แถวที่ 2)",
+                     "ต้องมีเส้นลงนามเท่าจำนวนผู้ลงนามที่ได้รับอนุมัติ", "ลบเส้นลงนามที่ไม่มีชื่อออก"):
+            self.assertIsNotNone(i18n.tr_whole(thai, pairs), thai)
+            self.assertFalse(re.search(r"[ก-๙]", i18n.tr_en(thai, pairs)), thai)
+
+
+class Update127AbstractQualificationInParentheses(unittest.TestCase):
+    """อัปเดต 1.27 (เจ้าของ 11 ธ.ค. 2569): "ชื่อ นามสกุล (ค.ด.)" = คุณวุฒิในวงเล็บ แดงข้อเดียว นับชื่อครบ ไม่ใช่สาขาวิชา · ข้อมูลสมมติ"""
+
+    TH = ("คณะกรรมการที่ปรึกษาวิทยานิพนธ์: กมล สมมุติ (ค.ด.), ปราณี ทดลอง (ค.ด.), วิชัย ตัวอย่าง (สส.ด.), "
+          "อรุณี ทดสอบ (ปร.ด.), สมศรี สมมติ (Ph.D.)\nบทคัดย่อ")
+    EN = "THESIS ADVISORY COMMITTEE: KAMOL SAMPLE (Ph.D.), PRANEE TRIAL (Ed.D.)\nABSTRACT"
+
+    @staticmethod
+    def _advisory(n):
+        return {"advisory": [{"name": f"ก{k} ข", "role": ""} for k in range(n)]}
+
+    @staticmethod
+    def _run(committees, en, th, pages):
+        rep = Report()
+        checker_module._check_abstract_committees(rep, committees, en, th, pages, lambda i: "หน้า ง")
+        return rep
+
+    def test_names_and_qualifications_are_read(self):
+        _en, block = checker_module.abstract_committee_block(self.TH)
+        people = checker_module.abstract_committee_people(block)
+        self.assertEqual([n for n, _q in people], ["กมล สมมุติ", "ปราณี ทดลอง", "วิชัย ตัวอย่าง", "อรุณี ทดสอบ", "สมศรี สมมติ"])
+        self.assertEqual([q for _n, q in people], [["ค.ด."], ["ค.ด."], ["สส.ด."], ["ปร.ด."], ["Ph.D."]])
+
+    def test_one_red_item_and_nothing_else(self):
+        for text, en, th, n, shown in (
+                (self.TH, [], [0], 5, '"(ค.ด.)", "(ค.ด.)", "(สส.ด.)", "(ปร.ด.)", "(Ph.D.)"'),
+                (self.EN, [0], [], 2, '"(Ph.D.)", "(Ed.D.)"')):
+            rep = self._run(self._advisory(n), en, th, [text])
+            [item] = rep.zones["RED"]
+            self.assertEqual(item["found"], f"คุณวุฒิของกรรมการอยู่ในวงเล็บ: {shown}")
+            self.assertEqual(item["expected"], "รูปแบบต้องเป็น 'ชื่อ นามสกุล, คุณวุฒิ' โดยไม่มีวงเล็บ")
+            self.assertEqual(item["fix"], "เอาวงเล็บรอบคุณวุฒิออก แล้วคั่นชื่อกับคุณวุฒิด้วยจุลภาค")
+            self.assertEqual(item["rule_id"], "FRONT.ABSTRACT")
+            self.assertEqual(rep.zones["ORANGE"], [])
+            self.assertEqual(rep.zones["YELLOW"], [])
+        # นับได้ 5 ชื่อ — อนุมัติ 4 ยังเป็นข้อรายชื่อเกินตามเดิม
+        self.assertTrue(any("5 ชื่อ" in i["found"] for i in self._run(self._advisory(4), [], [0], [self.TH]).zones["RED"]))
+
+    def test_a_subject_in_parentheses_is_still_orange(self):
+        for text, shown in (("คณะกรรมการที่ปรึกษาวิทยานิพนธ์: กมล สมมุติ, ปร.ด. (การพยาบาล), ปราณี ทดลอง, ค.ด.\nบทคัดย่อ",
+                             '"(การพยาบาล)"'),
+                            ("คณะกรรมการที่ปรึกษาวิทยานิพนธ์: กมล สมมุติ (การพยาบาล), ปร.ด., ปราณี ทดลอง, ค.ด.\nบทคัดย่อ",
+                             '"(การพยาบาล)"'),
+                            ("THESIS ADVISORY COMMITTEE: KAMOL SAMPLE, Ph.D. (NURSING)\nABSTRACT", '"(NURSING)"')):
+            en = text.startswith("THESIS")
+            rep = self._run({}, [0] if en else [], [] if en else [0], [text])
+            self.assertEqual([i["found"] for i in rep.zones["ORANGE"]],
+                             [f"รายชื่อกรรมการที่ปรึกษามีสาขาวิชาในวงเล็บ: {shown}"], text)
+            self.assertFalse([i for i in rep.zones["RED"] if "วงเล็บ" in i["found"]], text)
+
+    def test_both_kinds_on_one_page(self):
+        text = "คณะกรรมการที่ปรึกษาวิทยานิพนธ์: กมล สมมุติ (ค.ด.), ปราณี ทดลอง, ปร.ด. (การพยาบาล)\nบทคัดย่อ"
+        rep = self._run({}, [], [0], [text])
+        self.assertEqual([i["found"] for i in rep.zones["RED"]], ['คุณวุฒิของกรรมการอยู่ในวงเล็บ: "(ค.ด.)"'])
+        self.assertEqual([i["found"] for i in rep.zones["ORANGE"]],
+                         ['รายชื่อกรรมการที่ปรึกษามีสาขาวิชาในวงเล็บ: "(การพยาบาล)"'])
+
+    def test_english(self):
+        import tools.check_i18n as i18n
+        _block, pairs = i18n.load_tr()
+        for thai in ('คุณวุฒิของกรรมการอยู่ในวงเล็บ: "(ค.ด.)", "(Ph.D.)"',
+                     "รูปแบบต้องเป็น 'ชื่อ นามสกุล, คุณวุฒิ' โดยไม่มีวงเล็บ",
+                     "เอาวงเล็บรอบคุณวุฒิออก แล้วคั่นชื่อกับคุณวุฒิด้วยจุลภาค"):
+            english = i18n.tr_en(thai, pairs)
+            self.assertIsNotNone(i18n.tr_whole(thai, pairs), thai)
+            self.assertFalse(re.search(r"[ก-๙]{2,}", english.replace('"(ค.ด.)"', "")), english)
