@@ -8875,23 +8875,25 @@ class MissingCommaBetweenNameAndDegree(unittest.TestCase):
         rep = Report()
         page = "THESIS ADVISORY COMMITTEE: " + self.BLOCK + "\nABSTRACT\nBody."
         _check_abstract_committees(rep, {}, [0], [], [page], lambda i: "หน้า iv")
-        founds = [it["found"] for it in rep.zones["YELLOW"]]
+        founds = [it["found"] for it in rep.zones["ORANGE"]]
         self.assertTrue(any("ไม่ได้คั่นด้วยจุลภาค" in f for f in founds), founds)
         reds = [it["found"] for it in rep.zones["RED"]]
         self.assertFalse(any("ตัวพิมพ์ใหญ่" in f for f in reds), reds)
 
-    def test_a_missing_comma_is_only_a_notice(self):
-        """เจ้าหน้าที่สั่ง ส.ค. 2569: เรื่องจุลภาคให้แจ้งเป็นสีเหลือง เล่มยังผ่านได้"""
+    def test_a_missing_comma_is_orange(self):
+        """เดิม (ส.ค. 2569) เหลือง เล่มผ่านได้ · อัปเดต 1.28 เจ้าของ 13 ธ.ค. 2569 "การไม่มี , ก็ควรแจ้งเป็นส้ม" ทุกกรณี
+        = ส้มรอยืนยัน เล่มที่มีแต่ข้อนี้ไม่ผ่านอัตโนมัติ"""
         rep = Report()
         page = "THESIS ADVISORY COMMITTEE: " + self.BLOCK + "\nABSTRACT\nBody."
         _check_abstract_committees(rep, {}, [0], [], [page], lambda i: "หน้า iv")
         self.assertEqual(rep.zones["RED"], [])
-        self.assertEqual(rep.verdict(), "ผ่าน")
-        self.assertEqual([it["rule_id"] for it in rep.zones["YELLOW"]],
+        self.assertEqual(rep.zones["YELLOW"], [])
+        self.assertEqual(rep.verdict(), "รอยืนยัน")
+        self.assertEqual([it["rule_id"] for it in rep.zones["ORANGE"]],
                          ["FRONT.ABSTRACT_COMMA"])
-        self.assertEqual(rule_zone("FRONT.ABSTRACT_COMMA"), "YELLOW")
+        self.assertEqual(rule_zone("FRONT.ABSTRACT_COMMA"), "ORANGE")
         # ยังต้องบอกให้ครบว่าขาดตรงไหนและต้องเป็นอะไร ไม่ใช่แค่ "มีบางอย่างไม่เรียบร้อย"
-        notice = rep.zones["YELLOW"][0]
+        notice = rep.zones["ORANGE"][0]
         self.assertIn("WATCHARAPONG CHOOKAEW D. Eng.", notice["found"])
         self.assertIn("WATCHARAPONG CHOOKAEW, D. Eng.", notice["expected"])
 
@@ -9894,7 +9896,7 @@ class Update161AbstractCommittee(unittest.TestCase):
         page = ("THESIS ADVISORY COMMITTEE: SOMCHAI JAIDEE, Ph.D.; MANEE MEEJAI, Ph.D.; "
                 "PITI YINDEE, Ph.D." + NEWLINE + "ABSTRACT")
         rep = self._run(page)
-        commas = [i for i in rep.zones["YELLOW"] if i["rule_id"] == "FRONT.ABSTRACT_COMMA"]
+        commas = [i for i in rep.zones["ORANGE"] if i["rule_id"] == "FRONT.ABSTRACT_COMMA"]     # ส้มตั้งแต่ 1.28
         self.assertEqual([(i["found"], i["expected"]) for i in commas], [("ใช้ ; คั่นชื่อ", "ต้องใช้ ,")])
         self.assertFalse(any("หน้านี้มี" in i["found"] for i in rep.zones["RED"]))
         self.assertFalse(any("MANEE" in i["found"] for i in commas))
@@ -9903,7 +9905,7 @@ class Update161AbstractCommittee(unittest.TestCase):
         """ควบคุมเชิงลบ"""
         rep = self._run("THESIS ADVISORY COMMITTEE: SOMCHAI JAIDEE, Ph.D., MANEE MEEJAI, Ph.D., "
                         "PITI YINDEE, Ph.D." + NEWLINE + "ABSTRACT")
-        self.assertEqual([i for i in rep.zones["YELLOW"] if i["rule_id"] == "FRONT.ABSTRACT_COMMA"], [])
+        self.assertEqual([i for z in ("ORANGE", "YELLOW") for i in rep.zones[z] if i["rule_id"] == "FRONT.ABSTRACT_COMMA"], [])
 
 
 class Update17TurnitinStaffAnswer(unittest.TestCase):
@@ -17560,3 +17562,78 @@ class Update127AbstractQualificationInParentheses(unittest.TestCase):
             english = i18n.tr_en(thai, pairs)
             self.assertIsNotNone(i18n.tr_whole(thai, pairs), thai)
             self.assertFalse(re.search(r"[ก-๙]{2,}", english.replace('"(ค.ด.)"', "")), english)
+
+
+class Update128AbstractCommaOrangeAndStrayMarks(unittest.TestCase):
+    """อัปเดต 1.28 (เจ้าของ 13 ธ.ค. 2569): จุลภาคในรายชื่อกรรมการ = ส้มทุกกรณี · การันต์ที่หลุดไปหลังจุลภาค
+    ("…ฤทธิ,์ ปร.ด.") ต้องไม่ตัดชื่อเป็นสองช่อง · ข้อมูลสมมติ"""
+
+    # pdfplumber อ่านการันต์ของนามสกุลไปไว้หลังจุลภาค — พิมพ์จริงเป็น "สมมุติฤทธิ์, ปร.ด."
+    STRAY = ("คณะกรรมการที่ปรึกษาวิทยานิพนธ์: กมล สมมุติฤทธิ,์ ปร.ด., ปราณี ทดลอง ปร.ด., "
+             "วิชัย ตัวอย่าง ปร.ด.\nบทคัดย่อ")
+
+    @staticmethod
+    def _advisory(n):
+        return {"advisory": [{"name": f"ก{k} ข", "role": ""} for k in range(n)]}
+
+    @staticmethod
+    def _run(committees, page, en=(), th=(0,)):
+        rep = Report()
+        checker_module._check_abstract_committees(rep, committees, list(en), list(th), [page], lambda i: "หน้า vi")
+        return rep
+
+    def test_marks_move_back_before_the_punctuation(self):
+        fix = checker_module._marks_before_punctuation
+        self.assertEqual(fix("สมมุติฤทธิ,์ ปร.ด."), "สมมุติฤทธิ์, ปร.ด.")
+        self.assertEqual(fix("ทดลอง;่ ก"), "ทดลอง่; ก")
+        self.assertEqual(fix("นิ.ี้ ข"), "นิี้. ข")
+        # ข้อความปกติไม่เปลี่ยน
+        for text in ("กมล สมมุติ, ปร.ด., ปราณี ทดลอง, Ph.D.", "SOMCHAI JAIDEE, Ph.D.; MANEE MEEJAI, Ed.D.", ""):
+            self.assertEqual(fix(text), text)
+
+    def test_three_people_with_qualifications_are_read(self):
+        _en, block = checker_module.abstract_committee_block(self.STRAY)
+        self.assertIn("สมมุติฤทธิ์, ปร.ด.", block)
+        people = checker_module.abstract_committee_people(block)
+        self.assertEqual([n for n, _q in people], ["กมล สมมุติฤทธิ์", "ปราณี ทดลอง", "วิชัย ตัวอย่าง"])
+        self.assertEqual([q for _n, q in people], [["ปร.ด."]] * 3)
+
+    def test_no_red_and_the_missing_commas_are_orange(self):
+        rep = self._run(self._advisory(3), self.STRAY)
+        self.assertEqual(rep.zones["RED"], [], rep.zones["RED"])
+        self.assertEqual(rep.zones["YELLOW"], [])
+        items = [(i["rule_id"], i["found"]) for i in rep.zones["ORANGE"]]
+        self.assertEqual([r for r, _f in items], ["FRONT.ABSTRACT_COMMA"] * 2, items)
+        self.assertIn('"ปราณี ทดลอง ปร.ด."', items[0][1])
+        self.assertIn('"วิชัย ตัวอย่าง ปร.ด."', items[1][1])
+        self.assertFalse(any("ฤทธิ" in f for _r, f in items))
+        self.assertEqual(rep.verdict(), "รอยืนยัน")
+
+    def test_every_comma_case_is_orange_and_a_book_with_only_this_is_not_passed(self):
+        pages = (
+            ("THESIS ADVISORY COMMITTEE: KAMOL SAMPLE Ph.D., PRANEE TRIAL, Ph.D.\nABSTRACT", (0,), ()),
+            ("THESIS ADVISORY COMMITTEE: KAMOL SAMPLE, Ph.D. PRANEE TRIAL, Ph.D.\nABSTRACT", (0,), ()),
+            ("THESIS ADVISORY COMMITTEE: KAMOL SAMPLE, Ph.D.; PRANEE TRIAL, Ph.D.\nABSTRACT", (0,), ()),
+            ("คณะกรรมการที่ปรึกษาวิทยานิพนธ์: กมล สมมุติ ปร.ด., ปราณี ทดลอง, ปร.ด.\nบทคัดย่อ", (), (0,)),
+        )
+        for page, en, th in pages:
+            rep = self._run(self._advisory(2), page, en, th)
+            self.assertEqual(rep.zones["RED"], [], page)
+            self.assertEqual(rep.zones["YELLOW"], [], page)
+            self.assertEqual({i["rule_id"] for i in rep.zones["ORANGE"]}, {"FRONT.ABSTRACT_COMMA"}, page)
+            self.assertEqual(rep.verdict(), "รอยืนยัน", page)
+
+    def test_catalog_and_docs_say_orange(self):
+        from ethesis_rules import RULE_CATALOG
+        entry = RULE_CATALOG["FRONT.ABSTRACT_COMMA"]
+        self.assertEqual(entry["failure_zone"], "ORANGE")
+        self.assertEqual(checker_module.ABSTRACT_COMMA_ZONE, "ORANGE")
+        self.assertNotIn("ข้อสังเกต", entry["title"])
+        self.assertIn("13 ธ.ค. 2569", " ".join(entry["references"]))
+        root = Path(checker_module.__file__).resolve().parent
+        rules = (root / "RULES_AND_SOURCES.md").read_text(encoding="utf-8")
+        row = next(l for l in rules.splitlines() if l.startswith("| `FRONT.ABSTRACT_COMMA`"))
+        self.assertIn("สีส้ม", row)
+        by_page = (root / ".claude" / "skills" / "ethesis-check" / "reference" / "rules-by-page.md").read_text(encoding="utf-8")
+        row = next(l for l in by_page.splitlines() if "`FRONT.ABSTRACT_COMMA`" in l)
+        self.assertTrue(row.rstrip().endswith("| ส้ม |"), row)

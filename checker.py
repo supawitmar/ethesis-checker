@@ -51,7 +51,8 @@ TOC_PAGE_ZONE = rule_zone("FRONT.TOC_PAGE_REF", "YELLOW")
 # อัปเดต 1.7 (เจ้าของยืนยัน 27 ต.ค. 2569): หน้าว่างจริง · สารบัญระบุเลขหน้าเป็นช่วง — ส้ม กดไม่ผ่านแล้วใช้ fail_text
 EMPTY_PAGE_ZONE = rule_zone("PAGE.EMPTY", "ORANGE")
 TOC_RANGE_ZONE = rule_zone("FRONT.TOC_PAGE_RANGE", "ORANGE")
-ABSTRACT_COMMA_ZONE = rule_zone("FRONT.ABSTRACT_COMMA", "YELLOW")
+# จุลภาคในรายชื่อกรรมการบนหน้าบทคัดย่อ = ส้มทุกกรณี (อัปเดต 1.28 เจ้าของ 13 ธ.ค. 2569 — เดิมเหลือง ส.ค. 2569)
+ABSTRACT_COMMA_ZONE = rule_zone("FRONT.ABSTRACT_COMMA", "ORANGE")
 DEGREE_SPACING_ZONE = rule_zone("FORM.DEGREE_SPACING", "YELLOW")
 SIG_LABEL_ZONE = rule_zone("PAGE.SIGNATURE_LABEL", "ORANGE")
 # อัปเดต 1.11 (เจ้าของ 25 พ.ย. 2569 "ก ข แดง ง ส้ม"): เส้นประลงนามล้น · หน้าสารบัญตาราง/รูปภาพมีแต่หัวคอลัมน์ = แดง
@@ -4352,7 +4353,17 @@ def abstract_committee_block(page_text):
         if not continues:
             break
         block_lines.append(line)
-    return is_english, re.sub(r'\s*\n\s*', ' ', "\n".join(block_lines)).strip()
+    return is_english, _marks_before_punctuation(re.sub(r'\s*\n\s*', ' ', "\n".join(block_lines)).strip())
+
+
+# สระบน-ล่าง วรรณยุกต์ การันต์ที่หลุดไปอยู่หลังเครื่องหมายวรรคตอน (อัปเดต 1.28) — เล่มจริงอ่านได้ "…ดิ,์ ปร.ด." (การันต์หลังจุลภาค)
+# รายชื่อกรรมการจึงถูกตัดเป็น "…ดิ" กับ "์ ปร.ด." ได้แดงผิดว่าไม่มีคุณวุฒิและรายชื่อเกิน · เครื่องหมายพวกนี้เกาะวรรคตอนไม่ได้
+_MARKS_AFTER_PUNCTUATION = re.compile('([,;:.])([ัิ-ฺ็-๎]+)')
+
+
+def _marks_before_punctuation(text):
+    """ย้ายสระ/วรรณยุกต์/การันต์ที่ตามหลังเครื่องหมายวรรคตอนกลับไปไว้หน้าเครื่องหมาย: "ดิ,์" → "ดิ์," """
+    return _MARKS_AFTER_PUNCTUATION.sub(r'\2\1', text or "")
 
 
 # คุณวุฒิที่ขึ้นต้นก้อนข้อความ เช่น "ปร.ด." "วศ.ด." "Ph.D." "PhD." "Ed.D." "P.hD."
