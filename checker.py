@@ -37,6 +37,7 @@ from ethesis_rules import (
     rule_zone,
 )
 from thai_text import fix_thai_pua, fold_sara_am, fold_sara_am_in, strip_student_title
+from glyph_outlines import TYPE0_OUTLINE_CHARS
 
 FRONT_FAILURE_ZONE = FRONT_MATTER_RULES['failure_zone']
 BOLD_FAILURE_ZONE = rule_zone("FORMAT.BOLD", "ORANGE")
@@ -683,6 +684,96 @@ _THAI_FONT_OUTLINES = {
 _BROWALLIA_FONT = re.compile(r'(?:^|\+)Browallia(?:New|UPC)(?:[-,]|$)', re.I)
 _OUTLINE_DIGITS = frozenset('0123456789')
 
+# ---- ฟอนต์ Type0 ที่ ToUnicode ไม่มี/ชี้ผิดตัว (อัปเดต 1.28.1 เจ้าของ "Send it" 14 ธ.ค. 2569) ----
+# เล่มจริงฝัง Angsana New / Times New Roman แบบ Type0 (CIDFontType2): บทคัดย่อไทยได้ "(cid:171)(cid:183)…" ทั้งหน้า
+# (ระบบหาบทคัดย่อไทยไม่เจอ แดง "ขาดบทคัดย่อภาษาไทย") หน้าปกได้ "Db(cid:54)…" แทน "MASTER OF SCIENCE" หน้าลงนามได้
+# "Izzáุ(/ZQ…" แทนชื่อกรรมการ/"Program Director" — ถอดด้วยรูปร่าง glyph แบบเดียวกับ _THAI_FONT_OUTLINES แต่ทุกตัวอักษร
+# (ตาราง glyph_outlines.TYPE0_OUTLINE_CHARS) · เลข CID → เลข glyph ตาม CIDToGIDMap (Identity หรือตาราง 2 ไบต์)
+#   - "(cid:N)" = แทนเมื่อรูปร่างอยู่ในตาราง
+#   - ToUnicode ชี้ผิดตัว = ตัวที่ ToUnicode บอกต่างจากรูปร่างตั้งแต่ _TYPE0_BROKEN_MIN ตัวและมากกว่าตัวที่ตรง → แทนทุกตัว
+#     ที่รู้รูปร่าง ส่วนตัวที่ไม่รู้ (หรือข้อความเดียวกันมาจากหลายรูปร่าง) เป็น "(cid:N)" = อักษรที่อ่านไม่ได้ (_readable_cid_glyphs)
+#     ห้ามยกเศษอักษรมาเป็นชื่อ/คำผิด · ToUnicode ปกติ = ไม่แตะ (ตัวควบ "fi" ฯลฯ คงตามไฟล์)
+_TYPE0_OUTLINE_FONT = re.compile(r'(?:^|\+)(?:AngsanaNew|AngsanaUPC|TimesNewRoman)', re.I)
+_TYPE0_OUTLINES = {shape: char for char, shapes in TYPE0_OUTLINE_CHARS.items() for shape in shapes.split()}
+_TYPE0_BROKEN_MIN = 2
+
+
+class _Type0Codes(dict):
+    """{ข้อความที่ pdfminer ส่งออก: อักขระจริง} ของฟอนต์ Type0 (อัปเดต 1.28.1) — แทนทุกตัวในตาราง ไม่จำกัดเฉพาะวรรณยุกต์"""
+
+
+def _same_glyph_text(text, char):
+    """ข้อความจาก ToUnicode กับอักขระจากรูปร่างเป็นตัวเดียวกันไหม (รูปเทียบเท่า NFKC / รหัส PUA ของไทย / ช่องว่างไม่ตัด)"""
+    fold = lambda s: unicodedata.normalize('NFKC', fix_thai_pua(s or ''))
+    return fold(text) == fold(char)
+
+
+def _visible_text(text):
+    """ข้อความมีตัวที่มองเห็น (อักษร เลข เครื่องหมาย สระ/วรรณยุกต์) — ไม่ใช่ช่องว่าง/อักขระควบคุม/อักขระกว้างศูนย์"""
+    return any(unicodedata.category(ch)[0] in 'LMNPS' for ch in text or '')
+
+
+def _type0_glyph_codes(spec, manager, texts):
+    """รหัสที่ถอดได้ของฟอนต์ Type0 Angsana New / Times New Roman หนึ่งตัว (_Type0Codes) — texts = ข้อความของฟอนต์นี้บนหน้า
+
+    จำผลต่อฟอนต์ (ฟอนต์เดียวกันอ่านซ้ำทุกหน้า) · อ่านไม่ได้/ไม่ใช่ TrueType = {}
+    """
+    from pdfminer.pdftypes import resolve1, stream_value
+    desc = resolve1(resolve1(spec.get('DescendantFonts'))[0])
+    data = stream_value(resolve1(desc.get('FontDescriptor'))['FontFile2']).get_data()
+    to_unicode = resolve1(spec.get('ToUnicode'))
+    cid_map = resolve1(desc.get('CIDToGIDMap'))
+    cid_map = None if cid_map is None or getattr(cid_map, 'name', None) == 'Identity' else stream_value(cid_map).get_data()
+    cache_key = ('type0', hashlib.sha1(data).digest(),
+                 hashlib.sha1(stream_value(to_unicode).get_data() if to_unicode is not None else b'').digest(),
+                 hashlib.sha1(cid_map or b'').digest())
+    entry = _OUTLINE_CODES_CACHE.get(cache_key)
+    if entry is None:
+        tables = _sfnt_tables(data)
+        glyph_count = struct.unpack_from('>H', data, tables['maxp'][0] + 4)[0]
+        memo = {}
+
+        def char_of(cid):
+            if cid not in memo:
+                glyph = cid if cid_map is None else (
+                    struct.unpack_from('>H', cid_map, 2 * cid)[0] if 2 * cid + 2 <= len(cid_map) else 0)
+                shape = _sfnt_outline_key(data, tables, glyph) if 0 < glyph < glyph_count else None
+                memo[cid] = ' ' if shape == _EMPTY_OUTLINE else _TYPE0_OUTLINES.get(shape)
+            return memo[cid]
+
+        font = manager.get_font(None, spec)
+        pairs = dict(getattr(getattr(font, 'unicode_map', None), 'cid2unichr', None) or {})
+        wrong = agree = 0
+        meanings = {}
+        for cid, text in pairs.items():
+            char = char_of(cid)
+            meanings.setdefault(text, {})[char if char is not None else f'(cid:{cid})'] = cid
+            if char and char.strip():
+                if _same_glyph_text(text, char):
+                    agree += 1
+                else:
+                    wrong += 1
+        codes = {}
+        if wrong >= _TYPE0_BROKEN_MIN and wrong > agree:
+            for text, chars in meanings.items():
+                codes[text] = next(iter(chars)) if len(chars) == 1 else f'(cid:{min(chars.values())})'
+        # glyph ที่ไม่มีเส้นขอบ (วาดแล้วไม่เห็นอะไร = ช่องว่าง) แต่ ToUnicode บอกเป็นตัวที่มองเห็น = ผิดแน่นอน ไม่ว่าฟอนต์จะผ่านเกณฑ์
+        # "ชี้ผิดตัว" หรือไม่ (QA 1.28.1: บทคัดย่อไทย AngsanaNew-Bold มี ToUnicode ตัวเดียว ช่องว่างกลายเป็น "ธ" → "ชนิดธHepG2")
+        for text, chars in meanings.items():
+            if set(chars) == {' '} and _visible_text(text):
+                codes[text] = ' '
+        if len(_OUTLINE_CODES_CACHE) >= 512:
+            _OUTLINE_CODES_CACHE.clear()
+        entry = _OUTLINE_CODES_CACHE[cache_key] = (codes, char_of)
+    codes, char_of = entry
+    out = _Type0Codes(codes)
+    for text in texts:
+        if _CID_GLYPH.fullmatch(text or '') and text not in out:
+            char = char_of(int(text[5:-1]))
+            if char:
+                out[text] = char
+    return out
+
 
 def _sfnt_tables(data):
     """ตารางในไฟล์ฟอนต์ TrueType {tag: (offset, length)}"""
@@ -813,7 +904,12 @@ def _outline_glyph_codes(page):
               if _OUTLINE_FONT.search(c.get('fontname') or '') and _UNMAPPED_CODE.fullmatch(c.get('text') or '')
               and (float(c.get('x1', 0)) - float(c.get('x0', 0)) < 0.5 or _CID_GLYPH.fullmatch(c.get('text') or '')
                    or _BROWALLIA_FONT.search(c.get('fontname') or ''))}
-    if not wanted:
+    # ฟอนต์ Type0 Angsana New / Times New Roman (อัปเดต 1.28.1) — ToUnicode ชี้ผิดตัวดูจากข้อความไม่ออก ต้องเปิดฟอนต์ทุกครั้ง
+    type0_texts = {}
+    for c in chars:
+        if _TYPE0_OUTLINE_FONT.search(c.get('fontname') or ''):
+            type0_texts.setdefault(c.get('fontname'), set()).add(c.get('text') or '')
+    if not wanted and not type0_texts:
         return {}
     try:
         from pdfminer.pdfinterp import PDFResourceManager
@@ -829,7 +925,13 @@ def _outline_glyph_codes(page):
             spec = resolve1(ref) or {}
             name = getattr(resolve1(spec.get('BaseFont')), 'name', None)
             seen[name] = seen.get(name, 0) + 1
-            if name not in wanted or getattr(resolve1(spec.get('Subtype')), 'name', None) != 'TrueType':
+            subtype = getattr(resolve1(spec.get('Subtype')), 'name', None)
+            if name in type0_texts and subtype == 'Type0':
+                codes = _type0_glyph_codes(spec, manager, type0_texts[name])
+                if codes:
+                    found[name] = codes
+                continue
+            if name not in wanted or subtype != 'TrueType':
                 continue
             data = stream_value(resolve1(spec.get('FontDescriptor'))['FontFile2']).get_data()
             # ฟอนต์ย่อยเดียวกันถูกอ่านซ้ำทุกหน้าและหลายครั้งต่อหน้า — จำผลไว้ตามเนื้อฟอนต์ + ToUnicode + Encoding
@@ -896,6 +998,9 @@ def _decode_outline_glyphs(chars, glyph_codes):
         codes = glyph_codes.get(c.get('fontname')) or {}
         text = c.get('text') or ''
         char = codes.get(text)
+        if isinstance(codes, _Type0Codes):         # ฟอนต์ Type0 (อัปเดต 1.28.1) แทนทุกตัวที่ถอดได้
+            out.append({**c, 'text': char} if char else c)
+            continue
         digit = char in _OUTLINE_DIGITS and _BROWALLIA_FONT.search(c.get('fontname') or '')
         if char and (_CID_GLYPH.fullmatch(text) or digit or (
                 _TH_MARKS.match(char) and float(c.get('x1', 0)) - float(c.get('x0', 0)) < 0.5

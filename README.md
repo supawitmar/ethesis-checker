@@ -180,6 +180,7 @@ docker build --build-arg GIT_COMMIT=$(git rev-parse HEAD) -t ethesis-checker .
 - `checker.py` — ประมวลผล PDF ตามกฎกลางและสร้างรายการผลตรวจ
 - `ethesis_import.py` — อ่านหน้า eThesis (บฑ.1/บฑ.2) มาเติมฟอร์มให้อัตโนมัติ
 - `thai_text.py` — ข้อความไทยที่ใช้ร่วมกัน (สระอำ วรรณยุกต์รหัส PUA ตัดคำนำหน้าชื่อ)
+- `glyph_outlines.py` — รูปร่างตัวอักษร Angsana New / Times New Roman ไว้ถอดฟอนต์ Type0 ที่ไฟล์ไม่บอกอักขระ (1.28.1)
 - `release_check.py` — ดูรุ่นใหม่จากแท็กและติดตั้งทับ
 - `templates/index.html` — ฟอร์มกรอกข้อมูล + อัปโหลด PDF และไฟล์ Turnitin
 - `templates/precheck.html` — ขั้นที่ 1: เจ้าหน้าที่ตรวจหน้าลงนาม ค่าปรับ และ Turnitin

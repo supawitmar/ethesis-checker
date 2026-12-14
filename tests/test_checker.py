@@ -17637,3 +17637,129 @@ class Update128AbstractCommaOrangeAndStrayMarks(unittest.TestCase):
         by_page = (root / ".claude" / "skills" / "ethesis-check" / "reference" / "rules-by-page.md").read_text(encoding="utf-8")
         row = next(l for l in by_page.splitlines() if "`FRONT.ABSTRACT_COMMA`" in l)
         self.assertTrue(row.rstrip().endswith("| ส้ม |"), row)
+
+
+class Update1281Type0FontOutlines(unittest.TestCase):
+    """อัปเดต 1.28.1 (เจ้าของ "Send it" 14 ธ.ค. 2569): ฟอนต์ Type0 Angsana New / Times New Roman ที่ ToUnicode ไม่มี/ชี้ผิดตัว
+    ถอดด้วยรูปร่าง glyph · ฟอนต์ปลอม (รูปร่าง "shapeN" แทนจุดขอบจริง) ไม่ใช้ข้อมูลฟอนต์หรือข้อความจากเล่มจริง"""
+
+    SHAPES = {"shape10": "M", "shape11": "A", "shape12": "S", "shape13": "ก", "shape14": "\u0e49"}
+
+    def setUp(self):
+        from unittest import mock
+        checker_module._OUTLINE_CODES_CACHE.clear()
+        self.addCleanup(checker_module._OUTLINE_CODES_CACHE.clear)
+        for name, value in (("_sfnt_tables", lambda data: {"maxp": (0, 6)}),
+                            ("_sfnt_outline_key", lambda data, tables, glyph:
+                                checker_module._EMPTY_OUTLINE if glyph == 15 else f"shape{glyph}"),
+                            ("_TYPE0_OUTLINES", self.SHAPES)):
+            patcher = mock.patch.object(checker_module, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def _spec(name="AAAAAB+TimesNewRomanPSMT", tag=b"1", cid_map=None):
+        from pdfminer.pdftypes import PDFStream
+        from pdfminer.psparser import LIT
+        desc = {"FontDescriptor": {"FontFile2": PDFStream({}, b"\0\0\0\0\x01\x00" + tag)},
+                "CIDToGIDMap": LIT("Identity") if cid_map is None else PDFStream({}, cid_map)}
+        return {"BaseFont": LIT(name), "Subtype": LIT("Type0"), "DescendantFonts": [desc],
+                "ToUnicode": PDFStream({}, b"cmap" + tag)}
+
+    @staticmethod
+    def _manager(pairs):
+        from types import SimpleNamespace
+        return SimpleNamespace(get_font=lambda _objid, _spec: SimpleNamespace(
+            unicode_map=SimpleNamespace(cid2unichr=dict(pairs))))
+
+    def _codes(self, pairs, texts=(), **spec):
+        return checker_module._type0_glyph_codes(self._spec(**spec), self._manager(pairs), set(texts))
+
+    def test_a_font_whose_tounicode_points_at_wrong_letters_is_decoded_by_shape(self):
+        codes = self._codes({10: "D", 11: "b", 12: "x", 13: "q"}, ["(cid:14)"])
+        self.assertIsInstance(codes, checker_module._Type0Codes)
+        self.assertEqual(dict(codes), {"D": "M", "b": "A", "x": "S", "q": "ก", "(cid:14)": "\u0e49"})
+        chars = [{"fontname": "AAAAAB+TimesNewRomanPSMT", "text": t, "x0": 0, "x1": 5, "top": 0}
+                 for t in ("D", "b", "x", "(cid:14)")]
+        decoded = checker_module._decode_outline_glyphs(chars, {"AAAAAB+TimesNewRomanPSMT": codes})
+        self.assertEqual([c["text"] for c in decoded], ["M", "A", "S", "\u0e49"])
+
+    def test_a_healthy_font_is_left_alone(self):
+        codes = self._codes({10: "M", 11: "A", 12: "S", 13: "ก"}, ["M", "A", "(cid:12)"])
+        # ToUnicode ตรงกับรูปร่าง = ไม่แทนตัวที่ไฟล์บอก (ตัวควบ "fi" ฯลฯ คงตามไฟล์) · แทนเฉพาะ "(cid:N)"
+        self.assertEqual(dict(codes), {"(cid:12)": "S"})
+
+    def test_one_wrong_letter_is_not_enough_to_call_the_font_broken(self):
+        self.assertEqual(dict(self._codes({10: "M", 11: "A", 12: "S", 13: "x"})), {})
+
+    def test_an_unknown_glyph_in_a_broken_font_becomes_unreadable_not_a_letter(self):
+        codes = self._codes({10: "D", 11: "b", 12: "x", 99: "z"})
+        self.assertEqual(codes["z"], "(cid:99)")
+        chars = [{"fontname": "AAAAAB+TimesNewRomanPSMT", "text": t, "x0": 5 * k, "x1": 5 * k + 5, "top": 0}
+                 for k, t in enumerate("Dbz")]
+        decoded = checker_module._readable_cid_glyphs(
+            checker_module._decode_outline_glyphs(chars, {"AAAAAB+TimesNewRomanPSMT": codes}))
+        self.assertEqual([c["text"] for c in decoded], ["M", "A", checker_module._UNREADABLE_GLYPH])
+
+    def test_one_text_from_two_different_shapes_is_unreadable(self):
+        codes = self._codes({10: "D", 11: "D", 12: "x", 13: "q"})
+        self.assertEqual(codes["D"], "(cid:10)")
+        self.assertEqual(codes["x"], "S")
+
+    def test_a_blank_glyph_that_tounicode_calls_a_letter_is_a_space(self):
+        """QA 1.28.1: ฟอนต์ที่ ToUnicode มีตัวเดียว (ไม่ถึงเกณฑ์ "ชี้ผิดตัว") ชี้ glyph ช่องว่างเป็น "ธ" (ได้ "ชนิดธHepG2")"""
+        self.assertEqual(dict(self._codes({15: "ธ"})), {"ธ": " "})
+        self.assertEqual(dict(self._codes({10: "M", 11: "A", 15: "ธ"}, tag=b"2")), {"ธ": " "})
+        self.assertEqual(dict(self._codes({10: "D", 11: "b", 15: "ธ"}, tag=b"3")), {"D": "M", "b": "A", "ธ": " "})
+        # ช่องว่าง/อักขระกว้างศูนย์ที่ไฟล์บอกถูกอยู่แล้ว ไม่แตะ · ข้อความเดียวกันมาจาก glyph ว่างและ glyph ที่มีรูป = ไม่ฟันธง
+        self.assertEqual(dict(self._codes({15: " "}, tag=b"4")), {})
+        self.assertEqual(dict(self._codes({15: "\u200b"}, tag=b"5")), {})
+        self.assertEqual(dict(self._codes({15: "ธ", 13: "ธ"}, tag=b"6")), {})
+        chars = [{"fontname": "AAAAAU+AngsanaNew-Bold", "text": t, "x0": 0, "x1": 2.6, "top": 0} for t in "ดธH"]
+        decoded = checker_module._decode_outline_glyphs(chars, {"AAAAAU+AngsanaNew-Bold": self._codes({15: "ธ"})})
+        self.assertEqual("".join(c["text"] for c in decoded), "ด H")
+
+    def test_cid_to_glyph_map_stream_is_followed(self):
+        import struct as _struct
+        cid_map = _struct.pack(">4H", 0, 12, 13, 10)        # cid 1 -> glyph 12 ...
+        codes = self._codes({}, ["(cid:1)", "(cid:2)", "(cid:3)", "(cid:7)"], cid_map=cid_map)
+        self.assertEqual(dict(codes), {"(cid:1)": "S", "(cid:2)": "ก", "(cid:3)": "M"})
+
+    def test_page_level_reading_uses_the_type0_reader_only_for_these_fonts(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        broken = {10: "D", 11: "b", 12: "x", 13: "q"}
+        fonts = {"F1": self._spec("AAAAAB+TimesNewRomanPSMT", b"a"), "F2": self._spec("AAAAAC+AngsanaNew", b"b"),
+                 "F3": self._spec("AAAAAD+ArialMT", b"c")}
+        chars = [{"fontname": f, "text": t, "x0": 0, "x1": 5, "top": 0}
+                 for f in ("AAAAAB+TimesNewRomanPSMT", "AAAAAC+AngsanaNew", "AAAAAD+ArialMT") for t in ("D", "(cid:13)")]
+        page = SimpleNamespace(chars=chars, page_obj=SimpleNamespace(resources={"Font": fonts}))
+        with mock.patch("pdfminer.pdfinterp.PDFResourceManager", lambda: self._manager(broken)):
+            codes = checker_module._outline_glyph_codes(page)
+        self.assertEqual(set(codes), {"AAAAAB+TimesNewRomanPSMT", "AAAAAC+AngsanaNew"})
+        texts = [c["text"] for c in checker_module._decode_outline_glyphs(chars, codes)]
+        self.assertEqual(texts, ["M", "ก", "M", "ก", "D", "(cid:13)"])
+
+    def test_only_angsana_and_times_new_roman_type0_fonts_are_read(self):
+        font = checker_module._TYPE0_OUTLINE_FONT
+        for name in ("AAAAAS+AngsanaNew", "AAAAAU+AngsanaNew-Bold", "ABCDEF+AngsanaUPC-Italic",
+                     "AAAAAH+TimesNewRomanPS-BoldMT", "TimesNewRomanPSMT", "TimesNewRoman,Bold"):
+            self.assertTrue(font.search(name), name)
+        for name in ("AAAAAB+ArialMT", "THSarabunNew", "AAAAAC+CordiaNew", "BrowalliaNew-Bold", "XTimesNewRomanPSMT"):
+            self.assertFalse(font.search(name), name)
+
+    def test_the_shape_table_is_one_meaning_per_shape(self):
+        from glyph_outlines import TYPE0_OUTLINE_CHARS
+        seen = {}
+        for char, shapes in TYPE0_OUTLINE_CHARS.items():
+            for shape in shapes.split():
+                self.assertRegex(shape, r"^[0-9a-f]{16}$")
+                self.assertNotIn(shape, seen, (char, seen.get(shape)))
+                seen[shape] = char
+        for needed in ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+                       "กขคฆงจฉชซฌญฎฏฐฑฒณดตถทธนบปผฝพฟภมยรลวศษสหฬอฮะาำิีึืุูเแโใไ่้๊๋์ั็ํ–µ₂"):
+            self.assertIn(needed, TYPE0_OUTLINE_CHARS, needed)
+        self.assertFalse([c for c in TYPE0_OUTLINE_CHARS if "\uf700" <= c[0] <= "\uf71a"])   # PUA → ตัวหลักแล้ว
+        self.assertNotIn("\u2012", TYPE0_OUTLINE_CHARS)                                      # ‒ = –
+        self.assertIn("fi", TYPE0_OUTLINE_CHARS)                                             # ﬁ เก็บเป็น "fi"
+        self.assertNotIn("ﬁ", TYPE0_OUTLINE_CHARS)
