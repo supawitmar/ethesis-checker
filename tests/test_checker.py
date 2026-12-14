@@ -17763,3 +17763,83 @@ class Update1281Type0FontOutlines(unittest.TestCase):
         self.assertNotIn("\u2012", TYPE0_OUTLINE_CHARS)                                      # ‒ = –
         self.assertIn("fi", TYPE0_OUTLINE_CHARS)                                             # ﬁ เก็บเป็น "fi"
         self.assertNotIn("ﬁ", TYPE0_OUTLINE_CHARS)
+
+
+class Update129DegreeAbbrPunctuation(unittest.TestCase):
+    """ชื่อปริญญาแบบย่อในบทคัดย่อต่างเฉพาะจุด/วงเล็บ/ช่องว่าง = เหลือง (อัปเดต 1.29 เจ้าของ 14 ธ.ค. 2569 "Yes, yellow" · ข้อมูลสมมติ)"""
+
+    @staticmethod
+    def _page(line):
+        return "iv" + NEWLINE + "SOMCHAI EXAMPLE 6700000 ABCD/M" + NEWLINE + line + NEWLINE + "THESIS ADVISORY COMMITTEE: X"
+
+    def _diffs(self, line, abbr):
+        found = checker_module.degree_abbr_punctuation_diffs(self._page(line), abbr)
+        return checker_module.degree_abbr_punctuation_text(*found) if found else None
+
+    def test_the_points_that_differ(self):
+        self.assertEqual(self._diffs("M. Sc. (EXAMPLE SCIENCE)", "M.Sc. (EXAMPLE SCIENCE)"),
+                         'ชื่อปริญญาแบบย่อเขียนว่า "M. Sc. (EXAMPLE SCIENCE)" ต่างจากข้อมูลอนุมัติเฉพาะจุด วงเล็บ หรือช่องว่าง: '
+                         'เกินช่องว่างหลัง "M."')
+        self.assertEqual(self._diffs("วท.ม (วิชาตัวอย่าง)", "วท.ม. (วิชาตัวอย่าง)"),
+                         'ชื่อปริญญาแบบย่อเขียนว่า "วท.ม (วิชาตัวอย่าง)" ต่างจากข้อมูลอนุมัติเฉพาะจุด วงเล็บ หรือช่องว่าง: '
+                         'ขาดจุดหลัง "วท.ม"')
+        self.assertTrue(self._diffs("M.Sc.(EXAMPLE)", "M.Sc. (EXAMPLE)").endswith('ขาดช่องว่างหลัง "M.Sc."'))
+        self.assertTrue(self._diffs("วท.ม.(วิชาตัวอย่าง)", "วท.ม. (วิชาตัวอย่าง)").endswith('ขาดช่องว่างหลัง "วท.ม."'))
+        self.assertTrue(self._diffs("ปร.ด..(วิชาตัวอย่าง)", "ปร.ด. (วิชาตัวอย่าง)").endswith(': "ปร.ด..(" ต้องเป็น "ปร.ด. ("'))
+        self.assertTrue(self._diffs("M.Sc. (EXAMPLE", "M.Sc. (EXAMPLE)").endswith('"(EXAMPLE" ต้องเป็น "(EXAMPLE)"'))
+        self.assertTrue(self._diffs("M. Sc.(EXAMPLE)", "M.Sc. (EXAMPLE)").endswith(
+            'เกินช่องว่างหลัง "M." · ขาดช่องว่างหลัง "M.Sc."'))
+
+    def test_what_is_left_alone(self):
+        for line, abbr in (("M.Sc. (EXAMPLE)", "M.Sc. (EXAMPLE)"),                 # ตรงทุกตัว
+                           ("M.Sc. (EXAMPLE), 2026", "M.Sc. (EXAMPLE)"),           # ข้อความหลังวงเล็บปิดไม่ใช่ของชื่อย่อ
+                           ("วท.ม. (วิชา ตัวอย่าง)", "วท.ม. (วิชาตัวอย่าง)"),        # ช่องว่างล้วนระหว่างอักษรไทย = ตัวดึงข้อความ
+                           ("M.SC. (EXAMPLE)", "M.Sc. (EXAMPLE)"),                 # ตัวพิมพ์ต่าง = ข้อเดิม
+                           ("M.Sc. (EXEMPLE)", "M.Sc. (EXAMPLE)"),                 # ตัวอักษรต่าง = ข้อเดิม
+                           ("M.Sc. (EXAMPLE)", "")):
+            self.assertIsNone(self._diffs(line, abbr), line)
+        # ส่วนที่บรรทัดชื่อปริญญาอยู่ได้มีบรรทัดที่พิมพ์ตรงอยู่แล้ว = ไม่ฟันธง
+        page = self._page("M. Sc. (EXAMPLE)" + NEWLINE + "M.Sc. (EXAMPLE)")
+        self.assertIsNone(checker_module.degree_abbr_punctuation_diffs(page, "M.Sc. (EXAMPLE)"))
+
+    def test_one_yellow_card_on_the_abstract_page(self):
+        import tempfile
+        drawn = Update1122DrawnThaiAbstract
+        pages = [(drawn.COVER, 0), (drawn.ABSTRACT.replace("M.A.S. (BUSINESS", "M. A.S.(BUSINESS"), 0),
+                 ("v" + NEWLINE + "More abstract text.", 0), ("vi", 400), ("vii", 400), (drawn.TOC, 0), (drawn.CHAPTER, 0)]
+        approved = {"program_language": "thai_english", "title_en": "AN EXAMPLE TITLE", "title_th": "ชื่อเรื่องตัวอย่าง",
+                    "student_name": "SOMCHAI EXAMPLE", "student_id": "6700000",
+                    "degree_abbr_en": "M.A.S. (BUSINESS STRATEGY)", "degree_abbr_th": "ศศ.วท.ม. (กลยุทธ์ทางธุรกิจ)"}
+        results = {}
+        for name, page_list in (("spaced", pages), ("exact", [(drawn.COVER, 0), (drawn.ABSTRACT, 0)] + pages[2:])):
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "book.pdf"
+                path.write_bytes(_pdf_with_drawn_pages(page_list))
+                results[name] = checker_module.run_check(str(path), approved, skip_identity_check=True)
+        cards = [i for i in results["spaced"]["issues_by_zone"]["YELLOW"] if i["rule_id"] == "FORM.DEGREE_SPACING"]
+        self.assertEqual(len(cards), 1, cards)
+        self.assertEqual(cards[0]["location"], "บทคัดย่ออังกฤษ (หน้า iv)")
+        self.assertEqual(cards[0]["found"], 'ชื่อปริญญาแบบย่อเขียนว่า "M. A.S.(BUSINESS STRATEGY)" ต่างจากข้อมูลอนุมัติ'
+                                            'เฉพาะจุด วงเล็บ หรือช่องว่าง: เกินช่องว่างหลัง "M." · ขาดช่องว่างหลัง "M.A.S."')
+        self.assertEqual(cards[0]["expected"], 'ต้องเป็น "M.A.S. (BUSINESS STRATEGY)" ตามรูปแบบชื่อย่อ')
+        checks = [(c["location"], c["status"]) for g in results["spaced"]["verification"] if g["topic"] == "ชื่อปริญญา"
+                  for c in g["checks"]]
+        self.assertIn(("ชื่อย่อในบทคัดย่ออังกฤษ (หน้า iv)", "notice"), checks)
+        # ควบคุมเชิงลบ — เล่มเดียวกันที่พิมพ์ตรงทุกตัว ไม่มีข้อ
+        self.assertFalse([i for z in ("RED", "ORANGE", "YELLOW") for i in results["exact"]["issues_by_zone"][z]
+                          if i["rule_id"] == "FORM.DEGREE_SPACING"])
+        for zone in ("RED", "ORANGE"):
+            self.assertEqual([i["found"] for i in results["spaced"]["issues_by_zone"][zone]],
+                             [i["found"] for i in results["exact"]["issues_by_zone"][zone]], zone)
+
+    def test_english_wording(self):
+        import tools.check_i18n as i18n
+        _block, pairs = i18n.load_tr()
+        self.assertEqual(i18n.tr_en('ชื่อปริญญาแบบย่อเขียนว่า "M. Sc. (X)" ต่างจากข้อมูลอนุมัติเฉพาะจุด วงเล็บ หรือช่องว่าง: '
+                                    'เกินช่องว่างหลัง "M." · ขาดจุดหลัง "Sc" · "(X" ต้องเป็น "(X)"', pairs),
+                         'The abbreviated degree reads "M. Sc. (X)" and differs from the approved data only in dots, brackets '
+                         'or spaces: extra space after "M." · missing dot after "Sc" · "(X" should be "(X)"')
+        self.assertEqual(i18n.tr_en('ขาดช่องว่างหลัง "M.Sc." · เกินจุดหลัง "วท.ม."', pairs),
+                         'missing space after "M.Sc." · extra dot after "วท.ม."')
+        self.assertEqual(i18n.tr_en("แก้จุด วงเล็บ และช่องว่างในชื่อปริญญาแบบย่อให้ตรงข้อมูลอนุมัติ", pairs),
+                         "Correct the dots, brackets and spaces in the abbreviated degree name to match the approved data")

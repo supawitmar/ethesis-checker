@@ -8121,6 +8121,90 @@ def degree_abbr_expected(abbr):
     return f'ต้องเป็น "{abbr}" ตามรูปแบบชื่อย่อ'
 
 
+# ---- ชื่อปริญญาแบบย่อต่างจากข้อมูลอนุมัติเฉพาะจุด/ช่องว่าง (อัปเดต 1.29 เจ้าของ "Yes, yellow" 14 ธ.ค. 2569) ----
+# ตัวเทียบชื่อย่อ (norm) ไม่สนวรรคตอนและช่องว่าง "M. Sc. (…)" กับ "วท.ม (…)" (ขาดจุดท้าย) จึงผ่านเงียบ ๆ — ตอนนี้บอกเป็นข้อสังเกต
+# สีเหลือง FORM.DEGREE_SPACING หน้าละข้อ ชี้ว่าต่างตรงไหน · ตัวที่นับ = อักษร/เลข/อักษรไทยทั้งหมด ที่เหลือ (จุด ช่องว่าง วงเล็บ) คือ
+# "ตัวคั่น" ที่เทียบทีละช่อง · ช่องว่างที่ต่างระหว่างอักษรไทยสองตัวไม่นับ (การดึงข้อความไทยแทรก/ตัดช่องว่างเองได้ แนวเดียวกับ
+# ชื่อเรื่อง 1.25.4)
+_ABBR_LETTER = '[A-Za-z0-9\u0e01-\u0e5b]'
+_ABBR_THAI = re.compile('[\u0e01-\u0e5b]')
+
+
+def _abbr_separators(text):
+    """(ตัวที่นับ, ตัวคั่น) — ตัวคั่นมีมากกว่าตัวที่นับหนึ่งช่อง (หน้าตัวแรก ระหว่างแต่ละตัว หลังตัวสุดท้าย)"""
+    letters = re.findall(_ABBR_LETTER, text)
+    return letters, re.split(_ABBR_LETTER, text)
+
+
+def degree_abbr_punctuation_diffs(page_text, abbr):
+    """(ที่พิมพ์, [จุดที่ต่าง]) ของบรรทัดชื่อปริญญาแบบย่อที่ตัวอักษรตรงข้อมูลอนุมัติแต่จุด/ช่องว่าง/วงเล็บต่าง — ไม่ต่าง = None
+
+    หาจากส่วนที่บรรทัดชื่อปริญญาอยู่ได้ (degree_line_search_text) ทีละบรรทัด แล้วสองบรรทัดติดกัน (ห่อคำ) · มีที่ไหนพิมพ์ตรงทุกตัว
+    = ไม่มีข้อ · หลายที่ต่าง เลือกบรรทัดที่สั้นที่สุด (บรรทัดชื่อปริญญา ไม่ใช่บรรทัดคุณวุฒิกรรมการ)
+    """
+    abbr = soft(abbr)
+    letters, want_seps = _abbr_separators(abbr)
+    if not letters:
+        return None
+    sep = f'[^A-Za-z0-9\u0e01-\u0e5b\n]*'
+    pattern = re.compile(f'(?<!{_ABBR_LETTER})' + sep.join(map(re.escape, letters)) + f'(?!{_ABBR_LETTER})' + sep)
+    lines = degree_line_search_text(page_text, abstract=True).splitlines()
+    found = []
+    for size in (1, 2):
+        for start in range(len(lines) - size + 1):
+            line = soft(" ".join(lines[start:start + size]))
+            for m in pattern.finditer(line):
+                body = m.group(0)
+                tail = re.split(_ABBR_LETTER, body)[-1]
+                body = body[:len(body) - len(tail)]
+                # ตัวคั่นหลังตัวสุดท้าย (")" "." ) เทียบเท่าที่ข้อมูลอนุมัติมี ข้อความที่ตามมาไม่ใช่ของชื่อย่อ
+                last = want_seps[-1]
+                tail = last if tail.startswith(last) else tail.rstrip()
+                printed = want_seps[0] + body + tail if want_seps[0] else body + tail
+                if printed == abbr:
+                    return None
+                found.append((len(line), printed))
+        if found:
+            break
+    if not found:
+        return None
+    printed = min(found)[1]
+    got_letters, got_seps = _abbr_separators(printed)
+    if got_letters != letters:
+        return None
+    diffs = []
+    for i, (got, want) in enumerate(zip(got_seps, want_seps)):
+        if got == want:
+            continue
+        before = letters[i - 1] if i else ''
+        after = letters[i] if i < len(letters) else ''
+        # คำที่อยู่หน้าจุดที่ต่าง (ตามข้อมูลอนุมัติ) — "M" / "M.Sc" / "วท.ม"
+        head = abbr[:sum(len(s) for s in want_seps[:i]) + i]
+        word = head.split(' ')[-1] if head else ''
+        common = 0
+        while common < min(len(got), len(want)) and got[common] == want[common]:
+            common += 1
+        anchor = word + want[:common]
+        if got.replace(' ', '') == want.replace(' ', ''):
+            # ช่องว่างล้วนระหว่างอักษรไทยสองตัว = ตัวดึงข้อความไทยแทรก/ตัดเอง ไม่นับ (มีจุด/วงเล็บอยู่ด้วยยังนับ)
+            if _ABBR_THAI.match(before) and _ABBR_THAI.match(after) and not got.strip() and not want.strip():
+                continue
+            more = got.count(' ') > want.count(' ')
+            diffs.append(f'เกินช่องว่างหลัง "{anchor}"' if more else f'ขาดช่องว่างหลัง "{anchor}"')
+        elif got.replace('.', '') == want.replace('.', ''):
+            more = got.count('.') > want.count('.')
+            diffs.append(f'เกินจุดหลัง "{anchor}"' if more else f'ขาดจุดหลัง "{anchor}"')
+        else:
+            diffs.append(f'"{soft(word + got)}" ต้องเป็น "{soft(word + want)}"')
+    return (printed, diffs) if diffs else None
+
+
+def degree_abbr_punctuation_text(printed, diffs):
+    """ที่พบ ของข้อชื่อปริญญาแบบย่อต่างเฉพาะจุด/ช่องว่าง (อัปเดต 1.29)"""
+    points = " · ".join(diffs)
+    return f'ชื่อปริญญาแบบย่อเขียนว่า "{printed}" ต่างจากข้อมูลอนุมัติเฉพาะจุด วงเล็บ หรือช่องว่าง: {points}'
+
+
 def _looks_like_degree_line(line):
     """บรรทัดนี้หน้าตาเป็น "ชื่อปริญญาแบบย่อ" หรือไม่
 
@@ -13454,7 +13538,16 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                         f"บรรทัดนี้ต้องเป็น \"{abbr}\" เท่านั้น ไม่มีคำอื่นนำหน้าหรือต่อท้าย",
                         "ลบข้อความเกินออกจากบรรทัดชื่อปริญญา", "FORM.APPROVED_MATCH")
             elif compared['status'] == 'exact':
-                rep.add_verification("ชื่อปริญญา", vloc, "pass")
+                # ตัวอักษรตรงทุกตัว แต่จุด/ช่องว่างต่าง ("M. Sc." "วท.ม") = ข้อสังเกตสีเหลือง หน้าละข้อ (อัปเดต 1.29)
+                punctuation = degree_abbr_punctuation_diffs(abstract_text, abbr)
+                if punctuation:
+                    rep.add_verification("ชื่อปริญญา", vloc, "notice", "ต่างเฉพาะวรรคตอน/ช่องว่าง")
+                    rep.add(DEGREE_SPACING_ZONE, "front_matter", box,
+                            degree_abbr_punctuation_text(*punctuation),
+                            degree_abbr_expected(abbr),
+                            "แก้จุด วงเล็บ และช่องว่างในชื่อปริญญาแบบย่อให้ตรงข้อมูลอนุมัติ", "FORM.DEGREE_SPACING")
+                else:
+                    rep.add_verification("ชื่อปริญญา", vloc, "pass")
             elif degree_differs_only_in_spacing(abbr, abstract_text, abstract=True):
                 # ตัวอักษรครบ ต่างเฉพาะวรรคตอน/ช่องว่าง = ข้อสังเกตสีเหลือง ผ่านได้
                 rep.add_verification("ชื่อปริญญา", vloc, "notice", "ต่างเฉพาะวรรคตอน/ช่องว่าง")
