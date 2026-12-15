@@ -1,0 +1,22 @@
+{# ความหมายของแต่ละสี (อัปเดต 1.31.1) — ใช้ทั้งหน้ากฎ (rules.html) และรายงาน (report.html)
+   ถ้อยคำอยู่ที่ ethesis_rules.ZONE_DEFINITIONS ที่เดียว (เจ้าของยืนยัน 15 ธ.ค. 2569 — ห้ามแต่งเพิ่ม)
+   พับไว้ตั้งต้น · ไม่ขึ้นตอนพิมพ์ · สลับภาษาด้วย data-th / data-en เหมือนส่วนอื่นของหน้า #}
+<style>
+  .zone-defs { margin:14px 0 0; border:1px solid #d6dee8; border-radius:12px; background:#fff; }
+  .zone-defs > summary { cursor:pointer; padding:9px 14px; font-weight:600; font-size:.9rem; color:#22303f; }
+  .zone-defs > summary:focus-visible { outline:2px solid #6b8bb3; outline-offset:2px; }
+  .zone-defs dl { margin:0; padding:2px 14px 12px; display:grid; grid-template-columns:max-content 1fr; gap:8px 14px; }
+  .zone-defs dt { font-weight:700; font-size:.88rem; white-space:nowrap; }
+  .zone-defs dd { margin:0; font-size:.86rem; line-height:1.55; color:#33404f; }
+  @media (max-width:720px) { .zone-defs dl { grid-template-columns:1fr; gap:2px 0; } .zone-defs dd { margin-bottom:8px; } }
+  @media print { .zone-defs { display:none !important; } }
+</style>
+<details class="zone-defs" id="zone-defs">
+  <summary data-th="ความหมายของสี" data-en="What the colours mean">ความหมายของสี</summary>
+  <dl>
+    {% for d in zone_definitions %}
+    <dt data-def="{{ d.zone }}">{{ d.icon }} <span data-th="{{ d.label_th }}" data-en="{{ d.label_en }}">{{ d.label_th }}</span></dt>
+    <dd data-def="{{ d.zone }}" data-th="{{ d.th }}" data-en="{{ d.en }}">{{ d.th }}</dd>
+    {% endfor %}
+  </dl>
+</details>

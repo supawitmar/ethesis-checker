@@ -183,6 +183,8 @@
   <script id="admin-data" type="application/json">{{ admin | tojson }}</script>
   <div id="admin-area"></div>
 
+  {% include "_zone_definitions.html" %}
+
   <div class="tool" role="search">
     <input type="search" id="q" autocomplete="off" aria-label="ค้นหา"
            data-ph-th="ค้นหา rule_id หรือคำ เช่น FRONT.COVER, เลขหน้า, ตัวหนา"

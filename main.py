@@ -70,7 +70,7 @@ from checker import (
     zone_counts,
 )
 from ethesis_import import parse_ethesis_pdf, parse_mis_profile
-from ethesis_rules import FORM_FIELD_LABELS, FRONT_MATTER_RULES
+from ethesis_rules import FORM_FIELD_LABELS, FRONT_MATTER_RULES, ZONE_DEFINITIONS
 import release_check
 import rule_overrides
 import rules_page
@@ -147,6 +147,8 @@ APP_VERSION = _resolve_app_version()
 APP_RELEASE = _resolve_app_release()
 templates.env.globals["app_version"] = APP_VERSION
 templates.env.globals["app_release"] = APP_RELEASE
+# ความหมายของแต่ละสี (อัปเดต 1.31.1) — หน้ากฎกับรายงานดึงจากที่เดียว (templates/_zone_definitions.html)
+templates.env.globals["zone_definitions"] = ZONE_DEFINITIONS
 
 APP_PASSWORD = os.getenv("APP_PASSWORD", "")
 SESSION_COOKIE = "ethesis_session"

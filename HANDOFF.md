@@ -200,6 +200,7 @@ merge Pull request เข้า `main` เอง push จากเครื่�
 | `main.py` | FastAPI: ล็อกอินรหัสเดียว (คุกกี้เซ็นชื่อ), อัปโหลด/ตรวจ, ขั้นที่ 1 `/precheck/{job}`, รายงาน, `/sheet/{job}`, `/update/*`, `/health`, เวอร์ชัน |
 | `checker.py` | ประมวลผล PDF ตามกฎกลางและสร้างผลตรวจ (`run_check`) |
 | `ethesis_rules.py` | กฎกลาง: วิธีเทียบข้อความ เกณฑ์ typo ขอบเขตการตรวจ |
+| `templates/_zone_definitions.html` | หัวข้อพับ "ความหมายของสี" (1.31.1) ใช้ทั้ง rules.html และ report.html · ถ้อยคำอยู่ที่ `ethesis_rules.ZONE_DEFINITIONS` ที่เดียว (เจ้าของยืนยัน — ห้ามแต่งเพิ่ม) · เปลี่ยนพฤติกรรมสี/ปุ่มผ่าน-ไม่ผ่านเมื่อไหร่ เทสต์ `tests/test_zone_definitions.py` จะตก → แก้ถ้อยคำผ่านเจ้าของ |
 | `rule_overrides.py` | โหมดแก้กติกา (1.31): `.data/rule_overrides.json` ลงลายเซ็นด้วย `ADMIN_PASSWORD` · ผูกค่าด้วยรหัสกรณี (`case` ของ rules_page) · `main.py` เปิดใช้ตอน startup → `checker.RULE_OVERRIDES` → `Report.add`/`add_human` · route `/rules/admin/*` |
 | `rules_page.py` | หน้า "กฎและกติกาการตรวจ" (`/rules` 1.30): อ่าน `checker.py` ด้วย ast ทุก `rep.add`/`rep.add_human` → แม่แบบข้อความ + สี ต่อกับ `RULE_CATALOG` (`title_en`, `checks`, `checks_en`) · EN ใช้ `TR` ของ `report.html` (ตัดบล็อกมาใส่ `templates/rules.html`) · เทสต์ `tests/test_rules_page.py` |
 | `ethesis_import.py` | อ่านหน้า eThesis (บฑ.1/บฑ.2) มาเติมฟอร์ม |

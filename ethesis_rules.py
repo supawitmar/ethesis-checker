@@ -45,6 +45,40 @@ SOURCE_DOCUMENTS = {
     },
 }
 
+# ความหมายของแต่ละสี (อัปเดต 1.31.1 · เจ้าของยืนยันถ้อยคำไทย 15 ธ.ค. 2569 "Use these" — ห้ามแต่งเพิ่ม)
+# แสดงส่วนบนหน้ากฎ (/rules) และส่วนบนรายงานฝั่งเจ้าหน้าที่ ผ่าน templates/_zone_definitions.html ที่เดียว
+# ไม่เข้าการพิมพ์รายงาน ไม่เข้าข้อความสรุปถึงนักศึกษา และไม่เข้าชีท · ถ้อยคำต้องตรงพฤติกรรมของ Report.verdict /
+# summary_verdict / zone_counts / issues_to_fix / issues_pending — แก้พฤติกรรมเมื่อไหร่ต้องแก้ถ้อยคำนี้ด้วย
+ZONE_DEFINITIONS = (
+    {"zone": "RED", "icon": "🔴", "label_th": "ไม่ผ่าน", "label_en": "Not passed",
+     "th": "ผิดชัดเจนตามประกาศ คู่มือ หรือข้อมูลอนุมัติ และระบบมั่นใจว่าผิด · "
+           "ผลรวมเป็น \"ไม่ผ่าน\" และอยู่ในข้อความสรุปถึงนักศึกษาเสมอ",
+     "en": "Clearly wrong under the announcement, the manual or the approved data, and the system is sure "
+           "it is wrong · The overall result is \"Not passed\" and the item is always in the summary to the student"},
+    {"zone": "ORANGE", "icon": "🟠", "label_th": "รอยืนยัน", "label_en": "Pending confirmation",
+     "th": "อาจผิด แต่ระบบตัดสินเองไม่ได้ (เช่น อ่านตัวอักษรจากฟอนต์ไม่ออก) หรือผิดรูปแบบเล็กน้อยที่ให้เจ้าหน้าที่ตัดสิน · "
+           "ผลรวมเป็น \"รอยืนยัน\" จนกว่าเจ้าหน้าที่จะกด และอยู่ในข้อความสรุปในกลุ่ม \"รอยืนยัน\" · "
+           "กด \"ไม่ผ่าน\" = นับเป็นแดงและย้ายไปกลุ่ม \"กรุณาแก้ไข\" · "
+           "กด \"ผ่าน\" = ข้อนั้นหายจากข้อความสรุปและผลรวม",
+     "en": "May be wrong, but the system cannot decide by itself (e.g. it cannot read the letters from the font), "
+           "or a minor format issue left to staff to decide · The overall result is \"Pending confirmation\" until "
+           "staff press a button, and the item is in the summary under \"awaiting confirmation\" · "
+           "Press \"Fail\" = counted as red and moved to the \"Please fix\" group · "
+           "Press \"Pass\" = the item leaves the summary and the overall result"},
+    {"zone": "YELLOW", "icon": "🟡", "label_th": "ข้อสังเกต", "label_en": "Notice",
+     "th": "จุดที่ควรรู้หรือแนะนำให้แก้ แต่ไม่ถือว่าผิด · "
+           "ไม่กระทบผลรวมและไม่เข้าข้อความสรุป เล่มที่มีแต่สีเหลืองยังได้ \"ผ่าน\" · "
+           "เว้นแต่เจ้าหน้าที่กด \"ไม่ผ่าน\" = นับเป็นแดงและเข้าข้อความสรุป",
+     "en": "Worth knowing or recommended to fix, but not counted as wrong · Does not affect the overall result "
+           "and is not in the summary; a document with only yellow items still gets \"Passed\" · "
+           "Unless staff press \"Fail\" = counted as red and added to the summary"},
+    {"zone": "STAFF", "icon": "🟣", "label_th": "เจ้าหน้าที่ตรวจเอง", "label_en": "Staff checks",
+     "th": "เรื่องที่ระบบตรวจจากไฟล์ไม่ได้ ต้องดูด้วยตา · ขึ้นเป็นรายการให้เจ้าหน้าที่ติ๊ก ไม่นับเป็นสี · "
+           "เว้นแต่เลือกว่า \"ผิด\" = นับเป็นแดงและเข้าข้อความสรุป",
+     "en": "Things the system cannot check from the file and that must be checked by eye · Listed for staff to "
+           "tick, not counted as a colour · Unless \"wrong\" is chosen = counted as red and added to the summary"},
+)
+
 RULE_CATALOG = {
     "FILE.PDF": {
         "title": "ไฟล์เดียวและเป็น PDF ที่อ่านได้",
