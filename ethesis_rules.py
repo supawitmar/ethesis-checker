@@ -48,11 +48,26 @@ SOURCE_DOCUMENTS = {
 RULE_CATALOG = {
     "FILE.PDF": {
         "title": "ไฟล์เดียวและเป็น PDF ที่อ่านได้",
+        "title_en": "One readable PDF file",
+        "checks": "ส่งไฟล์เดียว เป็น PDF และระบบเปิดอ่านได้",
+        "checks_en": "A single file, in PDF format, that the system can open and read",
         "basis": "ข้อกำหนดทางการ",
         "references": ("ประกาศฯ ข้อ 5.1 หน้า 7",),
     },
     "PAGE.NUMBERING": {
         "title": "การลำดับเลขหน้าและความต่อเนื่อง",
+        "title_en": "Page numbering and continuity",
+        "checks": (
+            "ส่วนนำทุกหน้าใช้เลขหน้าตามภาษาของเล่ม (เล่มอังกฤษ = เลขโรมัน i ii iii · เล่มหลักสูตรไทย "
+            "= พยัญชนะไทย ก ข ค) เรียงต่อเนื่อง ไม่ซ้ำ ไม่ข้าม · ส่วนเนื้อหาเริ่มที่ 1 "
+            "และส่วนท้ายต่อเนื่อง · หน้าที่มีข้อความต้องพิมพ์เลขหน้าทุกส่วน"
+        ),
+        "checks_en": (
+            "Every front-matter page uses the page-number style of the document's language (English "
+            "document = roman numerals i ii iii; Thai-program document = Thai letters ก ข ค), in "
+            "order with no repeats or gaps; the body starts at 1 and the end matter continues; every "
+            "page with text must carry a page number"
+        ),
         "basis": "ประกาศฯ และคู่มือ",
         "references": (
             "ประกาศฯ ข้อ 4.1.1.5 หน้า 4 และข้อ 4.2.2.2 หน้า 7",
@@ -63,6 +78,9 @@ RULE_CATALOG = {
     },
     "PAGE.NUMBERING_SEQUENCE": {
         "title": "ความต่อเนื่องของเลขหน้า (ส่วนนำ)",
+        "title_en": "Page-number continuity (front matter)",
+        "checks": "เลขหน้าส่วนนำต้องเรียงต่อเนื่อง ไม่ซ้ำ ไม่ข้าม",
+        "checks_en": "Front-matter page numbers must run in order with no repeats or gaps",
         "basis": "ประกาศฯ คู่มือ และกติกาปฏิบัติงานของเจ้าหน้าที่",
         "references": (
             "ประกาศฯ ข้อ 4.1.1.5 หน้า 4",
@@ -76,6 +94,12 @@ RULE_CATALOG = {
     },
     "PAGE.NUMBERING_SEQUENCE_BODY": {
         "title": "ความต่อเนื่องของเลขหน้า ส่วนเนื้อหาและส่วนท้าย (ข้อสังเกต)",
+        "title_en": "Page-number continuity, body and end matter (note)",
+        "checks": "เลขหน้าส่วนเนื้อหาและส่วนท้ายควรเรียงต่อเนื่อง แจ้งข้อเดียวของส่วนนี้ บอกหน้าแรกที่พบ",
+        "checks_en": (
+            "Body and end-matter page numbers should run in order; one item for the whole part, "
+            "naming the first page found"
+        ),
         "basis": "ประกาศฯ คู่มือ และกติกาปฏิบัติงาน (เจ้าของสั่ง 28 ต.ค. 2569 อัปเดต 1.8)",
         "references": (
             "ประกาศฯ ข้อ 4.1.1.5 หน้า 4",
@@ -87,6 +111,9 @@ RULE_CATALOG = {
     },
     "PAGE.SIGNATURE_LABEL": {
         "title": "เลขหน้าของหน้าลงนามต้องเป็น ก/ข (ไทย) หรือ i/ii (อังกฤษ)",
+        "title_en": "Signature-page numbers must be ก/ข (Thai) or i/ii (English)",
+        "checks": "เลขหน้าของหน้าลงนามต้องเป็น ก/ข (เล่มไทย) หรือ i/ii (เล่มอังกฤษ)",
+        "checks_en": "The signature pages must be numbered ก/ข (Thai document) or i/ii (English document)",
         "basis": "ประกาศฯ คู่มือ และกติกาปฏิบัติงานของเจ้าหน้าที่",
         "failure_zone": "ORANGE",
         "references": (
@@ -99,6 +126,15 @@ RULE_CATALOG = {
     },
     "FORM.LATE_FEE_NOTE": {
         "title": "ข้อความปิดท้าย: ค่าปรับส่งล่าช้า วิธีส่งกลับ และช่องทางติดต่อ",
+        "title_en": "Closing note: late fee, how to resubmit, and contacts",
+        "checks": (
+            "ข้อความปิดท้ายของผลตรวจ แยกตามผล — เล่มไม่ผ่าน: ค่าปรับ วิธีส่งกลับ และช่องทางติดต่อ · "
+            "เล่มผ่าน: ขั้นตอนหลังผ่านการตรวจ · เจ้าหน้าที่เลือกเอง ไม่ใช่จุดที่ต้องแก้"
+        ),
+        "checks_en": (
+            "The closing note of the result, by outcome: not passed = late fee, how to resubmit and "
+            "contacts; passed = the steps after passing. Chosen by staff; not an item to fix"
+        ),
         "basis": "กติกาปฏิบัติงานของเจ้าหน้าที่",
         "references": (
             "กติกาปฏิบัติงาน (ก.ย. 2569): ระบบไม่รู้เรื่องค่าปรับ เจ้าหน้าที่เลือกเอง "
@@ -108,6 +144,15 @@ RULE_CATALOG = {
     },
     "FRONT.SIGNATURE_LAYOUT": {
         "title": "โครงสร้างหน้าลงนาม (กรอบตาราง ลำดับการวางชื่อ ฟอนต์ ช่องที่ต้องถมขาว)",
+        "title_en": "Signature-page layout (table frame, name order, font, blanked cells)",
+        "checks": (
+            "โครงสร้างหน้าลงนาม (กรอบตาราง ลำดับการวางชื่อ ฟอนต์ ช่องที่ต้องถมขาว) — ระบบอ่านไม่ได้ "
+            "เจ้าหน้าที่เลือกผลเองแล้วถ้อยคำเข้าข้อความสรุป"
+        ),
+        "checks_en": (
+            "The signature-page layout (table frame, name order, font, cells to blank out). The "
+            "system cannot read it; staff choose the result and the wording goes into the summary"
+        ),
         "basis": "คู่มือและกติกาปฏิบัติงานของเจ้าหน้าที่",
         "references": (
             "คู่มือ หน้า 11-12 (หน้าลงนามสองหน้าแรกของส่วนนำ) "
@@ -118,6 +163,9 @@ RULE_CATALOG = {
     },
     "FRONT.STRUCTURE": {
         "title": "องค์ประกอบและลำดับของส่วนนำ",
+        "title_en": "Front-matter components and order",
+        "checks": "องค์ประกอบและลำดับของส่วนนำ (รหัสกฎตั้งต้นของข้อที่อยู่ในส่วนนำ)",
+        "checks_en": "Front-matter components and order (the default rule for items in the front matter)",
         "basis": "ประกาศฯ และคู่มือ",
         "references": (
             "ประกาศฯ ข้อ 4.1.1 หน้า 3-4 และข้อ 4.2.1 หน้า 6",
@@ -128,6 +176,9 @@ RULE_CATALOG = {
         # ข้อมูลที่ต้องตรงข้อมูลอนุมัติ (ชื่อเรื่อง/ชื่อผู้เขียน/ปริญญา) อยู่ที่
         # FORM.APPROVED_MATCH — รหัสนี้ใช้กับ "รูปแบบเฉพาะของหน้าปก" เท่านั้น
         "title": "รูปแบบเฉพาะของหน้าปก (บรรทัดปี / ห้ามมีรหัสนักศึกษา)",
+        "title_en": "Cover-page specifics (year line, no student ID)",
+        "checks": "หน้าปกต้องมีบรรทัดปีที่เป็นปีอย่างเดียว และต้องไม่มีรหัสนักศึกษา",
+        "checks_en": "The cover must have a year line holding only the year, and must not show the student ID",
         "basis": "ประกาศฯ คู่มือ และข้อมูลอนุมัติ",
         "references": (
             "ประกาศฯ ข้อ 4.1.1.1 หน้า 3",
@@ -137,6 +188,12 @@ RULE_CATALOG = {
     },
     "FRONT.COVER_FIRST": {
         "title": "หน้าปกต้องเป็นแผ่นแรกของไฟล์",
+        "title_en": "The cover must be the first sheet of the file",
+        "checks": "หน้าปกต้องเป็นแผ่นแรกของไฟล์ (ระบบหาหน้าปกจากบรรทัดลิขสิทธิ์ ซึ่งมีเฉพาะบนหน้าปก)",
+        "checks_en": (
+            "The cover must be the first sheet of the file (the system finds the cover by its "
+            "copyright line, which only the cover has)"
+        ),
         "basis": "ประกาศฯ คู่มือ และกติกาปฏิบัติงานของเจ้าหน้าที่",
         "references": (
             "ประกาศฯ ข้อ 4.1 หน้า 3 (ลำดับส่วนประกอบของเล่ม)",
@@ -148,6 +205,15 @@ RULE_CATALOG = {
     },
     "FORM.BOOK_LANGUAGE": {
         "title": "ภาษาของเล่มต้องตรงกับหลักสูตรที่ได้รับอนุมัติ",
+        "title_en": "The document's language must match the approved program",
+        "checks": (
+            "ภาษาของเล่มต้องตรงกับหลักสูตรที่ได้รับอนุมัติ — ไม่ตรงทั้งเล่ม = หยุดตรวจส่วนอื่น "
+            "แจ้งข้อเดียว"
+        ),
+        "checks_en": (
+            "The document's language must match the approved program; if the whole document is in "
+            "the other language, nothing else is checked and one item is reported"
+        ),
         "basis": "กติกาปฏิบัติงานของเจ้าหน้าที่ และ template ที่แยกตามภาษาของเล่ม",
         "references": (
             "กติกาปฏิบัติงาน (ก.ย. 2569): ถ้าภาษาของเล่มไม่ตรงกับที่ได้รับอนุมัติ "
@@ -160,6 +226,16 @@ RULE_CATALOG = {
     },
     "FORM.DOC_TYPE": {
         "title": "ประเภทเล่มที่เล่มเขียนไว้ต้องตรงกับที่ได้รับอนุมัติ",
+        "title_en": "The document type written in the document must match the approved type",
+        "checks": (
+            "ประเภทเล่มที่เขียนในเล่ม (หน้าปก หน้าลงนาม บรรทัดคณะกรรมการในบทคัดย่อ) "
+            "ต้องตรงกับที่ได้รับอนุมัติ เทียบทั้งค่าในไฟล์ eThesis และค่าที่เลือกในแบบฟอร์ม"
+        ),
+        "checks_en": (
+            "The document type written in the document (cover, signature pages, committee line of "
+            "the abstract) must match the approved type, compared with both the eThesis file and the "
+            "value chosen in the form"
+        ),
         "basis": "ข้อมูลอนุมัติ template ทางการ และกติกาปฏิบัติงานของเจ้าหน้าที่",
         "references": (
             "กติกาปฏิบัติงาน (ก.ย. 2569): eThesis อนุมัติเป็นสารนิพนธ์ แต่เล่มเขียน "
@@ -172,6 +248,17 @@ RULE_CATALOG = {
     },
     "FRONT.TITLE_ONE_LANGUAGE": {
         "title": "หน้าปกและหน้าลงนามต้องมีชื่อเรื่องภาษาเดียว",
+        "title_en": "The cover and signature pages carry the title in one language",
+        "checks": (
+            "หน้าปกและหน้าลงนามต้องมีชื่อเรื่องภาษาเดียวตามภาษาของเล่ม "
+            "และหน้าบทคัดย่อแต่ละหน้ามีชื่อเรื่องเฉพาะภาษาของหน้านั้น "
+            "(เทียบกับชื่อเรื่องไทย/อังกฤษในข้อมูลอนุมัติ)"
+        ),
+        "checks_en": (
+            "The cover and signature pages must carry the title only in the document's language, and "
+            "each abstract page only in its own language (compared with the approved Thai/English "
+            "titles)"
+        ),
         "basis": "template ทางการแยกตามภาษาของเล่ม และกติกาปฏิบัติงานของเจ้าหน้าที่",
         "references": (
             "ประกาศฯ ข้อ 4.1.1.1-4.1.1.2 หน้า 3-4",
@@ -185,6 +272,15 @@ RULE_CATALOG = {
     },
     "FRONT.COVER_REQUIRED": {
         "title": "ข้อความบังคับบนหน้าปก",
+        "title_en": "Required text on the cover",
+        "checks": (
+            "หน้าปกต้องมีข้อความประเภทงาน ชื่อบัณฑิตวิทยาลัย/มหาวิทยาลัย และข้อความลิขสิทธิ์ ตาม "
+            "template"
+        ),
+        "checks_en": (
+            "The cover must have the document-type sentence, the Faculty of Graduate "
+            "Studies/university name and the copyright line, as in the template"
+        ),
         "basis": "ประกาศฯ คู่มือ และ template ทางการ",
         "references": (
             "ประกาศฯ ข้อ 4.1.1.1 หน้า 3",
@@ -194,6 +290,12 @@ RULE_CATALOG = {
     },
     "TURNITIN.SIMILARITY": {
         "title": "ผลตรวจ Turnitin (Overall Similarity) ไม่เกิน 25%",
+        "title_en": "Turnitin Overall Similarity no more than 25%",
+        "checks": "ต้องแนบไฟล์ Turnitin ทุกเล่ม และค่า Overall Similarity ต้องไม่เกิน 25%",
+        "checks_en": (
+            "A Turnitin file must be attached to every document, and its Overall Similarity must not "
+            "exceed 25%"
+        ),
         "basis": "เจ้าของระบบกำหนด (อัปเดต 1.4)",
         "failure_zone": "RED",
         "references": (
@@ -206,6 +308,9 @@ RULE_CATALOG = {
     },
     "FRONT.APPROVAL": {
         "title": "หน้าลงนาม/หน้าอนุมัติ",
+        "title_en": "Signature/approval pages",
+        "checks": "มีหน้าลงนาม 2 หน้าต่อจากหน้าปก พร้อมชื่อเรื่อง ผู้เขียน วันที่ และเลขหน้า",
+        "checks_en": "Two signature pages right after the cover, with the title, author, date and page numbers",
         "basis": "ประกาศฯ คู่มือ และข้อมูลอนุมัติ",
         "references": (
             "ประกาศฯ ข้อ 4.1.1.2 หน้า 3-4",
@@ -217,6 +322,15 @@ RULE_CATALOG = {
     },
     "FRONT.APPROVAL_SCANNED": {
         "title": "หน้าลงนามเป็นไฟล์สแกน",
+        "title_en": "Signature pages are scanned images",
+        "checks": (
+            "หน้าลงนามเป็นภาพสแกน (แผ่นถัดจากปกที่มีภาพแต่ไม่มีข้อความ หรือภาพเต็มหน้า) "
+            "ให้แนบหน้าลงนามแบบต้นฉบับที่ยังไม่ลงนาม"
+        ),
+        "checks_en": (
+            "The signature pages are scanned images (a sheet after the cover with an image and no "
+            "text, or a full-page image); attach the original unsigned signature pages instead"
+        ),
         "basis": "กติกาปฏิบัติงาน (เจ้าของสั่ง)",
         "failure_zone": "ORANGE",
         "references": (
@@ -228,6 +342,17 @@ RULE_CATALOG = {
     },
     "FRONT.COMMITTEE": {
         "title": "รายชื่อและตำแหน่งกรรมการบนหน้าลงนาม",
+        "title_en": "Committee names and positions on the signature pages",
+        "checks": (
+            "จำนวนรายชื่ออาจารย์บนหน้าลงนามตาม บฑ.1/บฑ.2 (ระบบไม่เทียบตัวชื่อ เจ้าหน้าที่เทียบเอง) "
+            "คุณวุฒิใต้ชื่อต้องมี ชื่อหลักสูตร/คณะในช่องสถาบัน และตำแหน่งมุมล่างขวาของหน้าลงนาม 2"
+        ),
+        "checks_en": (
+            "The number of committee names on the signature pages, per Form GR.1/GR.2 (the system "
+            "does not compare the names themselves; staff do); a qualification under each name; the "
+            "program/faculty name in the institution box; and the position at the bottom right of "
+            "signature page 2"
+        ),
         "basis": "ข้อมูลอนุมัติจาก eThesis/บฑ.1 และ บฑ.2 + คู่มือรูปแบบตารางลายเซ็น",
         "references": (
             "ข้อมูลอนุมัติจาก eThesis (คณะกรรมการที่ปรึกษา/คณะกรรมการสอบ)",
@@ -248,6 +373,9 @@ RULE_CATALOG = {
     },
     "FRONT.ACKNOWLEDGEMENTS": {
         "title": "กิตติกรรมประกาศ",
+        "title_en": "Acknowledgements",
+        "checks": "กิตติกรรมประกาศยาวไม่เกิน 1 หน้า",
+        "checks_en": "The acknowledgements must not exceed 1 page",
         "basis": "ประกาศฯ และคู่มือ",
         # อัปเดต 1.18 (เจ้าของ 1 ธ.ค. 2569): "ถ้าเกิน 1 หน้าให้สีส้มแจ้งเตือนไว้" — เดิมแดง
         "failure_zone": "ORANGE",
@@ -257,6 +385,9 @@ RULE_CATALOG = {
     },
     "FRONT.ACK_AUTHOR": {
         "title": "ชื่อผู้เขียนท้ายกิตติกรรมประกาศ",
+        "title_en": "Author name at the end of the acknowledgements",
+        "checks": "ท้ายกิตติกรรมประกาศต้องมีชื่อผู้เขียนตรงกับแบบฟอร์ม",
+        "checks_en": "The end of the acknowledgements must carry the author's name as in the form",
         "basis": "คู่มือและ template ทางการ",
         "references": (
             "คู่มือ หน้า 13 และหน้าตัวอย่างกิตติกรรมประกาศของรูปแบบที่เลือก",
@@ -267,6 +398,15 @@ RULE_CATALOG = {
     },
     "FRONT.ABSTRACT": {
         "title": "ภาษา องค์ประกอบ และความยาวของบทคัดย่อ",
+        "title_en": "Abstract language, components and length",
+        "checks": (
+            "บทคัดย่อครบตามภาษาของหลักสูตร แต่ละภาษาไม่เกิน 2 หน้า มีข้อมูลครบ "
+            "และจำนวนหน้ารวมตรงกับเลขหน้าสุดท้ายของเล่ม"
+        ),
+        "checks_en": (
+            "Abstracts in every language the program requires, each no more than 2 pages, with all "
+            "the required details, and a total page count that matches the last page number"
+        ),
         "basis": "ประกาศฯ และคู่มือ",
         "references": (
             "ประกาศฯ ข้อ 4.1.1.4 หน้า 4", "คู่มือ หน้า 14-15 และหน้าตัวอย่างของรูปแบบที่เลือก",
@@ -277,6 +417,12 @@ RULE_CATALOG = {
     # อัปเดต 1.12 (เจ้าของ 25 พ.ย. 2569 "บอกให้เขาทำ format ที่ถูกสิ สีส้ม")
     "BODY.CHAPTER_NEW_PAGE": {
         "title": "ทุกบทต้องเริ่มที่หน้าใหม่",
+        "title_en": "Every chapter must start on a new page",
+        "checks": "หัวบทต้องขึ้นหน้าใหม่ ไม่พิมพ์ต่อท้ายเนื้อหาของบทก่อนในหน้าเดียวกัน — แจ้งรายบท",
+        "checks_en": (
+            "Each chapter heading must start a new page, not follow the previous chapter's text on "
+            "the same page; reported per chapter"
+        ),
         "basis": "template ส่วนเนื้อหา (หัวบทอยู่บนสุดของหน้า) + กติกาปฏิบัติงาน (เจ้าของ 26 พ.ย. 2569)",
         "failure_zone": "RED",
         "references": ("กติกาปฏิบัติงาน (26 พ.ย. 2569): หัวบทที่พิมพ์ต่อท้ายเนื้อหาของบทก่อนในหน้าเดียวกัน (ไม่ขึ้นหน้าใหม่) "
@@ -284,6 +430,12 @@ RULE_CATALOG = {
     },
     "BODY.CHAPTER_HEADING_LINES": {
         "title": "หัวบทต้องแยก \"บทที่ N\" กับชื่อบทเป็น 2 บรรทัดตาม template",
+        "title_en": "Chapter headings put \"บทที่ N\"/\"CHAPTER N\" and the title on 2 lines, as in the template",
+        "checks": "หัวบทต้องแยก \"บทที่ N\" กับชื่อบทเป็น 2 บรรทัดตาม template — แจ้งข้อเดียวทั้งเล่ม",
+        "checks_en": (
+            "Chapter headings must put the chapter number and the chapter title on 2 separate lines, "
+            "as in the template; one item for the whole document"
+        ),
         "basis": "template ส่วนเนื้อหา (หัวบท 2 บรรทัด) + กติกาปฏิบัติงาน (เจ้าของ 26 พ.ย. 2569)",
         "failure_zone": "ORANGE",
         "references": ("กติกาปฏิบัติงาน (26 พ.ย. 2569): หัวบทที่เขียน \"บทที่ N\" กับชื่อบทในบรรทัดเดียวกัน ระบบอ่านบทได้ "
@@ -291,6 +443,12 @@ RULE_CATALOG = {
     },
     "FORM.DEGREE_PREFIX": {
         "title": "บรรทัดชื่อปริญญาของเล่มหลักสูตรไทยต้องมีคำว่า \"ปริญญา\" นำหน้าตาม template",
+        "title_en": "The Thai degree line must begin with \"ปริญญา\", as in the template",
+        "checks": "บรรทัดชื่อปริญญาบนหน้าปกและหน้าลงนามของเล่มหลักสูตรไทยต้องมีคำว่า \"ปริญญา\" นำหน้า",
+        "checks_en": (
+            "The degree line on the cover and signature pages of a Thai-program document must begin "
+            "with the word \"ปริญญา\""
+        ),
         "basis": "template หน้าปก/หน้าลงนาม (\"ปริญญา...\") + กติกาปฏิบัติงาน (เจ้าของ 26 พ.ย. 2569)",
         "failure_zone": "ORANGE",
         "references": ("กติกาปฏิบัติงาน (26 พ.ย. 2569): \"กรณี ที่ไม่มีคำว่า ปริญญา นำหน้าชื่อปริญญา สีส้ม\" "
@@ -298,6 +456,15 @@ RULE_CATALOG = {
     },
     "FRONT.ABSTRACT_QUALIFICATION": {
         "title": "คุณวุฒิของกรรมการบนหน้าบทคัดย่อต้องเป็นวุฒิการศึกษา ไม่ใช่ตำแหน่งทางวิชาการ",
+        "title_en": "Committee qualifications on the abstract must be degrees, not academic ranks",
+        "checks": (
+            "ช่องคุณวุฒิของกรรมการบนหน้าบทคัดย่อต้องเป็นวุฒิการศึกษา "
+            "ไม่ใช่ตำแหน่งทางวิชาการหรือคำนำหน้าชื่อ (เช่น ดร.) — ข้อเดียวต่อหน้า"
+        ),
+        "checks_en": (
+            "Each committee member's qualification on the abstract page must be a degree, not an "
+            "academic rank or a title such as Dr.; one item per page"
+        ),
         "basis": "template ส่วนนำ (รูปแบบ 'ชื่อ นามสกุล, คุณวุฒิ') + กติกาปฏิบัติงาน (เจ้าของ 25 พ.ย. 2569)",
         "failure_zone": "ORANGE",
         "references": ("กติกาปฏิบัติงาน (25 พ.ย. 2569): ช่องคุณวุฒิเป็นตำแหน่งทางวิชาการ/คำนำหน้าล้วน (รศ. ดร., Assoc. Prof. Dr.) "
@@ -308,6 +475,15 @@ RULE_CATALOG = {
     },
     "FRONT.ABSTRACT_COMMA": {
         "title": "จุลภาคคั่นชื่อกับคุณวุฒิในรายชื่อกรรมการ (รอยืนยัน)",
+        "title_en": "Comma between name and qualification in the committee list (to confirm)",
+        "checks": (
+            "รายชื่อกรรมการในบทคัดย่อ: จุลภาคระหว่างชื่อกับคุณวุฒิ และหน้าชื่อคนถัดไป (ไม่ใช้ ; "
+            "คั่นชื่อ) — ให้เจ้าหน้าที่ยืนยัน"
+        ),
+        "checks_en": (
+            "Committee list in the abstract: a comma between each name and qualification and before "
+            "the next name (no ; between names); staff to confirm"
+        ),
         "basis": "คู่มือ (รูปแบบ 'ชื่อ นามสกุล, คุณวุฒิ') + กติกาปฏิบัติงาน (เจ้าของ 13 ธ.ค. 2569)",
         "failure_zone": "ORANGE",
         "references": (
@@ -320,6 +496,15 @@ RULE_CATALOG = {
     "FRONT.TOC": {
         # ไม่ตรวจเลขหน้าที่สารบัญอ้างถึงแล้ว (ส.ค. 2569 ย้ายไป FRONT.TOC_PAGE_REF สีเหลือง) — ชื่อเดิม "สารบัญและเลขหน้าที่อ้างถึง"
         "title": "สารบัญ: บทและหัวข้อตรงกับเนื้อหา (ไม่ตรวจเลขหน้าที่อ้างถึง)",
+        "title_en": (
+            "Table of contents: chapters and headings match the body (cited page numbers are not "
+            "checked)"
+        ),
+        "checks": "สารบัญมีส่วนสำคัญครบและเรียงตามลำดับ (ไม่ตรวจเลขหน้าที่สารบัญอ้างถึง)",
+        "checks_en": (
+            "The table of contents lists every main part in order (the page numbers it cites are not "
+            "checked)"
+        ),
         "basis": "ประกาศฯ และคู่มือ",
         "references": ("ประกาศฯ ข้อ 4.1.1.5-4.1.1.6 หน้า 4", "คู่มือ หน้า 16-17 และหน้าตัวอย่างของรูปแบบที่เลือก",
                        "กติกาปฏิบัติงาน (เจ้าของ 2 ธ.ค. 2569 อัปเดต 1.21): \"ส่วนการที่ชื่อบทไม่ตรงกันในเล่ม สำหรับกลุ่มที่ตรวจด้วยเงื่อนไข free ให้ส้มก่อน ให้เจ้าหน้าที่เช็คด้วยตาก่อน\" — ชื่อบทในสารบัญกับในเนื้อหา"
@@ -327,6 +512,15 @@ RULE_CATALOG = {
     },
     "FRONT.TOC_HEADING_SPELLING": {
         "title": "หัวข้อส่วนนำ/ส่วนท้ายในสารบัญต้องสะกดตรงหัวข้อมาตรฐาน",
+        "title_en": "Front/end-matter headings in the table of contents must match the standard spelling",
+        "checks": (
+            "หัวข้อส่วนนำ/ส่วนท้ายในสารบัญ และหัวข้อหน้า LIST OF … ต้องสะกดตรงหัวข้อมาตรฐาน — "
+            "ให้เจ้าหน้าที่ยืนยัน"
+        ),
+        "checks_en": (
+            "Front/end-matter headings in the table of contents, and LIST OF … page headings, must "
+            "match the standard spelling; staff to confirm"
+        ),
         "basis": "template ส่วนนำ (สารบัญ) + กติกาปฏิบัติงาน (เจ้าของ 2 ธ.ค. 2569)",
         "failure_zone": "ORANGE",
         "references": ("กติกาปฏิบัติงาน (2 ธ.ค. 2569 อัปเดต 1.21.1): \"ในความเห็นของผม ข้อ 1 ปรับเป็นสีส้มดีกว่าไหม … ความหมายมันก็เหมือนกัน\" — หัวข้อในสารบัญที่สะกดต่างจาก"
@@ -341,6 +535,15 @@ RULE_CATALOG = {
     },
     "FRONT.TOC_CHAPTER_LINES": {
         "title": "สารบัญต้องพิมพ์ \"บทที่ N\" ชื่อบท และเลขหน้าในบรรทัดเดียวกันตาม template",
+        "title_en": "The table of contents puts the chapter number, title and page on one line",
+        "checks": (
+            "สารบัญต้องพิมพ์ \"บทที่ N\" ชื่อบท และเลขหน้าในบรรทัดเดียวกันตาม template — "
+            "ข้อเดียวต่อสารบัญ"
+        ),
+        "checks_en": (
+            "The table of contents must put the chapter number, chapter title and page number on one "
+            "line, as in the template; one item per table of contents"
+        ),
         "basis": "template ส่วนนำ (สารบัญ) + กติกาปฏิบัติงาน (เจ้าของ 2 ธ.ค. 2569)",
         "failure_zone": "ORANGE",
         "references": ("กติกาปฏิบัติงาน (2 ธ.ค. 2569 อัปเดต 1.21): \"การที่ชื่อบทในหน้าสารบัญแบ่งออกเป็น 2 บรรทัดตามกรณีนี้ ให้แจ้งสีส้มไว้ก่อน\" — สารบัญที่เขียน \"บทที่ N\" "
@@ -348,6 +551,15 @@ RULE_CATALOG = {
     },
     "FRONT.HEADING_NEW_PAGE": {
         "title": "หัวข้อสารบัญ สารบัญตาราง และสารบัญรูปภาพต้องขึ้นหน้าใหม่ อยู่บนหน้าเดียวกับรายการ",
+        "title_en": "Contents/list headings start a new page with their entries",
+        "checks": (
+            "หัวข้อสารบัญ สารบัญตาราง และสารบัญรูปภาพต้องขึ้นหน้าใหม่ อยู่หน้าเดียวกับรายการ "
+            "ไม่ค้างเป็นบรรทัดสุดท้ายของหน้าก่อน"
+        ),
+        "checks_en": (
+            "The table of contents, list of tables and list of figures headings must start a new "
+            "page together with their entries, not sit as the last line of the previous page"
+        ),
         "basis": "template ส่วนนำ (สารบัญ) + กติกาปฏิบัติงาน (เจ้าของ 4 ธ.ค. 2569)",
         "failure_zone": "ORANGE",
         "references": ("กติกาปฏิบัติงาน (4 ธ.ค. 2569 อัปเดต 1.26): เจ้าของเลือก \"Orange\" — หัวข้อ \"สารบัญ\" พิมพ์เป็นบรรทัดสุดท้าย"
@@ -357,6 +569,12 @@ RULE_CATALOG = {
     },
     "FRONT.TOC_PAGE_RANGE": {
         "title": "เลขหน้าในสารบัญต้องเป็นหน้าแรกของหัวข้อ ไม่ใช่ช่วงหน้า",
+        "title_en": "Table-of-contents page numbers must be the first page, not a range",
+        "checks": "หัวข้อในสารบัญ สารบัญตาราง และสารบัญรูปภาพต้องระบุเลขหน้าแรกของหัวข้อ ไม่ใช่ช่วงหน้า",
+        "checks_en": (
+            "Entries in the table of contents, list of tables and list of figures must give the "
+            "first page of the entry, not a page range"
+        ),
         "basis": "กติกาปฏิบัติงาน (เจ้าของยืนยัน 27 ต.ค. 2569 อัปเดต 1.7)",
         "failure_zone": "ORANGE",
         "references": (
@@ -366,6 +584,12 @@ RULE_CATALOG = {
     },
     "FRONT.TOC_PAGE_REF": {
         "title": "เลขหน้าที่สารบัญอ้างถึง (ข้อสังเกต ไม่ใช่จุดตัดสิน)",
+        "title_en": "Page numbers cited in the table of contents (note only)",
+        "checks": "เลขหน้าที่สารบัญอ้างถึง — เลิกตรวจแล้ว บันทึกเป็นข้อสังเกตเท่านั้น",
+        "checks_en": (
+            "Page numbers cited in the table of contents are no longer checked; recorded as a note "
+            "only"
+        ),
         "basis": "กติกาปฏิบัติงานของเจ้าหน้าที่",
         "failure_zone": "YELLOW",
         "references": (
@@ -376,6 +600,12 @@ RULE_CATALOG = {
     },
     "FRONT.ORDER": {
         "title": "ความครบถ้วนและลำดับของส่วนนำ",
+        "title_en": "Front-matter completeness and order",
+        "checks": "ส่วนนำครบและเรียง กิตติกรรมประกาศ → บทคัดย่อ → สารบัญ → สารบัญตาราง/รูปภาพ (LIST OF …)",
+        "checks_en": (
+            "The front matter is complete and in order: acknowledgements → abstract → table of "
+            "contents → lists of tables/figures (LIST OF …)"
+        ),
         "basis": "ประกาศฯ คู่มือ และ template ทางการ",
         "references": (
             "ประกาศฯ ข้อ 4.1.1 หน้า 3-4 และข้อ 4.2.1 หน้า 6",
@@ -385,6 +615,12 @@ RULE_CATALOG = {
     "FRONT.TOC_CONTENT": {
         # ชื่อเดิม "หัวข้อสำคัญและเลขหน้าในสารบัญ" — เลขหน้าที่อ้างถึงแจ้งเป็น FRONT.TOC_PAGE_REF (เหลือง) ตั้งแต่ ส.ค. 2569
         "title": "หัวข้อสำคัญในสารบัญ (ไม่ตรวจเลขหน้าที่อ้างถึง)",
+        "title_en": "Main headings in the table of contents (cited page numbers are not checked)",
+        "checks": "หัวข้อสำคัญทุกส่วนต้องอยู่ในสารบัญ (ไม่ตรวจเลขหน้าที่สารบัญอ้างถึง)",
+        "checks_en": (
+            "Every main heading must appear in the table of contents (the page numbers it cites are "
+            "not checked)"
+        ),
         "basis": "ประกาศฯ คู่มือ และ template ทางการ",
         "references": (
             "ประกาศฯ ข้อ 4.1.1.5-4.1.1.6 หน้า 4",
@@ -393,11 +629,17 @@ RULE_CATALOG = {
     },
     "BODY.OPTION1": {
         "title": "โครงสร้างแบบดั้งเดิม",
+        "title_en": "Traditional format structure",
+        "checks": "วิทยานิพนธ์รูปแบบดั้งเดิมต้องมีบทครบตามประกาศฯ",
+        "checks_en": "A traditional-format thesis must have every chapter the regulation requires",
         "basis": "ประกาศฯ (ใช้เป็นหลักเมื่อข้อความในคู่มือขัดกัน)",
         "references": ("ประกาศฯ ข้อ 4.1.2 หน้า 4-5", "คู่มือ หน้า 7, 16, 18 และ 83-93"),
     },
     "FRONT.KEYWORD_COUNT": {
         "title": "จำนวน keyword ท้ายบทคัดย่อ",
+        "title_en": "Number of keywords at the end of the abstract",
+        "checks": "จำนวนคำสำคัญ (keywords) ท้ายบทคัดย่อไม่ควรเกิน 5 คำ (ข้อสังเกต)",
+        "checks_en": "The keywords at the end of the abstract should be no more than 5 (note)",
         "basis": "ประกาศฯ และกติกาปฏิบัติงานของเจ้าหน้าที่",
         "references": (
             "ประกาศฯ ข้อ 4.1.1.7 หน้า 5",
@@ -408,6 +650,15 @@ RULE_CATALOG = {
     },
     "FORM.FONT_UNREADABLE": {
         "title": "รหัส/ชื่อนักศึกษาที่ระบบอ่านไม่ออกเพราะฟอนต์ในไฟล์",
+        "title_en": "Student ID/name the system cannot read because of the file's font",
+        "checks": (
+            "ฟอนต์ที่ฝังในไฟล์ทำให้ระบบอ่านรหัสหรือชื่อนักศึกษาเพี้ยน — "
+            "ให้เจ้าหน้าที่เปิดหน้าจริงดูแล้วยืนยัน"
+        ),
+        "checks_en": (
+            "The font embedded in the file makes the student ID or name read wrongly; staff open the "
+            "real page and confirm"
+        ),
         "basis": "กติกาปฏิบัติงานของเจ้าหน้าที่",
         "references": (
             "กติกาปฏิบัติงาน (ก.ย. 2569): ฟอนต์ที่ฝังในไฟล์ทำให้ตัวเลขหรือชื่อเพี้ยน "
@@ -417,6 +668,12 @@ RULE_CATALOG = {
     },
     "BODY.CHAPTER_NUMBER": {
         "title": "เลขบทในหัวบทต้องเป็นเลขอารบิก",
+        "title_en": "Chapter numbers in chapter headings must be Arabic numerals",
+        "checks": "เลขบทในหัวบทต้องเป็นเลขอารบิก ทั้งเล่มไทยและเล่มอังกฤษ (ไม่ใช่เลขไทย)",
+        "checks_en": (
+            "Chapter numbers in chapter headings must be Arabic numerals in both Thai and English "
+            "documents (not Thai digits)"
+        ),
         "basis": "template และกติกาปฏิบัติงานของเจ้าหน้าที่",
         "references": (
             "คู่มือ หน้า 7, 16, 18 และ 83-93",
@@ -426,6 +683,12 @@ RULE_CATALOG = {
     },
     "BODY.OPTION2": {
         "title": "โครงสร้างแบบจากผลงานตีพิมพ์",
+        "title_en": "Publication-based format structure",
+        "checks": "รูปแบบจากผลงานตีพิมพ์ต้องมี Summary, Publication และ Additional Context เมื่อจำเป็น",
+        "checks_en": (
+            "The publication-based format must have the Summary, the Publications and, when needed, "
+            "the Additional Context"
+        ),
         "basis": "ประกาศฯ (ใช้เป็นหลักเมื่อข้อความในคู่มือขัดกัน)",
         "references": ("ประกาศฯ ข้อ 4.2.2 หน้า 6-7", "คู่มือ หน้า 24, 33-37 และ 99-111",
                        "กติกาปฏิบัติงาน (เจ้าของ 3 ธ.ค. 2569 อัปเดต 1.25): \"PUBLICATIONS หรือ PUBLICATION เอาเป็นสีส้มละกัน\" — "
@@ -433,17 +696,43 @@ RULE_CATALOG = {
     },
     "END.STRUCTURE": {
         "title": "รายการอ้างอิง ภาคผนวก และประวัติผู้วิจัย",
+        "title_en": "References, appendices and biography",
+        "checks": (
+            "ส่วนท้ายเล่มเรียง รายการอ้างอิง/บรรณานุกรม → ภาคผนวก (ถ้ามี) → "
+            "ประวัติผู้วิจัยเป็นส่วนสุดท้าย และหัวข้อหน้าประวัติเป็น ประวัติผู้วิจัย (เล่มไทย) / "
+            "BIOGRAPHY (เล่มอังกฤษ)"
+        ),
+        "checks_en": (
+            "The end matter runs references/bibliography → appendices (if any) → biography last, and "
+            "the biography heading is ประวัติผู้วิจัย (Thai document) / BIOGRAPHY (English document)"
+        ),
         "basis": "ประกาศฯ และคู่มือ",
         "references": ("ประกาศฯ ข้อ 4.1.3 หน้า 6 และข้อ 4.2.3 หน้า 7", "คู่มือ หน้า 19-21, 38-40, 94-96 และ 112-114"),
     },
     "FORMAT.BOLD": {
         "title": "หัวข้อหลักในสารบัญต้องเป็นตัวหนา",
+        "title_en": "Main table-of-contents headings must be bold",
+        "checks": "หัวข้อหลักในสารบัญต้องเป็นตัวหนา — ไฟล์ที่ไม่มีฟอนต์ตัวหนาเลย ระบบไม่ฟันธง ให้ตรวจด้วยตา",
+        "checks_en": (
+            "The main headings in the table of contents must be bold; if the file has no bold font "
+            "at all, the system does not decide and staff check by eye"
+        ),
         "basis": "คู่มือและตัวอย่างทางการ",
         "failure_zone": "ORANGE",
         "references": ("คู่มือ หน้า 6, 16, 23, 82 และ 98", "Electronic File template-2026 ตามประเภท/ภาษา/รูปแบบ"),
     },
     "FORMAT.FRONT_BOLD": {
         "title": "ตัวหนาในส่วนนำ (หน้าปก หน้าลงนาม กิตติกรรมประกาศ บทคัดย่อ สารบัญ) ตาม template",
+        "title_en": "Bold text in the front matter, as in the template",
+        "checks": (
+            "ตัวหนาในส่วนนำ (หน้าปก หน้าลงนาม หัวข้อกิตติกรรมประกาศ/สารบัญ บทคัดย่อ) ตาม template — "
+            "แจ้งหน้าละข้อ พร้อมข้อย่อยว่าส่วนใดต้องเปลี่ยนเป็นตัวหนาหรือตัวธรรมดา"
+        ),
+        "checks_en": (
+            "Bold text in the front matter (cover, signature pages, acknowledgements/contents "
+            "headings, abstract) as in the template; one item per page, with sub-items saying what "
+            "to change to bold or regular"
+        ),
         "basis": "Electronic File template-2026 + เจ้าของยืนยัน",
         "failure_zone": "ORANGE",
         "references": ("Electronic File template-2026 ส่วนนำทั้ง 18 ไฟล์ (ไทย/อังกฤษ/นานาชาติ × 3 ประเภท × 2 รูปแบบ): "
@@ -454,6 +743,12 @@ RULE_CATALOG = {
     "FORMAT.ABSTRACT_BOLD": {
         # ไม่ใช้ตั้งแต่ 1.22 — ย้ายเข้า FORMAT.FRONT_BOLD (คงไว้ให้ผลตรวจเก่าที่บันทึกไว้ยังอ้างอิงได้)
         "title": "พบข้อความตัวหนาในบทคัดย่อ",
+        "title_en": "Bold text found in the abstract (retired)",
+        "checks": "พบข้อความตัวหนาในบทคัดย่อ — เลิกใช้แล้ว รวมเข้ากับกฎตัวหนาในส่วนนำ (FORMAT.FRONT_BOLD)",
+        "checks_en": (
+            "Bold text found in the abstract; retired and merged into the front-matter bold rule "
+            "(FORMAT.FRONT_BOLD)"
+        ),
         "basis": "กติกาปฏิบัติงานของเจ้าหน้าที่",
         "failure_zone": "YELLOW",
         "references": ("กติกาปฏิบัติงาน (ส.ค. 2569): หน้าบทคัดย่อไม่ควรมีตัวหนา "
@@ -461,6 +756,9 @@ RULE_CATALOG = {
     },
     "FORMAT.ABSTRACT_LAYOUT": {
         "title": "การจัดวางชื่อเรื่องบนหน้าบทคัดย่อ",
+        "title_en": "Title layout on the abstract page",
+        "checks": "ชื่อเรื่องบนหน้าบทคัดย่อต้องจัดชิดซ้าย",
+        "checks_en": "The title on the abstract page must be left-aligned",
         "basis": "กติกาปฏิบัติงานของเจ้าหน้าที่ + รูปแบบที่พบในเล่มจริง",
         "failure_zone": "ORANGE",
         "references": ("กติกาปฏิบัติงาน (ส.ค. 2569): ชื่อเรื่องต้องชิดซ้าย "
@@ -469,12 +767,21 @@ RULE_CATALOG = {
     },
     "PAGE.BLANK": {
         "title": "หน้าว่างและความต่อเนื่องของเลขหน้า",
+        "title_en": "Blank pages with continuous numbering",
+        "checks": "พบหน้าว่างแต่เลขหน้ายังเรียงต่อเนื่องถูกต้อง (ข้อสังเกต)",
+        "checks_en": "A blank page was found but the page numbers still run correctly (note)",
         "basis": "คู่มือและกติกาปฏิบัติงานของเจ้าหน้าที่",
         "failure_zone": "YELLOW",
         "references": ("คู่มือ หน้า 6, 23, 42, 59, 82 และ 98", "กติกาปฏิบัติงาน: หน้าว่างที่เลขหน้าเรียงถูกต้องผ่านได้"),
     },
     "PAGE.EMPTY": {
         "title": "หน้าว่างจริง (ไม่มีข้อความ รูป หรือเลขหน้า)",
+        "title_en": "Truly empty pages (no text, image or page number)",
+        "checks": "หน้าว่างจริง (ไม่มีข้อความ รูป หรือเลขหน้า) ในทุกส่วนของเล่ม แจ้งข้อเดียวทั้งเล่ม",
+        "checks_en": (
+            "Truly empty pages (no text, image or page number) anywhere in the document; one item "
+            "for the whole document"
+        ),
         "basis": "กติกาปฏิบัติงาน (เจ้าของยืนยัน 27 ต.ค. 2569 อัปเดต 1.7)",
         "failure_zone": "ORANGE",
         "references": (
@@ -487,6 +794,12 @@ RULE_CATALOG = {
     # อัปเดต 1.11.1 (เจ้าของ 25 พ.ย. 2569 "เส้นประที่น่าจะลืมลบ") — แดง เหมือนข้อบทคัดย่อ (เจ้าของยืนยันสี "แดง")
     "FRONT.APPROVAL_TITLE_DOTS": {
         "title": "ใต้ชื่อเรื่องบนหน้าลงนามต้องไม่มีเส้นประหรือจุดไข่ปลา",
+        "title_en": "No dotted lines under the title on the signature pages",
+        "checks": "ใต้ชื่อเรื่องบนหน้าลงนามต้องไม่มีเส้นประหรือจุดไข่ปลาที่เหลือจาก template",
+        "checks_en": (
+            "There must be no dotted lines left over from the template under the title on the "
+            "signature pages"
+        ),
         "basis": "กติกาปฏิบัติงาน (เจ้าของ 25 พ.ย. 2569)",
         "failure_zone": "RED",
         "references": ("กติกาปฏิบัติงาน (25 พ.ย. 2569): เส้นประ/จุดไข่ปลาใต้ชื่อเรื่องบนหน้าลงนาม (ก่อนบรรทัดวันที่สอบ/หัวข้อ "
@@ -494,6 +807,12 @@ RULE_CATALOG = {
     },
     "PAGE.SIGNATURE_DOTS": {
         "title": "เส้นประสำหรับลงนามต้องอยู่ในบรรทัดเดียว",
+        "title_en": "Signature dotted lines must fit on one line",
+        "checks": "เส้นประสำหรับลงนามต้องอยู่ในบรรทัดเดียว ไม่ล้นบรรทัด — ข้อเดียวต่อหน้าลงนาม",
+        "checks_en": (
+            "Each signature dotted line must fit on one line without spilling over; one item per "
+            "signature page"
+        ),
         "basis": "กติกาปฏิบัติงาน (เจ้าของ 25 พ.ย. 2569)",
         "failure_zone": "RED",
         "references": ("กติกาปฏิบัติงาน (25 พ.ย. 2569): เส้นประบนหน้าลงนามล้นเกินหนึ่งบรรทัด = แดง ข้อเดียวต่อหน้าลงนาม "
@@ -501,6 +820,16 @@ RULE_CATALOG = {
     },
     "FRONT.SIGNATURE_BLANK_LINE": {
         "title": "หน้าลงนามต้องไม่มีเส้นลงนามที่ไม่มีชื่อ",
+        "title_en": "No signature lines without a name",
+        "checks": (
+            "หน้าลงนามต้องไม่มีเส้นลงนามที่ใต้เส้นไม่มีชื่อ จำนวนเส้นเท่ากับผู้ลงนามที่ได้รับอนุมัติ "
+            "— ข้อเดียวต่อหน้า บอกคอลัมน์และแถว (ช่องสถาบันและเส้นประใต้ชื่อเรื่องไม่นับ)"
+        ),
+        "checks_en": (
+            "The signature pages must have no signature line without a name under it; the number of "
+            "lines equals the approved signers. One item per page, naming the column and row "
+            "(institution boxes and the dotted line under the title are not counted)"
+        ),
         "basis": "template หน้าลงนาม + กติกาปฏิบัติงาน (เจ้าของ 11 ธ.ค. 2569)",
         "failure_zone": "RED",
         "references": ("กติกาปฏิบัติงาน (11 ธ.ค. 2569 อัปเดต 1.27): เจ้าของเลือก \"Red\" — เส้นประลงนามที่ใต้เส้นไม่มีชื่อ "
@@ -509,6 +838,12 @@ RULE_CATALOG = {
     },
     "FRONT.LIST_HEADER_ONLY": {
         "title": "หน้าสารบัญตาราง/รูปภาพที่มีแต่หัวคอลัมน์ ไม่มีรายการ",
+        "title_en": "List-of-tables/figures pages with only column headers",
+        "checks": "หน้าต่อของสารบัญตาราง/สารบัญรูปภาพที่มีเพียงหัวคอลัมน์และเลขหน้า ไม่มีรายการ ต้องลบออก",
+        "checks_en": (
+            "A continuation page of the list of tables/figures that has only the column headers and "
+            "a page number, with no entries, must be removed"
+        ),
         "basis": "กติกาปฏิบัติงาน (เจ้าของ 25 พ.ย. 2569)",
         "failure_zone": "RED",
         "references": ("กติกาปฏิบัติงาน (25 พ.ย. 2569): หน้าต่อของสารบัญตาราง/รูปภาพที่มีเพียงหัวคอลัมน์และเลขหน้า "
@@ -516,6 +851,15 @@ RULE_CATALOG = {
     },
     "PAGE.FOOTER_TEXT": {
         "title": "ท้ายกระดาษต้องไม่มีข้อความ",
+        "title_en": "The footer must carry no text",
+        "checks": (
+            "ท้ายกระดาษต้องไม่มีข้อความ — ข้อความเดียวกันซ้ำในท้ายกระดาษตั้งแต่ 3 หน้าขึ้นไป "
+            "แจ้งข้อเดียวทั้งเล่ม"
+        ),
+        "checks_en": (
+            "The footer must carry no text; the same text repeated in the footer on 3 or more pages "
+            "is one item for the whole document"
+        ),
         "basis": "กติกาปฏิบัติงาน (เจ้าของ 25 พ.ย. 2569)",
         "failure_zone": "ORANGE",
         "references": ("กติกาปฏิบัติงาน (25 พ.ย. 2569): ข้อความเดียวกันซ้ำในท้ายกระดาษตั้งแต่ 3 หน้า เช่นป้ายระดับความลับ "
@@ -523,6 +867,16 @@ RULE_CATALOG = {
     },
     "PAGE.HEADER": {
         "title": "หัวกระดาษมีเพียงเลขหน้า (ส่วนนำ ก/i · ส่วนเนื้อหาและส่วนท้าย เลขอารบิก)",
+        "title_en": "The header carries only the page number",
+        "checks": (
+            "หัวกระดาษมีได้เพียงเลขหน้า (ไม่มีชื่อบทหรือข้อความอื่น) — ส่วนนำตามภาษาของเล่ม (ก ข ค / "
+            "i ii iii) · ส่วนเนื้อหาและส่วนท้ายเลขอารบิกเท่านั้น"
+        ),
+        "checks_en": (
+            "The header may carry only the page number (no chapter title or other text): front "
+            "matter in the document's style (ก ข ค / i ii iii); body and end matter in Arabic "
+            "numerals only"
+        ),
         "basis": "ประกาศฯ และคู่มือ",
         "failure_zone": "ORANGE",
         "references": (
@@ -532,17 +886,29 @@ RULE_CATALOG = {
     },
     "UNCERTAIN.REVIEW": {
         "title": "ผลที่ระบบยืนยันไม่ได้ ต้องให้เจ้าหน้าที่ตรวจสอบ",
+        "title_en": "Results the system cannot confirm; staff to check",
+        "checks": "ระบบยืนยันข้อเท็จจริงไม่ได้ ให้เจ้าหน้าที่ตรวจสอบ",
+        "checks_en": "The system cannot confirm the fact; staff to check",
         "basis": "กติกาปฏิบัติงานของเจ้าหน้าที่",
         "failure_zone": "ORANGE",
         "references": ("กติกาปฏิบัติงาน: ข้อมูลไม่แน่ชัดให้แจ้งเจ้าหน้าที่ตรวจสอบ",),
     },
     "FORM.REQUIRED": {
         "title": "ข้อมูลอ้างอิงในแบบฟอร์มต้องครบ",
+        "title_en": "The form must have all the reference data",
+        "checks": "แบบฟอร์มต้องมีข้อมูลอ้างอิงครบก่อนตรวจ",
+        "checks_en": "The form must have all the reference data before checking",
         "basis": "กติกาปฏิบัติงานของระบบ",
         "references": ("ข้อมูลอนุมัติจาก eThesis/บฑ.1", "กติกาตรวจอย่างเข้มของเจ้าหน้าที่"),
     },
     "FORM.DEGREE_SPACING": {
         "title": "ชื่อปริญญาต่างจากข้อมูลอนุมัติเฉพาะวรรคตอน/ช่องว่าง (ข้อสังเกต)",
+        "title_en": "Degree name differs from the approved data only in punctuation/spacing (note)",
+        "checks": "ชื่อปริญญาหรือชื่อย่อปริญญาต่างจากข้อมูลอนุมัติเฉพาะจุด วงเล็บ หรือช่องว่าง (ข้อสังเกต)",
+        "checks_en": (
+            "The degree name or abbreviation differs from the approved data only in dots, brackets "
+            "or spacing (note)"
+        ),
         "basis": "กติกาปฏิบัติงานของเจ้าหน้าที่",
         "failure_zone": "YELLOW",
         "references": (
@@ -555,6 +921,15 @@ RULE_CATALOG = {
     },
     "FORM.APPROVED_MATCH": {
         "title": "ข้อมูลส่วนบุคคลและข้อมูลอนุมัติต้องตรงทุกตำแหน่งที่กำหนด",
+        "title_en": "Personal and approved data must match in every required place",
+        "checks": (
+            "ข้อมูลตั้งแต่หน้าปกถึงบทคัดย่อต้องตรงข้อมูลอนุมัติทุกตำแหน่ง ตัวสะกดไทยครบทุกตัว (สระ "
+            "วรรณยุกต์ การันต์)"
+        ),
+        "checks_en": (
+            "Data from the cover to the abstract must match the approved data in every place, with "
+            "every Thai character exact (vowels, tone marks, silent-letter marks)"
+        ),
         "basis": "ประกาศฯ คู่มือ ข้อมูลอนุมัติ และกติกาปฏิบัติงาน",
         "references": (
             "ประกาศฯ ข้อ 4.1.1.1-4.1.1.4 หน้า 3-4",

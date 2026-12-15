@@ -1509,7 +1509,7 @@ var TR = [
   // เหตุที่เป็นสีส้ม (checker.FONT_MARKS_REASON อัปเดต 1.24)
   [/^ฟอนต์ในไฟล์ PDF บันทึกวรรณยุกต์ไม่ครบ ระบบยืนยันวรรณยุกต์ไม่ได้ ตัวอักษรอื่นตรงทั้งหมด โปรดดูจากภาพ$/g, 'The font in the PDF does not store all tone marks, so the system cannot confirm them. All other letters match. Please check the page image'],
   [/บรรทัดชื่อนักศึกษาพิมพ์รหัสเป็นเลขไทย ("[^"]*")/g, 'The student-name line prints the ID in Thai numerals: $1'],
-  [/รหัสนักศึกษาใน(บทคัดย่ออังกฤษ|บทคัดย่อไทย)ต้องเป็นเลขอารบิกเท่านั้น คือ ("[^"]*")/g, 'The student ID must use Arabic numerals only: $2'],
+  [/รหัสนักศึกษาใน(บทคัดย่ออังกฤษ|บทคัดย่อไทย|บทคัดย่อ)ต้องเป็นเลขอารบิกเท่านั้น คือ ("[^"]*")/g, 'The student ID must use Arabic numerals only: $2'],
   [/แก้รหัสนักศึกษาเป็นเลขอารบิก/g, 'Change the student ID to Arabic numerals'],
   [/บรรทัดชื่อนักศึกษาพิมพ์รหัสว่า ("[^"]*") (.+)/g, 'The student-name line prints the ID $1, $2'],
   [/บรรทัดชื่อนักศึกษาพิมพ์รหัสว่า ("[^"]*")$/g, 'The student-name line prints the ID $1'],
@@ -1768,11 +1768,16 @@ var TR = [
   [/ และอีก (\d+) จุด/g, ' and $1 more'],
   [/พบหน้าลงนาม (\d+) หน้า/g, 'Found $1 signature page(s)'],
   [/^ไม่พบหน้าลงนามในเล่ม$/g, 'No signature pages found in the document'],
+  // อัปเดต 1.30: ระบบไม่รู้ชนิดเลขหน้าส่วนนำ ป้ายหน้าลงนามเป็น "i - ii หรือ ก - ข" — คำว่า "หรือ" ในช่อง $1 แปลไม่ได้
+  [/^ต้องมีหน้าลงนาม 2 หน้า \(หน้า i - ii หรือ ก - ข\) ต่อจากหน้าปก คือ หน้าคณะกรรมการที่ปรึกษา และหน้าคณะกรรมการสอบ$/g,
+   'There must be 2 signature pages (pages i - ii or ก - ข) right after the cover: the advisory committee page and the examination committee page'],
   [/^ต้องมีหน้าลงนาม 2 หน้า \(หน้า ([^)]+)\) ต่อจากหน้าปก คือ หน้าคณะกรรมการที่ปรึกษา และหน้าคณะกรรมการสอบ$/g,
    'There must be 2 signature pages (pages $1) right after the cover: the advisory committee page and the examination committee page'],
   [/^เพิ่มหน้าลงนามทั้ง 2 หน้าต่อจากหน้าปกตาม template$/g, 'Add both signature pages right after the cover, following the template'],
   [/^อ่านหน้าลงนามไม่ได้ เนื่องจากเป็นไฟล์สแกน \(แผ่นที่ (.+) ของไฟล์\)$/g,
    'The signature pages cannot be read because they are scanned images (sheet $1 of the file)'],
+  [/^กรุณาแนบหน้าลงนามแบบต้นฉบับที่ยังไม่ลงนาม \(หน้า i - ii หรือ ก - ข\) แทนหน้าที่สแกน$/g,
+   'Please attach the original unsigned signature pages (pages i - ii or ก - ข) in place of the scanned ones'],
   [/^กรุณาแนบหน้าลงนามแบบต้นฉบับที่ยังไม่ลงนาม \(หน้า ([^)]+)\) แทนหน้าที่สแกน$/g,
    'Please attach the original unsigned signature pages (pages $1) in place of the scanned ones'],
   [/^แทนหน้าที่สแกนด้วยหน้าลงนามแบบต้นฉบับที่ยังไม่ลงนาม$/g,
@@ -1899,6 +1904,9 @@ var TR = [
    'This document has no chapter $1, which is $2; per the regulation the traditional format must have all $3 chapters'],
   [/เล่มนี้ยังไม่มีบทที่ (\d+-\d+) ตามประกาศ รูปแบบดั้งเดิมกำหนดให้มีครบ (\d+) บท/g,
    'This document has no chapters $1; per the regulation the traditional format must have all $2 chapters'],
+  // อัปเดต 1.30: เลขบทที่ขาดไม่ต่อกัน (_join_and เช่น "2 และ 4", "2, 3 และ 5")
+  [/เล่มนี้ยังไม่มีบทที่ ((?:\d+, )*\d+) และ (\d+) ตามประกาศ รูปแบบดั้งเดิมกำหนดให้มีครบ (\d+) บท/g,
+   'This document has no chapters $1 and $2; per the regulation the traditional format must have all $3 chapters'],
   [/ตามประกาศ รูปแบบดั้งเดิมกำหนดให้มีครบ (\d+) บท/g,
    'Per the regulation the traditional format must have all $1 chapters'],
   // ---- ตำแหน่งและวิธีแก้ของข้อจำนวนบท: ต้องแก้ทั้งสองที่ให้ตรงกัน ----

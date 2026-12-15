@@ -68,6 +68,16 @@ def main():
                         follow_redirects=False)
     passed.append(check("เข้าสู่ระบบ", login.status_code == 303, str(login.status_code)))
 
+    # ---- หน้ากฎและกติกาการตรวจ (อัปเดต 1.30) — ต้องเข้าสู่ระบบ · เปิดได้ · มีทุก rule_id ----
+    from ethesis_rules import RULE_CATALOG             # noqa: E402
+    anonymous = TestClient(app_main.app, raise_server_exceptions=False).get("/rules", follow_redirects=False)
+    passed.append(check("หน้ากฎต้องเข้าสู่ระบบก่อน", anonymous.status_code == 303
+                        and "/login" in anonymous.headers.get("location", ""), str(anonymous.status_code)))
+    rules = client.get("/rules")
+    passed.append(check("เปิดหน้ากฎและกติกาการตรวจได้", rules.status_code == 200, str(rules.status_code)))
+    missing = [rule_id for rule_id in RULE_CATALOG if f'data-rule="{rule_id}"' not in rules.text]
+    passed.append(check("หน้ากฎมีทุก rule_id", not missing, ", ".join(missing)))
+
     eth = ETHESIS / f"{book}.pdf"
     with open(eth, "rb") as fh:
         parsed = client.post("/parse-ethesis",

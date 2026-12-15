@@ -182,9 +182,13 @@ docker build --build-arg GIT_COMMIT=$(git rev-parse HEAD) -t ethesis-checker .
 - `thai_text.py` — ข้อความไทยที่ใช้ร่วมกัน (สระอำ วรรณยุกต์รหัส PUA ตัดคำนำหน้าชื่อ)
 - `glyph_outlines.py` — รูปร่างตัวอักษร Angsana New / Times New Roman ไว้ถอดฟอนต์ Type0 ที่ไฟล์ไม่บอกอักขระ (1.28.1)
 - `release_check.py` — ดูรุ่นใหม่จากแท็กและติดตั้งทับ
+- `rules_page.py` — ข้อมูลหน้า "กฎและกติกาการตรวจ" (`/rules` อัปเดต 1.30): อ่าน `checker.py` ด้วย ast ทุกจุดที่เรียก
+  `rep.add` / `rep.add_human` แล้วถอดเป็นแม่แบบข้อความ + สี ต่อกับ `RULE_CATALOG` (ชื่อ เงื่อนไข `checks`/`checks_en` ที่มา)
+  — ไม่มีตารางเขียนมือ แก้กฎในโค้ดแล้วหน้าเปลี่ยนตาม · เทสต์ `tests/test_rules_page.py` ฟ้องเมื่อหน้าไม่ตรงโค้ด
 - `templates/index.html` — ฟอร์มกรอกข้อมูล + อัปโหลด PDF และไฟล์ Turnitin
 - `templates/precheck.html` — ขั้นที่ 1: เจ้าหน้าที่ตรวจหน้าลงนาม ค่าปรับ และ Turnitin
 - `templates/report.html` — หน้าแสดงผลตรวจ (โซนสี 🔴🟠🟡) + ตารางคำแปลอังกฤษ `TR`
+- `templates/rules.html` — หน้ากฎและกติกาการตรวจ (ใช้ `TR` ชุดเดียวกับรายงาน ตัดมาจาก `report.html` ตอนเปิดหน้า)
 - `templates/login.html`, `templates/_alive.html` — หน้าเข้าสู่ระบบ · สัญญาณหน้าที่เปิดอยู่ (ปิดระบบเองเมื่อปิดหน้าหมด)
 - `tests/` — unittest ทั้งหมด (ไม่ต้องใช้ไฟล์ PDF)
 - `tools/` — ด่านตรวจก่อน commit: `regress_books.py`, `check_i18n.py`, `smoke_web.py`, `baseline.json` · เปิดระบบและออกรุ่น: `run_local.py`, `release.py` · ชีท: `sheet_webhook.gs`

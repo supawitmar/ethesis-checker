@@ -321,6 +321,9 @@ def tr_en(text, pairs):
     for _whole, part, rep in _compiled(pairs):
         if part is None:
             continue
+        # ไม่แมตช์ = ข้าม ก่อนสร้างแม่แบบแทนที่ (re แปลงแม่แบบใหม่ทุกครั้ง แคชไม่พอกับ TR ทั้งชุด — ผลเหมือนเดิม)
+        if not part.search(text):
+            continue
         py_rep = re.sub(r"\$(\d)", r"\\\1", _rep_text(rep))
         try:
             text = part.sub(py_rep, text)

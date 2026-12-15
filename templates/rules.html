@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+<title>กฎและกติกาการตรวจ · E-Thesis Staff Checker</title>
+{# อัปเดต 1.30: หน้ากฎและกติกาการตรวจ (อ่านอย่างเดียว) — ข้อมูลทั้งหมดมาจากโค้ดผ่าน rules_page.py
+   ไม่มีตารางเขียนมือ: กฎ = RULE_CATALOG · ข้อความ/สี = rep.add ใน checker.py · ข้อที่เจ้าหน้าที่ตอบเอง = STAFF_CHECKS
+   ภาษาอังกฤษของข้อความใช้ตัวแปลชุดเดียวกับหน้ารายงาน (main.py ตัดช่วง CATMAP … trEN ของ report.html มาใส่)
+   ระยะ 2 (ให้เจ้าหน้าที่แก้กติกาเอง) ต่อยอดได้จาก rule_id ของแต่ละการ์ด #}
+<style>
+  :root { --navy:#16365a; --navy-2:#23548a; --navy-3:#2f6db3; --navy-soft:#eef3fa;
+          --bg:#f4f6fa; --surface:#ffffff; --line:#e4e9f0; --line-2:#d5dde8;
+          --ink:#16212e; --ink-2:#465567; --ink-3:#5f6d7e;
+          --red:#c0392b; --red-bg:#fdf1f0; --red-ink:#a5271c;
+          --orange:#c77c0e; --orange-bg:#fdf5ea; --orange-ink:#9a5d06;
+          --yellow:#a8870a; --yellow-bg:#fdf9e7; --yellow-ink:#836905;
+          --purple:#7d3c98; --purple-bg:#f8f2fb; --purple-ink:#5e2d7a;
+          --ring:0 0 0 3px rgba(47,109,179,.22);
+          --shadow:0 1px 2px rgba(16,24,40,.04), 0 8px 24px -12px rgba(16,24,40,.14);
+          --radius:16px;
+          --font:'IBM Plex Sans Thai','Noto Sans Thai','Sarabun','Segoe UI',Tahoma,sans-serif; }
+  * { box-sizing:border-box; font-family:var(--font); }
+  body { margin:0; color:var(--ink); font-size:15px; line-height:1.55;
+         background:linear-gradient(180deg,#e9eff8 0, var(--bg) 320px) no-repeat, var(--bg); }
+  .topbar { position:sticky; top:0; z-index:20; background:rgba(255,255,255,.86);
+       -webkit-backdrop-filter:saturate(1.4) blur(10px); backdrop-filter:saturate(1.4) blur(10px);
+       border-bottom:1px solid var(--line); }
+  .topbar-in { max-width:1040px; margin:0 auto; padding:12px 24px; display:flex; align-items:center; gap:14px; }
+  .brand-mark { flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:11px;
+       font-size:1.2rem; color:#fff; background:linear-gradient(135deg,var(--navy) 0%,var(--navy-3) 100%); }
+  .brand-name { font-weight:700; font-size:1.02rem; color:var(--navy); line-height:1.2; }
+  .ver-badge { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:99px; vertical-align:2px;
+       font-size:.7rem; font-weight:600; color:var(--navy); background:#e6eef8; border:1px solid #cddcee; }
+  .brand-sub { font-size:.78rem; color:var(--ink-3); }
+  .top-actions { margin-left:auto; display:flex; align-items:center; gap:8px; }
+  .top-new { text-decoration:none; font-size:.82rem; font-weight:700; color:#fff; white-space:nowrap;
+       background:linear-gradient(135deg,var(--navy) 0%,var(--navy-3) 100%); border-radius:99px; padding:7px 16px; }
+  .langbtn, .logout-form button { background:#fff; color:var(--ink-2); border:1px solid var(--line-2);
+       border-radius:99px; padding:7px 14px; font-size:.82rem; cursor:pointer; white-space:nowrap; }
+  .langbtn { font-weight:700; color:var(--navy); min-width:52px; }
+  .logout-form { margin:0; }
+  .top-new:focus-visible, .langbtn:focus-visible, .logout-form button:focus-visible,
+  .tool input:focus-visible, .zf:focus-visible { outline:none; box-shadow:var(--ring); }
+
+  .page { max-width:1040px; margin:0 auto; padding:28px 24px 48px; }
+  .hero h1 { margin:0 0 4px; font-size:1.5rem; color:var(--navy); }
+  .hero .sub { color:var(--ink-2); font-size:.92rem; }
+  .stats { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 0; }
+  .stat { background:#fff; border:1px solid var(--line); border-radius:99px; padding:4px 12px; font-size:.82rem; color:var(--ink-2); }
+  .stat b { color:var(--ink); }
+
+  .tool { position:sticky; top:65px; z-index:10; margin:18px 0 8px; padding:12px 14px; background:#fff;
+       border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow);
+       display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .tool input { flex:1 1 260px; min-width:200px; border:1px solid var(--line-2); border-radius:10px;
+       padding:8px 12px; font-size:.92rem; }
+  .zf { border:1px solid var(--line-2); background:#fff; border-radius:99px; padding:6px 12px; font-size:.8rem;
+       cursor:pointer; color:var(--ink-2); }
+  .zf[aria-pressed="true"] { background:var(--navy); border-color:var(--navy); color:#fff; }
+  .tool .shown { font-size:.8rem; color:var(--ink-3); margin-left:auto; }
+  .legend { font-size:.82rem; color:var(--ink-3); margin:4px 2px 18px; }
+
+  .panel { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius);
+       box-shadow:var(--shadow); padding:0 0 6px; margin:0 0 18px; overflow:hidden; }
+  .panel > h2 { margin:0; padding:12px 22px; font-size:1.05rem; color:var(--navy); background:#f3f6fa;
+       border-bottom:1px solid var(--line); display:flex; gap:10px; align-items:center; }
+  .panel > h2 .count { font-size:.74rem; font-weight:700; padding:2px 10px; border-radius:99px; background:#fff;
+       color:var(--ink-2); border:1px solid var(--line); }
+
+  .rule { padding:16px 22px; border-top:1px solid var(--line); }
+  .panel > h2 + .rule { border-top:0; }
+  .rule-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px 10px; }
+  .rid { font-family:Consolas,'Courier New',monospace; font-size:.8rem; font-weight:700; color:var(--navy-2);
+       background:var(--navy-soft); border:1px solid #d3e1f5; border-radius:6px; padding:1px 7px; }
+  .rule-title { font-weight:700; font-size:1rem; }
+  .zb { display:inline-block; font-size:.72rem; font-weight:700; border-radius:99px; padding:1px 9px; border:1px solid; white-space:nowrap; }
+  .zb.RED { color:var(--red-ink); background:var(--red-bg); border-color:#f6d5d1; }
+  .zb.ORANGE { color:var(--orange-ink); background:var(--orange-bg); border-color:#f3e1c3; }
+  .zb.YELLOW { color:var(--yellow-ink); background:var(--yellow-bg); border-color:#efe5bd; }
+  .zb.STAFF { color:var(--purple-ink); background:var(--purple-bg); border-color:#e6d6f1; }
+  .zones { display:inline-flex; gap:5px; flex-wrap:wrap; }
+  .facts { margin:10px 0 0; display:grid; grid-template-columns:150px 1fr; gap:6px 14px; font-size:.9rem; }
+  .facts dt { color:var(--ink-3); font-size:.82rem; padding-top:1px; }
+  .facts dd { margin:0; }
+  .facts ul { margin:0; padding-left:18px; }
+  .th-only { font-size:.74rem; color:var(--ink-3); }
+
+  details.msgs { margin:12px 0 0; }
+  details.msgs > summary { cursor:pointer; font-size:.86rem; font-weight:600; color:var(--navy-2); }
+  .msg { margin:10px 0 0; padding:10px 14px; border:1px solid var(--line); border-left:4px solid var(--line-2);
+       border-radius:10px; background:#fbfcfe; }
+  .msg.RED { border-left-color:var(--red); } .msg.ORANGE { border-left-color:var(--orange); }
+  .msg.YELLOW { border-left-color:var(--yellow); } .msg.STAFF { border-left-color:var(--purple); }
+  .msg-head { display:flex; flex-wrap:wrap; gap:6px 8px; align-items:center; font-size:.86rem; }
+  .msg-head .where { color:var(--ink-2); }
+  .msg-head .alt + .alt::before { content:" / "; color:var(--ink-3); }
+  .msg dl { margin:6px 0 0; display:grid; grid-template-columns:110px 1fr; gap:4px 12px; font-size:.88rem; }
+  .msg dt { color:var(--ink-3); font-size:.8rem; }
+  .msg dd { margin:0; }
+  .msg dd .alt { display:block; }
+  .msg dd .alt + .alt { margin-top:3px; padding-top:3px; border-top:1px dashed var(--line); }
+  .chip { display:inline-block; font-size:.78em; font-weight:600; color:var(--navy-2); background:var(--navy-soft);
+       border:1px dashed #a9c0de; border-radius:6px; padding:0 5px; margin:0 1px; white-space:nowrap; }
+  .none { color:var(--ink-3); font-size:.86rem; margin-top:8px; }
+  .choice { margin:4px 0 0; }
+  .choice b { color:var(--purple-ink); }
+  .hidden { display:none !important; }
+  .appver { text-align:center; color:var(--ink-3); font-size:.78rem; margin-top:26px; }
+  @media (max-width:700px) { .facts, .msg dl { grid-template-columns:1fr; } .tool { top:0; position:static; } }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand-mark" aria-hidden="true">📋</div>
+    <div>
+      <div class="brand-name">E-Thesis Staff Checker{% if app_release %}<span class="ver-badge">v. {{ app_release }}</span>{% endif %}</div>
+      <div class="brand-sub" data-th="กฎและกติกาการตรวจ" data-en="Checking rules">กฎและกติกาการตรวจ</div>
+    </div>
+    <div class="top-actions">
+      <a class="top-new" href="/" data-th="＋ ตรวจเล่มใหม่" data-en="＋ New check">＋ ตรวจเล่มใหม่</a>
+      <button type="button" class="langbtn" id="langbtn" onclick="toggleLang()">EN</button>
+      <form class="logout-form" action="/logout" method="post"><button type="submit" data-th="ออกจากระบบ" data-en="Sign out">ออกจากระบบ</button></form>
+    </div>
+  </div>
+</header>
+<main class="page">
+  <div class="hero">
+    <h1 data-th="กฎและกติกาการตรวจ" data-en="Checking rules">กฎและกติกาการตรวจ</h1>
+    <div class="sub" data-th="ทุกกฎที่ระบบใช้ตรวจเล่ม เงื่อนไข สีที่แจ้ง และข้อความที่ส่งกลับทุกแบบ — สร้างจากโค้ดของระบบโดยตรง จึงตรงกับที่ระบบตรวจจริงเสมอ"
+         data-en="Every rule the system checks, its conditions, the colours it reports and every message it sends back — built straight from the system's code, so it always matches what the system really checks">ทุกกฎที่ระบบใช้ตรวจเล่ม เงื่อนไข สีที่แจ้ง และข้อความที่ส่งกลับทุกแบบ — สร้างจากโค้ดของระบบโดยตรง จึงตรงกับที่ระบบตรวจจริงเสมอ</div>
+    <div class="stats">
+      <span class="stat"><b>{{ counts.rules }}</b> <span data-th="กฎ" data-en="rules">กฎ</span></span>
+      <span class="stat"><b>{{ counts.messages }}</b> <span data-th="ข้อความ" data-en="messages">ข้อความ</span></span>
+      <span class="stat">🔴 <b>{{ counts.zones.RED }}</b></span>
+      <span class="stat">🟠 <b>{{ counts.zones.ORANGE }}</b></span>
+      <span class="stat">🟡 <b>{{ counts.zones.YELLOW }}</b></span>
+      <span class="stat">🟣 <b>{{ counts.human_messages + counts.staff_messages }}</b></span>
+    </div>
+  </div>
+
+  <div class="tool" role="search">
+    <input type="search" id="q" autocomplete="off" aria-label="ค้นหา"
+           data-ph-th="ค้นหา rule_id หรือคำ เช่น FRONT.COVER, เลขหน้า, ตัวหนา"
+           data-ph-en="Search a rule_id or word, e.g. FRONT.COVER, page number, bold"
+           placeholder="ค้นหา rule_id หรือคำ เช่น FRONT.COVER, เลขหน้า, ตัวหนา">
+    <button type="button" class="zf" data-zone="" aria-pressed="true" data-th="ทุกสี" data-en="All colours">ทุกสี</button>
+    <button type="button" class="zf" data-zone="RED" aria-pressed="false" data-th="🔴 ไม่ผ่าน" data-en="🔴 Must fix">🔴 ไม่ผ่าน</button>
+    <button type="button" class="zf" data-zone="ORANGE" aria-pressed="false" data-th="🟠 รอยืนยัน" data-en="🟠 Pending confirmation">🟠 รอยืนยัน</button>
+    <button type="button" class="zf" data-zone="YELLOW" aria-pressed="false" data-th="🟡 ข้อสังเกต" data-en="🟡 Notice">🟡 ข้อสังเกต</button>
+    <button type="button" class="zf" data-zone="STAFF" aria-pressed="false" data-th="🟣 เจ้าหน้าที่ตรวจเอง" data-en="🟣 Staff checks">🟣 เจ้าหน้าที่ตรวจเอง</button>
+    <span class="shown" id="shown"></span>
+  </div>
+  <p class="legend" data-th="ป้ายเส้นประ เช่น ‹หน้า› ‹ข้อความในเล่ม› คือค่าที่ระบบใส่ตอนตรวจจริง (จากเล่มหรือข้อมูลอนุมัติ) · สีที่แจ้งบอกต่อข้อความ เพราะกฎเดียวแจ้งได้หลายสี"
+     data-en="Dashed tags such as ‹page› ‹text in the book› are values the system fills in during a real check (from the document or the approved data). The colour is given per message, because one rule can report in several colours">ป้ายเส้นประ เช่น ‹หน้า› ‹ข้อความในเล่ม› คือค่าที่ระบบใส่ตอนตรวจจริง (จากเล่มหรือข้อมูลอนุมัติ) · สีที่แจ้งบอกต่อข้อความ เพราะกฎเดียวแจ้งได้หลายสี</p>
+
+{% set zone_meta = {'RED': ('🔴 ไม่ผ่าน', '🔴 Must fix'), 'ORANGE': ('🟠 รอยืนยัน', '🟠 Pending confirmation'),
+                    'YELLOW': ('🟡 ข้อสังเกต', '🟡 Notice'), 'STAFF': ('🟣 เจ้าหน้าที่ตรวจเอง', '🟣 Staff checks')} %}
+{% macro badge(z) %}<span class="zb {{ z }}" data-th="{{ zone_meta[z][0] }}" data-en="{{ zone_meta[z][1] }}">{{ zone_meta[z][0] }}</span>{% endmacro %}
+{% macro tpl(t) %}<span class="tpl" data-t="{{ t.text }}" data-s='[{% for s in t.slots %}{{ {"token": s.token, "th": s.th, "en": s.en} | tojson }}{{ "," if not loop.last }}{% endfor %}]'>{% for p in t.parts %}{% if p is number %}<span class="chip">‹{{ t.slots[p].th }}›</span>{% else %}{{ p }}{% endif %}{% endfor %}</span>{% endmacro %}
+{% macro alts(list) %}{% for t in list %}<span class="alt">{{ tpl(t) }}</span>{% endfor %}{% endmacro %}
+
+{% for section in data.sections %}
+  {% set rules = data.rules | selectattr('section', 'equalto', section) | list %}
+  {% if rules %}
+  <section class="panel" data-section="{{ section }}">
+    <h2><span class="tr-cat">{{ section }}</span> <span class="count"><b>{{ rules | length }}</b> <span data-th="กฎ" data-en="rules">กฎ</span></span></h2>
+    {% for r in rules %}
+    <article class="rule" id="{{ r.id }}" data-rule="{{ r.id }}">
+      <div class="rule-head">
+        <span class="rid">{{ r.id }}</span>
+        <span class="rule-title" data-th="{{ r.title }}" data-en="{{ r.title_en }}">{{ r.title }}</span>
+        <span class="zones">{% for z in r.zones %}{{ badge(z) }}{% endfor %}{% if r.messages | selectattr('kind', 'ne', 'issue') | list %}{{ badge('STAFF') }}{% endif %}</span>
+      </div>
+      <dl class="facts">
+        <dt data-th="เงื่อนไขการตรวจ" data-en="What is checked">เงื่อนไขการตรวจ</dt>
+        <dd data-th="{{ r.checks }}" data-en="{{ r.checks_en }}">{{ r.checks }}</dd>
+        <dt data-th="ที่มา" data-en="Source">ที่มา</dt>
+        <dd>{{ r.basis }} <span class="th-only" data-th="" data-en="(source documents are in Thai)"></span>
+          <ul>{% for ref in r.references %}<li>{{ ref }}</li>{% endfor %}</ul></dd>
+      </dl>
+      {% if r.messages %}
+      <details class="msgs">
+        <summary><span data-th="ข้อความที่แจ้งกลับ" data-en="Messages sent back">ข้อความที่แจ้งกลับ</span> ({{ r.messages | length }})</summary>
+        {% for m in r.messages %}
+        {% if m.kind == 'staff' %}
+        <div data-case="{{ m.case }}" class="msg STAFF" data-zones="STAFF">
+          <div class="msg-head">{{ badge('STAFF') }} <b data-th="{{ m.item_th }}" data-en="{{ m.item_en }}">{{ m.item_th }}</b></div>
+          <dl>
+            <dt data-th="ทำไม" data-en="Why">ทำไม</dt><dd data-th="{{ m.why_th }}" data-en="{{ m.why_en }}">{{ m.why_th }}</dd>
+            <dt data-th="ตัวเลือก" data-en="Choices">ตัวเลือก</dt>
+            <dd>{% for c in m.choices %}<div class="choice"><b data-th="{{ c.th }}" data-en="{{ c.en }}">{{ c.th }}</b>{% if c.text_th %} — <span data-th="{{ c.text_th }}" data-en="{{ c.text_en }}">{{ c.text_th }}</span>{% endif %}</div>{% endfor %}</dd>
+          </dl>
+        </div>
+        {% elif m.kind == 'downgrade' %}
+        <div data-case="{{ m.case }}" class="msg {{ m.zones[0] }}" data-zones="{{ m.zones | join(' ') }}">
+          <div class="msg-head">{% for z in m.zones %}{{ badge(z) }}{% endfor %}
+            <b data-th="ลดจากสีแดงเป็นสีส้มโดยระบบ" data-en="Lowered from red to orange by the system">ลดจากสีแดงเป็นสีส้มโดยระบบ</b></div>
+          <dl>
+            <dt data-th="เมื่อ" data-en="When">เมื่อ</dt><dd data-th="{{ m.when_th }}" data-en="{{ m.when_en }}">{{ m.when_th }}</dd>
+            <dt data-th="ที่พบ" data-en="Found">ที่พบ</dt><dd data-th="ข้อความ &quot;ที่พบ&quot; ของข้อแดงเดิม" data-en="The &quot;found&quot; text of the original red item">ข้อความ "ที่พบ" ของข้อแดงเดิม</dd>
+            <dt data-th="วิธีแก้" data-en="How to fix">วิธีแก้</dt><dd>{{ alts(m.fix) }}</dd>
+            {% if m.reason %}<dt data-th="เหตุที่เป็นสีส้ม" data-en="Why orange">เหตุที่เป็นสีส้ม</dt><dd>{{ alts(m.reason) }}</dd>{% endif %}
+          </dl>
+        </div>
+        {% elif m.kind == 'human' %}
+        <div data-case="{{ m.case }}" class="msg STAFF" data-zones="STAFF">
+          <div class="msg-head">{{ badge('STAFF') }} <span class="where">{{ alts(m.location) }}</span></div>
+          <dl><dt data-th="ให้ตรวจ" data-en="To check">ให้ตรวจ</dt><dd>{{ alts(m.found) }}</dd></dl>
+        </div>
+        {% else %}
+        <div data-case="{{ m.case }}" class="msg {{ m.zones[0] if m.zones else '' }}" data-zones="{{ m.zones | join(' ') }}">
+          <div class="msg-head">{% for z in m.zones %}{{ badge(z) }}{% endfor %}
+            {% if m.location %}<span class="where">{{ alts(m.location) }}</span>{% endif %}</div>
+          <dl>
+            {% if m.found %}<dt data-th="ที่พบ" data-en="Found">ที่พบ</dt><dd>{{ alts(m.found) }}</dd>{% endif %}
+            {% if m.expected %}<dt data-th="ที่ควรเป็น" data-en="Expected">ที่ควรเป็น</dt><dd>{{ alts(m.expected) }}</dd>{% endif %}
+            {% if m.fix %}<dt data-th="วิธีแก้" data-en="How to fix">วิธีแก้</dt><dd>{{ alts(m.fix) }}</dd>{% endif %}
+          </dl>
+        </div>
+        {% endif %}
+        {% endfor %}
+      </details>
+      {% else %}
+      <p class="none" data-th="กฎนี้ไม่มีข้อความแจ้งของตัวเองในโค้ดตอนนี้ (เป็นรหัสตั้งต้นหรือเลิกใช้แล้ว)"
+         data-en="This rule has no message of its own in the code at the moment (a default code or retired)">กฎนี้ไม่มีข้อความแจ้งของตัวเองในโค้ดตอนนี้ (เป็นรหัสตั้งต้นหรือเลิกใช้แล้ว)</p>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </section>
+  {% endif %}
+{% endfor %}
+  <p class="appver"><span data-th="เวอร์ชันระบบ" data-en="System version">เวอร์ชันระบบ</span> {{ app_release or '-' }}</p>
+</main>
+
+<script>
+var LANG = 'th';
+{{ translator_js | safe }}
+
+// ข้อความแม่แบบ: ภาษาอังกฤษ = trEN() ของรายงานกับข้อความที่ใส่ค่าแทนไว้ แล้ววาดค่าแทนกลับเป็นป้าย ‹…›
+function renderTpl(el){
+  var text = el.dataset.t, slots = JSON.parse(el.dataset.s || '[]');
+  var src = (LANG === 'en') ? trEN(text) : text;
+  var byToken = {};
+  slots.forEach(function(s){ byToken[s.token] = s; });
+  el.textContent = '';
+  var tokens = Object.keys(byToken);
+  var pieces = tokens.length ? src.split(new RegExp('(' + tokens.join('|') + ')')) : [src];
+  pieces.forEach(function(p){
+    if (!p) return;
+    var s = byToken[p];
+    if (s) {
+      var chip = document.createElement('span');
+      chip.className = 'chip';
+      chip.textContent = '‹' + (LANG === 'en' ? s.en : s.th) + '›';
+      el.appendChild(chip);
+    } else {
+      el.appendChild(document.createTextNode(p));
+    }
+  });
+}
+
+function applyLang(){
+  document.querySelectorAll('[data-th]').forEach(function(el){ el.textContent = el.dataset[LANG]; });
+  document.querySelectorAll('.tr-cat').forEach(function(el){
+    if (!el.dataset.th0) el.dataset.th0 = el.textContent;
+    el.textContent = (LANG === 'en') ? (CATMAP[el.dataset.th0] || el.dataset.th0) : el.dataset.th0;
+  });
+  document.querySelectorAll('.tpl').forEach(renderTpl);
+  var q = document.getElementById('q');
+  q.placeholder = q.dataset['ph' + (LANG === 'en' ? 'En' : 'Th')];
+  q.setAttribute('aria-label', LANG === 'en' ? 'Search' : 'ค้นหา');
+  document.getElementById('langbtn').textContent = (LANG === 'en') ? 'ไทย' : 'EN';
+  document.documentElement.lang = LANG;
+  filter();
+}
+function toggleLang(){ LANG = (LANG === 'th') ? 'en' : 'th'; applyLang(); }
+
+// ค้นหา (rule_id / คำ ทั้งไทยและอังกฤษ) + กรองตามสี — สีกรองที่ระดับข้อความ
+var ZONE = '';
+function filter(){
+  var words = document.getElementById('q').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  var shown = 0;
+  document.querySelectorAll('article.rule').forEach(function(rule){
+    var msgs = rule.querySelectorAll('.msg');
+    var zoneHit = !ZONE;
+    msgs.forEach(function(m){
+      var ok = !ZONE || (' ' + m.dataset.zones + ' ').indexOf(' ' + ZONE + ' ') >= 0;
+      m.classList.toggle('hidden', !ok);
+      if (ok) zoneHit = true;
+    });
+    if (ZONE && !msgs.length) {
+      zoneHit = Array.prototype.some.call(rule.querySelectorAll('.rule-head .zb'), function(b){ return b.classList.contains(ZONE); });
+    }
+    var hay = (rule.dataset.rule + ' ' + rule.textContent + ' ' + (rule.dataset.other || '')).toLowerCase();
+    var textHit = words.every(function(w){ return hay.indexOf(w) >= 0; });
+    var on = zoneHit && textHit;
+    rule.classList.toggle('hidden', !on);
+    var box = rule.querySelector('details.msgs');
+    if (box && on && (words.length || ZONE)) box.open = true;
+    if (on) shown++;
+  });
+  document.querySelectorAll('section.panel').forEach(function(p){
+    p.classList.toggle('hidden', !p.querySelector('article.rule:not(.hidden)'));
+  });
+  document.getElementById('shown').textContent = (LANG === 'en' ? 'Showing ' : 'แสดง ') + shown + (LANG === 'en' ? ' rules' : ' กฎ');
+}
+
+// ข้อความอีกภาษาก็ค้นได้ — เก็บไว้ในตัวกฎครั้งเดียว
+function indexOtherLanguage(){
+  document.querySelectorAll('article.rule').forEach(function(rule){
+    var parts = [];
+    rule.querySelectorAll('[data-th]').forEach(function(el){ parts.push(el.dataset.th, el.dataset.en); });
+    rule.querySelectorAll('.tpl').forEach(function(el){ parts.push(trEN(el.dataset.t)); });
+    rule.dataset.other = parts.join(' ');
+  });
+}
+
+document.getElementById('q').addEventListener('input', filter);
+document.querySelectorAll('.zf').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    ZONE = btn.dataset.zone;
+    document.querySelectorAll('.zf').forEach(function(b){ b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+    filter();
+  });
+});
+indexOtherLanguage();
+filter();
+</script>
+</body>
+</html>

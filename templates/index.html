@@ -51,6 +51,11 @@
   .update-bar button[disabled] { opacity:.6; cursor:default; }
   @media (max-width:640px) { .update-bar { flex-wrap:wrap; } .update-bar button { width:100%; } }
   .logout { margin:0 0 0 auto; }
+  /* อัปเดต 1.30: ลิงก์หน้ากฎและกติกาการตรวจ อยู่หน้าปุ่มออกจากระบบ */
+  .rules-link { margin-left:auto; text-decoration:none; font-size:.82rem; font-weight:600; color:var(--navy);
+       background:#fff; border:1px solid var(--line-2); border-radius:99px; padding:7px 16px; white-space:nowrap; }
+  .rules-link:hover { background:#eef3fa; }
+  .rules-link + .logout { margin-left:0; }
   .logout button { background:#fff; color:var(--ink-2); border:1px solid var(--line-2); border-radius:99px;
        padding:7px 16px; font-size:.82rem; cursor:pointer; transition:all .15s; white-space:nowrap; }
   .logout button:hover { color:#a12626; border-color:#e8bcb7; background:#fdf6f5; }
@@ -299,6 +304,7 @@
       <div class="brand-name">E-Thesis Staff Checker{% if app_release %}<span class="ver-badge" title="อัปเดต {{ app_release }}">v. {{ app_release }}</span>{% endif %}</div>
       <div class="brand-sub">ตรวจรูปเล่มวิทยานิพนธ์อิเล็กทรอนิกส์ · บัณฑิตวิทยาลัย มหาวิทยาลัยมหิดล</div>
     </div>
+    <a class="rules-link" href="/rules">📖 กฎและกติกาการตรวจ</a>
     <form class="logout" action="/logout" method="post"><button type="submit">ออกจากระบบ</button></form>
   </div>
 </header>

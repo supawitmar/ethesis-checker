@@ -187,6 +187,8 @@ merge Pull request เข้า `main` เอง push จากเครื่�
 - Git บน Windows เตือน `LF will be replaced by CRLF` ทุกครั้ง เป็นเรื่องปกติ ไม่ต้องแก้
 - บานเบราว์เซอร์ในแอปซ่อนเมื่อ session ไม่ได้เปิดในหน้าต่างไหน → ใช้ Edge headless วัด (`--headless=new`, ต่อสคริปต์ทดสอบท้ายหน้าให้
   `fetch` ผลกลับ `http.server` บน 127.0.0.1; `--dump-dom` ได้ไฟล์ว่าง; ความกว้างต่ำกว่า ~500px ต้องฝังใน `<iframe>`)
+- เพิ่มกฎใหม่ใน `RULE_CATALOG` ต้องมี `title_en` `checks` `checks_en` ด้วย และ `rep.add` ใหม่ต้องแปลได้ทั้งประโยค —
+  `tests/test_rules_page.py` ฟ้องถ้าหน้า /rules ไม่ตรงโค้ด (rule_id นอกทะเบียน · สีที่รายงานจริงใช้แต่หน้าไม่มี · ข้อความแปลไม่ได้)
 
 ## 9. แผนที่ไฟล์ (ใน `code/`)
 
@@ -195,6 +197,7 @@ merge Pull request เข้า `main` เอง push จากเครื่�
 | `main.py` | FastAPI: ล็อกอินรหัสเดียว (คุกกี้เซ็นชื่อ), อัปโหลด/ตรวจ, ขั้นที่ 1 `/precheck/{job}`, รายงาน, `/sheet/{job}`, `/update/*`, `/health`, เวอร์ชัน |
 | `checker.py` | ประมวลผล PDF ตามกฎกลางและสร้างผลตรวจ (`run_check`) |
 | `ethesis_rules.py` | กฎกลาง: วิธีเทียบข้อความ เกณฑ์ typo ขอบเขตการตรวจ |
+| `rules_page.py` | หน้า "กฎและกติกาการตรวจ" (`/rules` 1.30): อ่าน `checker.py` ด้วย ast ทุก `rep.add`/`rep.add_human` → แม่แบบข้อความ + สี ต่อกับ `RULE_CATALOG` (`title_en`, `checks`, `checks_en`) · EN ใช้ `TR` ของ `report.html` (ตัดบล็อกมาใส่ `templates/rules.html`) · เทสต์ `tests/test_rules_page.py` |
 | `ethesis_import.py` | อ่านหน้า eThesis (บฑ.1/บฑ.2) มาเติมฟอร์ม |
 | `thai_text.py` | ข้อความไทยที่ใช้ร่วมกัน: รวมสระอำทุกแบบเป็น `ำ` (`fold_sara_am`) — ทั้ง `checker.py` และ `ethesis_import.py` ใช้ |
 | `templates/` | `index.html` (ฟอร์ม), `precheck.html` (ขั้นที่ 1: หน้าลงนาม ค่าปรับ Turnitin), `report.html` (รายงาน + ตารางแปล `TR`), `login.html`, `_alive.html` (สัญญาณหน้าที่เปิดอยู่) |

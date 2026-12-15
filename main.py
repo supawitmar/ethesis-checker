@@ -71,6 +71,7 @@ from checker import (
 from ethesis_import import parse_ethesis_pdf, parse_mis_profile
 from ethesis_rules import FORM_FIELD_LABELS, FRONT_MATTER_RULES
 import release_check
+import rules_page
 
 BASE = Path(__file__).parent
 app = FastAPI(title="E-Thesis Staff Checker")
@@ -712,6 +713,25 @@ def index(request: Request, restore: str = ""):
     view = _draft_view(restore.strip()) if restore.strip() else None
     return templates.TemplateResponse(request=request, name="index.html", context={
         "restore": view, "restore_missing": bool(restore.strip()) and view is None})
+
+
+# หน้า "กฎและกติกาการตรวจ" (อัปเดต 1.30) — อ่านอย่างเดียว ทุกอย่างบนหน้าสร้างจากโค้ด (rules_page.py)
+# ตัวแปลไทย→อังกฤษใช้ชุดเดียวกับหน้ารายงาน: ตัดช่วง CATMAP … trEN ของ report.html มาใส่ ไม่คัดคำแปลซ้ำ
+_REPORT_TRANSLATOR = []
+
+
+def _report_translator_js():
+    if not _REPORT_TRANSLATOR:
+        src = (BASE / "templates" / "report.html").read_text(encoding="utf-8")
+        _REPORT_TRANSLATOR.append(src[src.index("var CATMAP = {"):src.index("function applyLang(){")])
+    return _REPORT_TRANSLATOR[0]
+
+
+@app.get("/rules", response_class=HTMLResponse)
+def rules_view(request: Request):
+    data = rules_page.rules_page_data()   # สร้างครั้งแรกที่เปิด แล้วเก็บไว้ทั้งโปรเซส
+    return templates.TemplateResponse(request=request, name="rules.html", context={
+        "data": data, "counts": rules_page.counts(data), "translator_js": _report_translator_js()})
 
 
 @app.post("/parse-ethesis")
