@@ -315,6 +315,23 @@
   .req-btn:focus-visible { outline:none; box-shadow:var(--ring); }
   .req-btn + .copy-btn { margin-left:0; }
   @media print { .req-btn { display:none; } }
+  /* อัปเดต 1.32: แก้ข้อความถึงนักศึกษาก่อนบันทึก — ปุ่มขาวขอบน้ำเงิน · ยังตัดสินไม่ครบ = จาง (aria-disabled กดแล้วบอกเหตุ) */
+  .edit-btn { border:none; border-radius:99px; padding:7px 16px; font-size:.82rem; font-weight:700; cursor:pointer;
+       color:var(--navy); background:#fff; box-shadow:inset 0 0 0 1.5px #9fb3cc; }
+  .edit-btn:hover { background:#f2f6fb; }
+  .edit-btn.on { color:#fff; background:#2f5d8a; box-shadow:none; }
+  .edit-btn[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
+  .edit-btn:focus-visible { outline:none; box-shadow:var(--ring); }
+  .edit-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:8px 14px; border-top:1px solid #dbe4ee;
+       font-size:.8rem; color:#33404f; background:#f7f9fc; }
+  .edit-bar[hidden] { display:none; }
+  .edit-badge { font-weight:700; color:#6b21a8; background:#f3e8ff; border-radius:99px; padding:2px 10px; }
+  .edit-reset { border:none; background:none; color:#1d4f86; font-weight:700; font-size:.8rem; cursor:pointer; padding:2px 4px; }
+  .edit-reset:hover { text-decoration:underline; }
+  .edit-warn { color:#8a4b08; }
+  .edit-note { color:#33404f; }
+  .copy-text.editing { background:#fff; box-shadow:inset 0 0 0 2px #9fb3cc; }
+  @media print { .edit-bar { display:none !important; } }
   .copy-text { width:100%; box-sizing:border-box; border:none; border-top:1px solid #dbe4ee; padding:16px 20px;
        font:0.86rem/1.65 var(--font); resize:vertical; min-height:160px; background:#fbfdff; color:#22303f; white-space:pre; }
   .copy-text:focus { outline:none; background:#fff; }
@@ -514,6 +531,9 @@
                 data-th-off="📎 แนบข้อกำหนดรูปเล่มอิเล็กทรอนิกส์" data-en-off="📎 Attach electronic file requirements"
                 data-th-on="✓ แนบข้อกำหนดแล้ว (กดเพื่อเอาออก)" data-en-on="✓ Requirements attached (click to remove)">📎 แนบข้อกำหนดรูปเล่มอิเล็กทรอนิกส์</button>
         <button type="button" class="copy-btn" id="copy-btn" onclick="copySummary(event, this)" data-th="⧉ คัดลอก" data-en="⧉ Copy">⧉ คัดลอก</button>
+        {# อัปเดต 1.32 (เจ้าของสั่ง 15 ธ.ค. 2569): แก้ข้อความก่อนคัดลอก/บันทึก — กดได้เมื่อตัดสินครบแล้ว (เงื่อนไขเดียวกับปุ่มบันทึก) #}
+        <button type="button" class="edit-btn" id="edit-btn" aria-disabled="true" onclick="toggleSummaryEdit(event, this)"
+                data-th="✎ แก้ข้อความ" data-en="✎ Edit text">✎ แก้ข้อความ</button>
         {# เจ้าหน้าที่สั่ง (ก.ย. 2569) ให้ปุ่มบันทึกอยู่ข้างปุ่มคัดลอก — ยังไม่บังคับกด
            อยู่ใน <summary> จึงต้องกัน event ไม่ให้ไปพับกล่องสรุป (ดู saveToSheet) #}
         {% if sheet_enabled %}
@@ -525,7 +545,16 @@
          ถ้าสคริปต์พังเมื่อไหร่ (เคยเจอมาแล้วตอน TR มีช่องว่างในอาร์เรย์)
          เจ้าหน้าที่จะได้กล่องคัดลอกว่างเปล่าโดยไม่มีอะไรบอกว่าพัง
          JS เขียนทับตอนโหลดอยู่แล้ว (renderSummary) การสลับภาษาจึงทำงานเหมือนเดิม #}
-      <textarea class="copy-text" readonly>{{ report.plain_summary }}</textarea>
+      <div class="edit-bar" id="edit-bar" hidden>
+        <span class="edit-badge" id="edit-badge" hidden data-th="✎ ข้อความถูกแก้ด้วยมือ" data-en="✎ Edited by hand">✎ ข้อความถูกแก้ด้วยมือ</span>
+        <button type="button" class="edit-reset" id="edit-reset" hidden onclick="restoreSystemSummary()"
+                data-th="↺ คืนข้อความจากระบบ" data-en="↺ Restore the system text">↺ คืนข้อความจากระบบ</button>
+        <span class="edit-warn" id="edit-warn" hidden
+              data-th="ถ้าจะเอาข้อใดออก ให้กด &quot;ผ่าน&quot; ที่การ์ดของข้อนั้น — การลบในข้อความไม่เปลี่ยนผลในชีต"
+              data-en="To take an item out, press &quot;Pass&quot; on its card — deleting it from the text does not change the sheet">ถ้าจะเอาข้อใดออก ให้กด &quot;ผ่าน&quot; ที่การ์ดของข้อนั้น — การลบในข้อความไม่เปลี่ยนผลในชีต</span>
+        <span class="edit-note" id="edit-note" hidden></span>
+      </div>
+      <textarea class="copy-text" readonly maxlength="20000" oninput="summaryTyped(this)">{{ report.plain_summary }}</textarea>
       {# กดปุ่มแล้วข้อความสรุปอัปเดตไม่สำเร็จ ต้องมีอะไรบอกเสมอ — เดิมความผิดพลาด
          ตรงนี้ถูกกลืนเงียบ ๆ (เซสชันหมดอายุ เน็ตหลุด เซิร์ฟเวอร์เก่ายังไม่รีสตาร์ท)
          เจ้าหน้าที่จะเห็นแค่ "กดแล้วไม่มีอะไรเกิดขึ้น" ซึ่งแยกไม่ออกจากระบบพัง #}
@@ -715,7 +744,7 @@
         <div class="si-head" data-th="ติ๊กข้อที่ไม่ผ่าน (เข้าข้อความสรุปเฉพาะข้อที่ติ๊ก)"
              data-en="Tick the items that fail (only ticked items go into the summary)">ติ๊กข้อที่ไม่ผ่าน (เข้าข้อความสรุปเฉพาะข้อที่ติ๊ก)</div>
         {% for item in layout_items %}
-        <label><input type="checkbox" data-sig-item="{{ item.n }}" onchange="scheduleSummaryRefresh()">
+        <label><input type="checkbox" data-sig-item="{{ item.n }}" onchange="sigItemChanged(this)">
           <span data-th="({{ item.n }}) {{ item.th }}" data-en="({{ item.n }}) {{ item.en }}">({{ item.n }}) {{ item.th }}</span></label>
         {% endfor %}
       </div>
@@ -2527,11 +2556,173 @@ function renderSummary(){
   // ข้อความสรุปว่างเปล่าไม่ใช่ผลลัพธ์ที่ถูกต้องเลยสักกรณี (อย่างน้อยต้องมีบรรทัด
   // "ผลการตรวจ: ..." หรือ "กรุณาแก้ไขทั้งหมด N จุด") ถ้าได้ค่าว่างแปลว่าอ่านข้อมูลไม่ได้
   // ให้คงของเดิมไว้
-  const text = currentSummaryText();
-  if (text) ta.value = text;
+  // อัปเดต 1.32: ข้อความที่เจ้าหน้าที่แก้ด้วยมือ (ของภาษาที่เปิดอยู่) ชนะข้อความจากระบบเสมอ — ไม่ถูกเขียนทับเงียบ ๆ
+  // (ทิ้งได้ทางเดียวคือ confirmDropEdits ตอนกดการ์ด หรือปุ่มคืนข้อความจากระบบ)
+  const text = summaryOutText();
+  // เขียนเฉพาะตอนค่าเปลี่ยน — กันเคอร์เซอร์กระโดดถ้ามีผลตอบกลับมาถึงระหว่างพิมพ์
+  if (text && ta.value !== text) ta.value = text;
+  ta.readOnly = !SUMMARY_EDITING;
+  ta.classList.toggle('editing', SUMMARY_EDITING);
   // สำเนาสำหรับพิมพ์ต้องเปลี่ยนตามทุกครั้ง ไม่งั้นกระดาษจะได้ข้อความก่อนกดปุ่ม
   const printable = document.querySelector('.copy-print');
   if (printable && text) printable.textContent = text;
+  renderEditControls();
+}
+
+// ---- แก้ข้อความถึงนักศึกษาก่อนบันทึก (อัปเดต 1.32 เจ้าของสั่ง 15 ธ.ค. 2569 "Yes, as 1.32") ----
+// ข้อความที่แก้เก็บแยกต่อภาษา (th / en) — แก้ฉบับไทยแล้วไม่ไปแปลเป็นอังกฤษให้ อีกภาษายังเป็นข้อความจากระบบ
+// และมีบรรทัดบอกชัด · คัดลอก/พิมพ์ใช้ข้อความที่แก้ · ชีทยังคิดจากคำตัดสิน มีแค่เครื่องหมาย "ข้อความถูกแก้ด้วยมือ"
+// รีเฟรชหน้าแล้วข้อความที่แก้ + คำตัดสินชุดที่ใช้ตอนแก้ยังอยู่ (sessionStorage ของแท็บนี้ · ปิดแท็บ = หาย)
+var SUMMARY_EDIT_MAX = 20000;
+var SUMMARY_EDITS = {th: null, en: null};
+var SUMMARY_EDITING = false;
+var SUMMARY_EDIT_TEXT = {
+  drop: {th: 'ข้อความสรุปถูกแก้ด้วยมือ — กด "ตกลง" = ทิ้งข้อความที่แก้ (ทั้งไทยและอังกฤษ) แล้วสร้างใหม่จากระบบตามการกดนี้\n'
+             + 'กด "ยกเลิก" = ไม่เปลี่ยนการกด ข้อความที่แก้ยังอยู่',
+         en: 'The summary was edited by hand. OK = discard the edited text (Thai and English) and rebuild it from '
+             + 'the system with this change.\nCancel = keep the edited text and do not change anything.'},
+  restore: {th: 'คืนข้อความจากระบบ? ข้อความที่แก้ด้วยมือของฉบับนี้จะหายไป',
+            en: 'Restore the system text? The text you edited in this version will be lost.'},
+  undecided: {th: 'ตัดสินให้ครบก่อนจึงแก้ข้อความได้ — ยังเหลือ {n} ข้อที่ยังไม่ได้กดผ่าน/ไม่ผ่าน',
+              en: 'Decide everything first, then you can edit the text — {n} item(s) still need Pass / Fail'},
+  staff: {th: 'ตัดสินให้ครบก่อนจึงแก้ข้อความได้ — ยังไม่ได้เลือกหัวข้อของเจ้าหน้าที่ {n} หัวข้อ',
+          en: 'Decide everything first, then you can edit the text — {n} staff question(s) not answered yet'},
+  other_th: {th: 'ฉบับภาษาไทยนี้เป็นข้อความจากระบบ — ข้อความที่แก้ด้วยมืออยู่ในฉบับภาษาอังกฤษ',
+             en: 'This Thai version is the system text — the text edited by hand is in the English version'},
+  other_en: {th: 'ฉบับภาษาอังกฤษนี้เป็นข้อความจากระบบ — ข้อความที่แก้ด้วยมืออยู่ในฉบับภาษาไทย',
+             en: 'This English version is the system text — the text edited by hand is in the Thai version'},
+};
+function editWord(key){ return SUMMARY_EDIT_TEXT[key][LANG === 'en' ? 'en' : 'th']; }
+function summaryEdited(){ return SUMMARY_EDITS.th != null || SUMMARY_EDITS.en != null; }
+function summaryOutText(){
+  var edited = SUMMARY_EDITS[LANG === 'en' ? 'en' : 'th'];
+  return edited != null ? edited : currentSummaryText();
+}
+// เงื่อนไขเดียวกับปุ่มบันทึกลงชีท (ฝั่งเซิร์ฟเวอร์ = sheet_undecided / sheet_staff_pending)
+function summaryEditBlock(){
+  var left = undecidedIssues();
+  if (left.length) return {text: editWord('undecided').replace('{n}', left.length), card: left[0]};
+  var waiting = pendingStaffChecks();
+  if (waiting.length) return {text: editWord('staff').replace('{n}', waiting.length), card: waiting[0]};
+  return null;
+}
+function summaryEditKey(){ return 'ethesis-summary-edit:' + (JOB_ID || ''); }
+function saveSummaryEdits(){
+  try {
+    var store = window.sessionStorage;
+    if (!store || !JOB_ID) return;
+    if (!summaryEdited()){ store.removeItem(summaryEditKey()); return; }
+    store.setItem(summaryEditKey(), JSON.stringify({
+      v: 1, edits: SUMMARY_EDITS, failed: collectFailed(), passed: collectPassed(),
+      staff: collectStaff(), requirements: REQUIREMENTS_ON}));
+  } catch(e){}
+}
+// ก่อนอะไรก็ตามที่ทำให้ข้อความสรุปสร้างใหม่ (กดการ์ด / ผ่านทั้งหมด / ติ๊กเช็กลิสต์ / แนบข้อกำหนด) — ถามก่อนทิ้ง
+// คืน false = เจ้าหน้าที่ยกเลิก ผู้เรียกต้องไม่เปลี่ยนอะไร
+function confirmDropEdits(){
+  if (!summaryEdited()) return true;
+  if (!window.confirm(editWord('drop'))) return false;
+  SUMMARY_EDITS = {th: null, en: null};
+  SUMMARY_EDITING = false;
+  saveSummaryEdits();
+  renderSummary();
+  return true;
+}
+function summaryTyped(ta){
+  // นอกโหมดแก้ textarea เป็นอ่านอย่างเดียว — ค่าที่เปลี่ยนมาทางอื่นต้องไม่ค้างโดยไม่ถูกนับว่าแก้
+  if (!SUMMARY_EDITING){ ta.value = summaryOutText(); return; }
+  var value = String(ta.value || '');
+  if (value.length > SUMMARY_EDIT_MAX){ value = value.slice(0, SUMMARY_EDIT_MAX); ta.value = value; }
+  // แก้กลับจนเท่าข้อความจากระบบ = ไม่ถือว่าแก้
+  SUMMARY_EDITS[LANG === 'en' ? 'en' : 'th'] = (value === currentSummaryText()) ? null : value;
+  saveSummaryEdits();
+  var printable = document.querySelector('.copy-print');
+  if (printable) printable.textContent = summaryOutText();
+  renderEditControls();
+}
+function toggleSummaryEdit(ev, btn){
+  if (ev) ev.preventDefault();   // อยู่ใน <summary> — กันไม่ให้ไปพับกล่องสรุป
+  if (!SUMMARY_EDITING){
+    var block = summaryEditBlock();
+    if (block){ renderEditControls(block.text); goToCard(block.card); return; }
+  }
+  SUMMARY_EDITING = !SUMMARY_EDITING;
+  renderSummary();
+  var ta = document.querySelector('.copy-text');
+  if (SUMMARY_EDITING && ta && ta.focus) ta.focus();
+}
+function restoreSystemSummary(){
+  if (!window.confirm(editWord('restore'))) return;
+  SUMMARY_EDITS[LANG === 'en' ? 'en' : 'th'] = null;
+  saveSummaryEdits();
+  renderSummary();
+}
+// ปุ่ม/ป้าย/คำเตือนของการแก้ข้อความ — ข้อความทั้งหมดใส่ด้วย textContent เท่านั้น
+function renderEditControls(reason){
+  var btn = document.getElementById('edit-btn');
+  var bar = document.getElementById('edit-bar');
+  if (!btn || !bar) return;
+  var block = SUMMARY_EDITING ? null : summaryEditBlock();
+  btn.setAttribute('aria-disabled', block ? 'true' : 'false');
+  btn.title = block ? block.text : '';
+  btn.classList.toggle('on', SUMMARY_EDITING);
+  btn.dataset.th = SUMMARY_EDITING ? '✓ แก้เสร็จ' : '✎ แก้ข้อความ';
+  btn.dataset.en = SUMMARY_EDITING ? '✓ Done editing' : '✎ Edit text';
+  btn.textContent = btn.dataset[LANG];
+  var lang = LANG === 'en' ? 'en' : 'th';
+  var mine = SUMMARY_EDITS[lang] != null;
+  var other = SUMMARY_EDITS[lang === 'en' ? 'th' : 'en'] != null;
+  var show = function(id, on){ var el = document.getElementById(id); if (el) el.hidden = !on; };
+  show('edit-badge', mine);
+  show('edit-reset', mine);
+  show('edit-warn', SUMMARY_EDITING || mine);
+  var note = document.getElementById('edit-note');
+  var noteText = reason || ((!mine && other) ? editWord(lang === 'en' ? 'other_en' : 'other_th') : '');
+  if (note){ note.textContent = noteText; note.hidden = !noteText; }
+  bar.hidden = !(SUMMARY_EDITING || mine || other || reason);
+}
+// รีเฟรชหน้า: คืนคำตัดสินชุดที่ใช้ตอนแก้ แล้วคืนข้อความที่แก้ (ข้อความที่แก้ผูกกับคำตัดสินชุดนั้น)
+function restoreDecisions(saved){
+  var has = function(list, key){ return (list || []).indexOf(key) !== -1; };
+  document.querySelectorAll('.issue[data-zone="ORANGE"], .issue[data-zone="YELLOW"]').forEach(function(card){
+    var key = card.getAttribute('data-zone') + ':' + card.getAttribute('data-idx');
+    var state = has(saved.failed, key) ? 'fail' : (has(saved.passed, key) ? 'pass' : '');
+    card.querySelectorAll('.pf').forEach(function(b){ b.classList.remove('on'); });
+    card.classList.remove('state-pass', 'state-fail');
+    var btn = state && card.querySelector('.pf.' + state);
+    if (btn){ btn.classList.add('on'); card.classList.add('state-' + state); }
+  });
+  document.querySelectorAll('.sf').forEach(function(card){
+    var picked = null;
+    card.querySelectorAll('.pf[data-choice]').forEach(function(b){
+      if (has(saved.staff, b.getAttribute('data-choice'))) picked = b.getAttribute('data-choice');
+    });
+    if (!picked) return;
+    var prefix = STAFF_ITEM_PREFIX[picked];
+    if (prefix) card.querySelectorAll('.sig-items input[data-sig-item]').forEach(function(box){
+      box.checked = has(saved.staff, prefix + box.getAttribute('data-sig-item'));
+    });
+    pressChoice(card, picked);
+    renderStaffState(card);
+  });
+  REQUIREMENTS_ON = !!saved.requirements;
+  var req = document.getElementById('req-btn');
+  if (req) renderRequirementsBtn(req);
+  renderPassAll('ORANGE');
+  renderPassAll('YELLOW');
+}
+function loadSummaryEdits(){
+  var saved = null;
+  try {
+    var store = window.sessionStorage;
+    saved = store && JOB_ID ? JSON.parse(store.getItem(summaryEditKey()) || 'null') : null;
+  } catch(e){ saved = null; }
+  if (!saved || saved.v !== 1 || !saved.edits) return false;
+  var clean = function(v){ return (typeof v === 'string') ? v.slice(0, SUMMARY_EDIT_MAX) : null; };
+  SUMMARY_EDITS = {th: clean(saved.edits.th), en: clean(saved.edits.en)};
+  if (!summaryEdited()) return false;
+  restoreDecisions(saved);
+  return true;
 }
 
 // ---- ผลพิจารณาของเจ้าหน้าที่มีผลต่อสรุป ----
@@ -2801,7 +2992,9 @@ function saveToSheet(ev, btn){
   btn.disabled = true;
   sheetSay('', sheetWord('saving'));
   var body = {failed: collectFailed(), passed: collectPassed(),
-              staff: collectStaff(), overwrite: SHEET_OVERWRITE};
+              staff: collectStaff(), overwrite: SHEET_OVERWRITE,
+              // อัปเดต 1.32: บอกชีทแค่ว่าข้อความถูกแก้ด้วยมือ — ไม่ส่งเนื้อข้อความที่แก้ ทุกช่องยังคิดจากคำตัดสิน
+              summary_edited: summaryEdited()};
   sheetDetailsInPageLanguage(job, body).then(function(){
     return fetch('/sheet/' + job, {
       method: 'POST',
@@ -2873,13 +3066,14 @@ function renderRequirementsBtn(btn){
 }
 function toggleRequirements(ev, btn){
   ev.preventDefault();  // อยู่ใน <summary> — กันไม่ให้ไปพับกล่องสรุป
+  if (!confirmDropEdits()) return;   // อัปเดต 1.32: ข้อความที่แก้ด้วยมือต้องถามก่อนทิ้ง
   REQUIREMENTS_ON = !REQUIREMENTS_ON;
   renderRequirementsBtn(btn);
   scheduleSummaryRefresh();
 }
 function copySummary(ev, btn){
   ev.preventDefault();  // กันไม่ให้ปุ่มไปสลับการเปิด/ปิด <details>
-  const text = currentSummaryText();
+  const text = summaryOutText();   // อัปเดต 1.32: ข้อความที่แก้ด้วยมือ (ถ้ามี)
   const done = function(){
     const th = LANG === 'en'; btn.textContent = th ? '✓ Copied' : '✓ คัดลอกแล้ว';
     setTimeout(function(){ btn.textContent = th ? '⧉ Copy' : '⧉ คัดลอก'; }, 1500);
@@ -2920,6 +3114,8 @@ function syncSigItems(card){
   box.hidden = !(on && STAFF_ITEM_PREFIX[on.getAttribute('data-choice')]);
 }
 function sigItemChanged(input){
+  // อัปเดต 1.32: ข้อความที่แก้ด้วยมือต้องถามก่อนทิ้ง — ยกเลิก = คืนช่องติ๊กเป็นเหมือนเดิม
+  if (!confirmDropEdits()){ input.checked = !input.checked; return; }
   renderStaffState(input.closest('.sf'));
   scheduleSummaryRefresh();
 }
@@ -2959,12 +3155,19 @@ document.addEventListener('DOMContentLoaded', function(){
   applyVerdictScope(REPORT_VERDICT);
   renderVerdictPill(REPORT_VERDICT);
   if (prefilled || autoFee()) scheduleSummaryRefresh();
+  // อัปเดต 1.32: รีเฟรชหน้าแล้วข้อความที่แก้ด้วยมือ (และคำตัดสินชุดนั้น) กลับมา
+  if (loadSummaryEdits()){
+    renderSummary();
+    refreshSummary().catch(function(){ renderSummary(); });
+  }
 });
 
 // การ์ดที่มีปุ่มนี้เหลือสองแบบ: ข้อสีส้ม/เหลือง (.issue) กับหัวข้อที่เจ้าหน้าที่ต้อง
 // ตัดสินเอง (.hc.sf) — ทั้งสองแบบส่งผลถึงข้อความสรุปจริง ส่วนรายการสีม่วงไม่มีปุ่มแล้ว
 function setPF(btn, state){
   const card = btn.closest('.hc, .issue');
+  // อัปเดต 1.32: กดการ์ดที่มีผลต่อข้อความสรุป ขณะข้อความถูกแก้ด้วยมือ = ถามก่อน (ยกเลิก = ไม่เปลี่ยนการกด)
+  if ((card.classList.contains('issue') || card.classList.contains('sf')) && !confirmDropEdits()) return;
   const already = btn.classList.contains('on');
   card.querySelectorAll('.pf').forEach(b => b.classList.remove('on'));
   card.classList.remove('state-pass','state-fail');
@@ -2995,6 +3198,7 @@ function allPassed(zone){
   return cards.length > 0 && cards.every(card => card.classList.contains('state-pass'));
 }
 function passAll(zone){
+  if (!confirmDropEdits()) return;   // อัปเดต 1.32
   const undo = allPassed(zone);
   zoneCards(zone).forEach(card => {
     card.querySelectorAll('.pf').forEach(b => b.classList.remove('on'));

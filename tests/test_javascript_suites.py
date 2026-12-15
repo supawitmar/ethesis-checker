@@ -55,12 +55,17 @@ class JavaScriptSuites(unittest.TestCase):
         """วันที่สอบจากหน้า MIS ปรับรูปตามภาษาหลักสูตร (อัปเดต 1.16)"""
         self._run("test_exam_date_variants.js")
 
+    def test_summary_edit(self):
+        """แก้ข้อความถึงนักศึกษาก่อนบันทึก (อัปเดต 1.32) — ปุ่มแก้ ถามก่อนทิ้ง คืนข้อความ คัดลอก/พิมพ์ ชีท"""
+        self._run("test_summary_edit.js")
+
     def test_every_js_suite_here_is_wired_up(self):
         """เพิ่มไฟล์เทสต์ JS ใหม่แล้วลืมผูก = เงียบไปอีกตัว เทสต์นี้กันไว้"""
         # test_ethesis_parser.js ถูกถอดพร้อมวิธี "วางข้อความ" (ก.ย. 2569) — ตัวอ่านข้อมูล eThesis
         # เหลือตัวเดียวฝั่งเซิร์ฟเวอร์ (ethesis_import.py) มีเทสต์ใน test_ethesis_import.py
         wired = {"test_report_summary.js", "test_form_progress.js",
-                 "test_form_dates.js", "test_sheet_webhook.js", "test_exam_date_variants.js"}
+                 "test_form_dates.js", "test_sheet_webhook.js", "test_exam_date_variants.js",
+                 "test_summary_edit.js"}
         found = {p.name for p in TESTS.glob("test_*.js")}
         self.assertEqual(found, wired,
                          "มีไฟล์เทสต์ JS ที่ยังไม่ได้ผูกเข้า pytest")

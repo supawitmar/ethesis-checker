@@ -50,7 +50,7 @@ SOURCE_DOCUMENTS = {
 # ไม่เข้าการพิมพ์รายงาน ไม่เข้าข้อความสรุปถึงนักศึกษา และไม่เข้าชีท · ถ้อยคำต้องตรงพฤติกรรมของ Report.verdict /
 # summary_verdict / zone_counts / issues_to_fix / issues_pending — แก้พฤติกรรมเมื่อไหร่ต้องแก้ถ้อยคำนี้ด้วย
 ZONE_DEFINITIONS = (
-    {"zone": "RED", "icon": "🔴", "label_th": "ไม่ผ่าน", "label_en": "Not passed",
+    {"zone": "RED", "icon": "🔴", "label_th": "ไม่ผ่าน", "label_en": "Must fix",
      "th": "ผิดชัดเจนตามประกาศ คู่มือ หรือข้อมูลอนุมัติ และระบบมั่นใจว่าผิด · "
            "ผลรวมเป็น \"ไม่ผ่าน\" และอยู่ในข้อความสรุปถึงนักศึกษาเสมอ",
      "en": "Clearly wrong under the announcement, the manual or the approved data, and the system is sure "

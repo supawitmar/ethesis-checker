@@ -64,6 +64,7 @@ from checker import (
     signature_box_findings,
     signature_tab_labels,
     sheet_row,
+    SHEET_NOTE_EDITED,
     sheet_staff_pending,
     sheet_undecided,
     summary_verdict,
@@ -1608,6 +1609,10 @@ async def save_to_sheet(job_id: str, request: Request):
         return JSONResponse({"error": "ไม่มีรหัสนักศึกษาในข้อมูลอนุมัติ จึงหาแถวในชีทไม่ได้",
                              "code": "no_student_id"}, status_code=400)
     row = sheet_row(report, failed, passed, staff)
+    # อัปเดต 1.32: ข้อความถึงนักศึกษาถูกแก้ด้วยมือบนหน้ารายงาน — ทุกช่องยังคิดจากคำตัดสิน (row เดิม)
+    # เพิ่มแค่เครื่องหมายในช่องข้อความสั้นถัดจาก Other (ช่องเดิม ไม่ต้องแก้สคริปต์ในชีท) · ไม่ส่งเนื้อข้อความที่แก้
+    if payload.get("summary_edited") is True:
+        row = {**row, "note": " / ".join(part for part in (row["note"], SHEET_NOTE_EDITED) if part)}
     try:
         answer = await asyncio.to_thread(_post_to_sheet, {
             "token": SHEET_WEBHOOK_TOKEN,

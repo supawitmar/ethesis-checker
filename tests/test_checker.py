@@ -6802,7 +6802,8 @@ class TheReportPageCanAlwaysReceiveStaffWording(unittest.TestCase):
         renderSummary จะเขียนทับข้อความที่เซิร์ฟเวอร์ใส่มาด้วยค่าว่าง
         """
         html = self._render(self._clean_result())
-        self.assertIn("if (text) ta.value = text;", html)
+        # อัปเดต 1.32: ยังกันค่าว่างเหมือนเดิม และเขียนเฉพาะตอนค่าเปลี่ยน (ไม่ให้เคอร์เซอร์กระโดดระหว่างแก้ข้อความ)
+        self.assertIn("if (text && ta.value !== text) ta.value = text;", html)
         self.assertIn("const fallback = box ? (box.value || '').trim() : '';", html)
 
 
