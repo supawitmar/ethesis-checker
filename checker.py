@@ -8,6 +8,7 @@ comparisons are done on a normalized form that strips combining marks and
 treats ำ as า. Section headings are detected from top-of-page lines only.
 """
 import re
+import sys
 import difflib
 import hashlib
 import struct
@@ -81,6 +82,17 @@ KEYWORD_COUNT_ZONE = rule_zone("FRONT.KEYWORD_COUNT", "YELLOW")
 # ฟอนต์ทำให้อ่านรหัส/ชื่อนักศึกษาไม่ออก = สีส้ม (เจ้าหน้าที่สั่ง ก.ย. 2569 "ถ้ามันเพี้ยนแบบนี้
 # งั้นควรใส่สีส้ม") เดิมปล่อยผ่านเป็นข้อมูลประกอบ ซึ่งไม่มีปุ่มให้กดเมื่อเปิดหน้าจริงแล้วพบว่าผิด
 FONT_UNREADABLE_ZONE = rule_zone("FORM.FONT_UNREADABLE", "ORANGE")
+# กติกาที่เจ้าหน้าที่แก้เอง (rule_overrides.Store, อัปเดต 1.31) — main.py ตั้งตอนเปิดระบบเท่านั้น
+# None = ค่าเริ่มต้นจากโค้ดทุกข้อ (เทสต์ / regress / check_i18n / smoke ไม่ผ่าน startup จึงเป็น None เสมอ)
+RULE_OVERRIDES = None
+
+
+def _report_caller_line():
+    """บรรทัดใน checker.py ที่เรียก Report.add / add_human — ข้ามชั้นที่ไม่ได้อยู่ในไฟล์นี้ (ตัวห่อของเทสต์)"""
+    frame = sys._getframe(2)
+    while frame is not None and frame.f_code.co_filename != __file__:
+        frame = frame.f_back
+    return frame.f_lineno if frame is not None else 0
 # วิธีแก้บนการ์ดสีส้มเมื่อเล่มสะกดต่างเฉพาะวรรณยุกต์/สระ/ำ แต่ระบบยืนยันไม่ได้ว่าอ่านถูก (ดู Report.add)
 GLYPH_UNREADABLE_FIX = ("ระบบอ่านตัวอักษรบางตัวจากไฟล์นี้ไม่ได้ (แสดงเป็น \ufffd) "
                         "เปิดหน้านี้ดูด้วยตา ถ้าพิมพ์ถูกต้องให้กดผ่าน")
@@ -11341,6 +11353,13 @@ class Report:
         ตอนรอยืนยันข้อความสรุปยังใช้บรรทัด "ควรเป็น" เดิม ดู issues_to_fix
         """
         rule_id = rule_id or DEFAULT_RULE_BY_PART.get(part, "FORM.REQUIRED")
+        edited = {}
+        if RULE_OVERRIDES is not None:
+            # สี / เปิด-ปิด / ถ้อยคำที่เจ้าหน้าที่แก้ของกรณีนี้ (หากรณีจากบรรทัดที่เรียก — rules_page.report_call_sites)
+            adjusted = RULE_OVERRIDES.adjust_issue(rule_id, zone, loc, found, expected, fix, _report_caller_line())
+            if adjusted is None:
+                return
+            zone, found, expected, fix, edited = adjusted
         reason = ""
         if zone == "RED" and self.marks_doubtful(getattr(found, "marks_only", False), found):
             # สะกดต่างเฉพาะวรรณยุกต์/สระบน-ล่าง/การันต์/ำ (เจ้าหน้าที่สั่ง 6 ต.ค. 2569 ให้เป็นแดง) แต่ฟอนต์ของเล่มเพี้ยน
@@ -11377,6 +11396,8 @@ class Report:
             "fail_text": fail_text,
             # เหตุที่ข้อนี้เป็นสีส้มแทนแดง (FONT_MARKS_REASON) — มีคีย์เฉพาะการ์ดที่มีเหตุผล การ์ดอื่นหน้าตาเดิม
             **({"reason": reason} if reason else {}),
+            # ข้อที่มาจากกติกาที่เจ้าหน้าที่แก้: วันที่แก้ (ป้ายเล็กบนการ์ด) + คำแปลของถ้อยคำใหม่ (อัปเดต 1.31)
+            **edited,
             **rule_reference(rule_id),
         })
 
@@ -11384,6 +11405,8 @@ class Report:
         self.info.append({"part": part, "topic": topic, "detail": detail})
 
     def add_human(self, item, why, rule_id="FRONT.APPROVAL"):
+        if RULE_OVERRIDES is not None and not RULE_OVERRIDES.human_enabled(rule_id, item, why, _report_caller_line()):
+            return
         self.human_checklist.append({"item": item, "why": why, **rule_reference(rule_id)})
 
     def verdict(self):

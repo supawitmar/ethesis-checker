@@ -34,7 +34,8 @@ def _recording_add(self, *args, **kwargs):
     caller = sys._getframe(1)
     before = {zone: len(items) for zone, items in self.zones.items()}
     result = _original_add(self, *args, **kwargs)
-    if os.path.normcase(os.path.abspath(caller.f_code.co_filename)) == _CHECKER_FILE:
+    # ข้อที่เกิดตอนเปิดกติกาที่แก้ (tests/test_rule_overrides.py) ไม่ใช่สีตั้งต้นของโค้ด — ไม่นับ
+    if checker.RULE_OVERRIDES is None and os.path.normcase(os.path.abspath(caller.f_code.co_filename)) == _CHECKER_FILE:
         for zone, items in self.zones.items():
             if len(items) > before.get(zone, 0):
                 SEEN.add((items[-1]["rule_id"], zone, caller.f_lineno))

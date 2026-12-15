@@ -25,6 +25,7 @@ from pathlib import Path
 import re
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 import pdfplumber
 from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException
@@ -71,6 +72,7 @@ from checker import (
 from ethesis_import import parse_ethesis_pdf, parse_mis_profile
 from ethesis_rules import FORM_FIELD_LABELS, FRONT_MATTER_RULES
 import release_check
+import rule_overrides
 import rules_page
 
 BASE = Path(__file__).parent
@@ -731,7 +733,191 @@ def _report_translator_js():
 def rules_view(request: Request):
     data = rules_page.rules_page_data()   # สร้างครั้งแรกที่เปิด แล้วเก็บไว้ทั้งโปรเซส
     return templates.TemplateResponse(request=request, name="rules.html", context={
-        "data": data, "counts": rules_page.counts(data), "translator_js": _report_translator_js()})
+        "data": data, "counts": rules_page.counts(data), "translator_js": _report_translator_js(),
+        "admin": _rules_admin_view(request)})
+
+
+# ---- โหมดแก้กติกา (อัปเดต 1.31) — รหัสผู้ดูแล ADMIN_PASSWORD แยกจาก APP_PASSWORD ตั้งที่เครื่องเท่านั้น ----
+# เปิดได้ชั่วคราว RULES_ADMIN_MINUTES นาที (คุกกี้เซ็นชื่อ ผูกกับรหัสผู้ดูแล — เปลี่ยนรหัส = คุกกี้เดิมใช้ไม่ได้)
+# ใส่ผิดติดกัน 3 ครั้ง = หน่วงเวลา 30 วิ แล้วเท่าตัวทุกครั้งที่ผิดต่อ (สูงสุด 15 นาที) · รหัสไม่ถูกเขียน log ที่ใด
+RULES_ADMIN_COOKIE = "ethesis_rules_admin"
+RULES_ADMIN_MINUTES = rule_overrides.ADMIN_MINUTES
+_ADMIN_FAILS = {"count": 0, "until": 0.0}
+_ADMIN_LOCK = threading.Lock()
+
+
+def _activate_rule_overrides():
+    # ตอนเปิดระบบจริง (uvicorn startup) เท่านั้น — เทสต์/smoke ไม่ผ่าน startup จึงไม่อ่านไฟล์กติกาที่แก้
+    rule_overrides.activate()
+
+
+app.router.on_startup.append(_activate_rule_overrides)
+
+
+def _admin_signature(expires):
+    secret = hashlib.sha256(rule_overrides.admin_password().encode("utf-8")).hexdigest()
+    return _session_signature(f"rules-admin.{expires}.{secret}")
+
+
+def _rules_admin_until(request):
+    """เวลาหมดอายุของโหมดแก้ (วินาที) — 0 = ยังไม่ได้เปิดโหมดแก้"""
+    if not rule_overrides.admin_password():
+        return 0
+    try:
+        expires_text, signature = (request.cookies.get(RULES_ADMIN_COOKIE) or "").split(".")
+        expires = int(expires_text)
+    except ValueError:
+        return 0
+    if not hmac.compare_digest(signature, _admin_signature(expires)) or expires <= time.time():
+        return 0
+    return expires
+
+
+def _same_origin(request):
+    origin = request.headers.get("origin")
+    return not origin or urlsplit(origin).netloc == request.headers.get("host", "")
+
+
+def _admin_error(message, status=400):
+    return JSONResponse({"ok": False, "detail": message}, status_code=status)
+
+
+def _admin_guard(request):
+    if not _same_origin(request):
+        return _admin_error("คำขอไม่ได้มาจากหน้านี้", 403)
+    if rule_overrides.current() is None:
+        return _admin_error("ระบบนี้ไม่ได้เปิดใช้กติกาที่แก้ (เปิดระบบด้วยตัวเปิดระบบตามปกติ)", 503)
+    if not _rules_admin_until(request):
+        return _admin_error("โหมดแก้หมดเวลาหรือยังไม่ได้เปิด กรุณาใส่รหัสผู้ดูแลใหม่", 401)
+    return None
+
+
+def _rules_admin_view(request):
+    store = rule_overrides.current()
+    if store is not None:
+        store.refresh(every=0)
+    view = {"configured": bool(rule_overrides.admin_password()), "available": store is not None,
+            "until": _rules_admin_until(request), "minutes": RULES_ADMIN_MINUTES,
+            "status": store.status if store else "", "problem": store.problem if store else "",
+            "dropped": list(store.dropped) if store else [], "overrides": {}, "log": [], "cases": {}}
+    if store is None:
+        return view
+    view["overrides"] = {case: {**entry, "dates": rule_overrides.date_labels(entry.get("updated"))}
+                         for case, entry in store.overrides.items()}
+    view["log"] = [{**entry, "dates": rule_overrides.date_labels(entry.get("at"))} for entry in reversed(store.log[-300:])]
+    if view["until"]:
+        # ถ้อยคำตั้งต้นที่แก้ได้ ({1} {2} …) + คำแปลตั้งต้น — ส่งเฉพาะตอนเปิดโหมดแก้ (หน้าอ่านอย่างเดียวไม่ต้องใช้)
+        view["cases"] = {case: {"kind": info["kind"], "zones": info["zones"], "variants": {
+            field: [{k: v[k] for k in ("key", "slots", "labels", "labels_en", "en")} for v in variants]
+            for field, variants in info["variants"].items()}}
+            for case, info in rule_overrides.case_table().items()}
+    return view
+
+
+async def _check_admin_password(password):
+    """None = รหัสถูก · ไม่งั้นคำตอบที่ส่งกลับ (ผิด / ต้องรอ) — ใช้ทั้งเปิดโหมดแก้และนำเข้าไฟล์"""
+    with _ADMIN_LOCK:
+        wait = _ADMIN_FAILS["until"] - time.time()
+    if wait > 0:
+        return _admin_error(f"ใส่รหัสผิดหลายครั้ง กรุณารอ {int(wait) + 1} วินาที", 429)
+    if not rule_overrides.password_matches(password):
+        await asyncio.sleep(0.5)
+        with _ADMIN_LOCK:
+            _ADMIN_FAILS["count"] += 1
+            if _ADMIN_FAILS["count"] >= 3:
+                _ADMIN_FAILS["until"] = time.time() + min(900, 30 * 2 ** (_ADMIN_FAILS["count"] - 3))
+        return _admin_error("รหัสผู้ดูแลไม่ถูกต้อง", 401)
+    with _ADMIN_LOCK:
+        _ADMIN_FAILS.update(count=0, until=0.0)
+    return None
+
+
+@app.post("/rules/admin/login")
+async def rules_admin_login(request: Request, password: str = Form("")):
+    if not _same_origin(request):
+        return _admin_error("คำขอไม่ได้มาจากหน้านี้", 403)
+    if not rule_overrides.admin_password():
+        return _admin_error("ยังไม่ได้ตั้งรหัสผู้ดูแล — เพิ่มบรรทัด ADMIN_PASSWORD=<รหัส> ในไฟล์ .env "
+                            "ของโฟลเดอร์ระบบ แล้วเปิดระบบใหม่", 503)
+    refused = await _check_admin_password(password)
+    if refused:
+        return refused
+    expires = int(time.time()) + RULES_ADMIN_MINUTES * 60
+    response = JSONResponse({"ok": True, "until": expires})
+    response.set_cookie(RULES_ADMIN_COOKIE, f"{expires}.{_admin_signature(expires)}",
+                        max_age=RULES_ADMIN_MINUTES * 60, httponly=True, secure=COOKIE_SECURE, samesite="strict")
+    return response
+
+
+@app.post("/rules/admin/logout")
+def rules_admin_logout():
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(RULES_ADMIN_COOKIE)
+    return response
+
+
+async def _admin_json(request):
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    return body if isinstance(body, dict) else {}
+
+
+@app.post("/rules/admin/case")
+async def rules_admin_case(request: Request):
+    blocked = _admin_guard(request)
+    if blocked:
+        return blocked
+    body = await _admin_json(request)
+    try:
+        entry = rule_overrides.current().set_case(str(body.get("case", "")), body.get("changes") or {}, body.get("note"))
+    except rule_overrides.OverrideError as err:
+        return _admin_error(str(err))
+    return JSONResponse({"ok": True, "entry": entry})
+
+
+@app.post("/rules/admin/reset")
+async def rules_admin_reset(request: Request):
+    blocked = _admin_guard(request)
+    if blocked:
+        return blocked
+    body = await _admin_json(request)
+    try:
+        rule_overrides.current().reset(str(body.get("case") or "") or None, body.get("note"))
+    except rule_overrides.OverrideError as err:
+        return _admin_error(str(err))
+    return JSONResponse({"ok": True})
+
+
+@app.get("/rules/admin/export")
+def rules_admin_export(request: Request):
+    blocked = _admin_guard(request)
+    if blocked:
+        return blocked
+    stamp = time.strftime("%Y%m%d-%H%M")
+    return Response(json.dumps(rule_overrides.current().document(), ensure_ascii=False, indent=1),
+                    media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="ethesis-rules-{stamp}.json"'})
+
+
+@app.post("/rules/admin/import")
+async def rules_admin_import(request: Request, file: UploadFile = File(...),
+                             password: str = Form(""), note: str = Form("")):
+    blocked = _admin_guard(request)
+    if blocked:
+        return blocked
+    refused = await _check_admin_password(password)
+    if refused:
+        return refused
+    raw = await file.read(1024 * 1024 + 1)
+    if len(raw) > 1024 * 1024:
+        return _admin_error("ไฟล์กติกาใหญ่เกิน 1 MB")
+    try:
+        count = rule_overrides.current().import_document(raw, note)
+    except rule_overrides.OverrideError as err:
+        return _admin_error(str(err))
+    return JSONResponse({"ok": True, "cases": count})
 
 
 @app.post("/parse-ethesis")
@@ -1484,8 +1670,13 @@ def result(request: Request, job_id: str):
             "<p>ระบบไม่สามารถอ่านหรือตรวจไฟล์นี้ได้ กรุณาตรวจว่าไฟล์ PDF เปิดได้ตามปกติแล้วลองใหม่</p>"
             f"<p>รหัสงาน: <code>{job_id}</code></p>"
             "<a href='/'>&larr; กลับไปตรวจใหม่</a>", status_code=500)
+    # คำแปลของถ้อยคำที่เจ้าหน้าที่แก้ (อัปเดต 1.31) — ตัวแปลของหน้ารายงานใช้ก่อนตาราง TR
+    en_overrides = {}
+    for zone_items in (job["report"].get("issues_by_zone") or {}).values():
+        for issue in zone_items:
+            en_overrides.update(issue.get("en_overrides") or {})
     return templates.TemplateResponse(request=request, name="report.html", context={
-        "report": job["report"], "zone_label": ZONE_LABEL, "job_id": job_id,
+        "report": job["report"], "zone_label": ZONE_LABEL, "job_id": job_id, "en_overrides": en_overrides,
         "pdf_name": job["pdf_name"], "student": job.get("approved") or {},
         # วันดำเนินการที่เจ้าหน้าที่กรอกไว้ตอนสั่งตรวจ — แสดงบนหัวรายงานให้เทียบกับชีทได้
         "queue_date": _date_label(job.get("queue_date")),

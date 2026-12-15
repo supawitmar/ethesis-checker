@@ -187,6 +187,9 @@ merge Pull request เข้า `main` เอง push จากเครื่�
 - Git บน Windows เตือน `LF will be replaced by CRLF` ทุกครั้ง เป็นเรื่องปกติ ไม่ต้องแก้
 - บานเบราว์เซอร์ในแอปซ่อนเมื่อ session ไม่ได้เปิดในหน้าต่างไหน → ใช้ Edge headless วัด (`--headless=new`, ต่อสคริปต์ทดสอบท้ายหน้าให้
   `fetch` ผลกลับ `http.server` บน 127.0.0.1; `--dump-dom` ได้ไฟล์ว่าง; ความกว้างต่ำกว่า ~500px ต้องฝังใน `<iframe>`)
+- กติกาที่เจ้าหน้าที่แก้ (1.31) ผูกกับรหัสกรณี `<rule_id>#<ฟังก์ชัน>.<ลำดับ rep.add ในฟังก์ชัน>` — ย้าย/เพิ่ม/ลบ `rep.add`
+  ในฟังก์ชันเดิม หรือเปลี่ยนชื่อฟังก์ชัน ทำให้ค่าที่เจ้าหน้าที่แก้ไว้ไปผูกกับกรณีอื่นหรือหลุด (หลุด = หน้ากฎเตือน "ไม่ใช้ค่าที่แก้ของกรณีนี้")
+  ถ้อยคำที่แก้ผูกกับถ้อยคำตั้งต้น — แก้ถ้อยคำในโค้ดแล้วค่าที่แก้ของถ้อยคำนั้นหลุดเช่นกัน · บอกเจ้าของใน release note เมื่อเกิด
 - เพิ่มกฎใหม่ใน `RULE_CATALOG` ต้องมี `title_en` `checks` `checks_en` ด้วย และ `rep.add` ใหม่ต้องแปลได้ทั้งประโยค —
   `tests/test_rules_page.py` ฟ้องถ้าหน้า /rules ไม่ตรงโค้ด (rule_id นอกทะเบียน · สีที่รายงานจริงใช้แต่หน้าไม่มี · ข้อความแปลไม่ได้)
 
@@ -197,6 +200,7 @@ merge Pull request เข้า `main` เอง push จากเครื่�
 | `main.py` | FastAPI: ล็อกอินรหัสเดียว (คุกกี้เซ็นชื่อ), อัปโหลด/ตรวจ, ขั้นที่ 1 `/precheck/{job}`, รายงาน, `/sheet/{job}`, `/update/*`, `/health`, เวอร์ชัน |
 | `checker.py` | ประมวลผล PDF ตามกฎกลางและสร้างผลตรวจ (`run_check`) |
 | `ethesis_rules.py` | กฎกลาง: วิธีเทียบข้อความ เกณฑ์ typo ขอบเขตการตรวจ |
+| `rule_overrides.py` | โหมดแก้กติกา (1.31): `.data/rule_overrides.json` ลงลายเซ็นด้วย `ADMIN_PASSWORD` · ผูกค่าด้วยรหัสกรณี (`case` ของ rules_page) · `main.py` เปิดใช้ตอน startup → `checker.RULE_OVERRIDES` → `Report.add`/`add_human` · route `/rules/admin/*` |
 | `rules_page.py` | หน้า "กฎและกติกาการตรวจ" (`/rules` 1.30): อ่าน `checker.py` ด้วย ast ทุก `rep.add`/`rep.add_human` → แม่แบบข้อความ + สี ต่อกับ `RULE_CATALOG` (`title_en`, `checks`, `checks_en`) · EN ใช้ `TR` ของ `report.html` (ตัดบล็อกมาใส่ `templates/rules.html`) · เทสต์ `tests/test_rules_page.py` |
 | `ethesis_import.py` | อ่านหน้า eThesis (บฑ.1/บฑ.2) มาเติมฟอร์ม |
 | `thai_text.py` | ข้อความไทยที่ใช้ร่วมกัน: รวมสระอำทุกแบบเป็น `ำ` (`fold_sara_am`) — ทั้ง `checker.py` และ `ethesis_import.py` ใช้ |

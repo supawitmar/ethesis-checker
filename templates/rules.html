@@ -110,6 +110,40 @@
   .choice b { color:var(--purple-ink); }
   .hidden { display:none !important; }
   .appver { text-align:center; color:var(--ink-3); font-size:.78rem; margin-top:26px; }
+  /* ---- อัปเดต 1.31: โหมดแก้กติกา ---- */
+  .admin-btn { background:#fff; color:var(--purple-ink); border:1px solid #e6d6f1; border-radius:99px; padding:7px 14px;
+       font-size:.82rem; font-weight:600; cursor:pointer; white-space:nowrap; }
+  .admin-btn[aria-pressed="true"] { background:var(--purple); border-color:var(--purple); color:#fff; }
+  .admin-btn:disabled { color:var(--ink-3); border-color:var(--line-2); cursor:not-allowed; }
+  .admin-box { background:var(--surface); border:1px solid #e6d6f1; border-left:4px solid var(--purple);
+       border-radius:var(--radius); box-shadow:var(--shadow); padding:14px 20px; margin:0 0 16px; font-size:.9rem; }
+  .admin-box h3 { margin:0 0 8px; font-size:.98rem; color:var(--purple-ink); }
+  .admin-box .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:6px 0; }
+  .admin-box input[type=password], .admin-box input[type=text], .edit-form input[type=text], .edit-form textarea {
+       border:1px solid var(--line-2); border-radius:8px; padding:6px 10px; font-size:.88rem; }
+  .admin-box input[type=text] { min-width:260px; }
+  .abtn { border:1px solid var(--line-2); background:#fff; border-radius:8px; padding:6px 12px; font-size:.82rem;
+       cursor:pointer; color:var(--ink); }
+  .abtn.primary { background:var(--navy); border-color:var(--navy); color:#fff; }
+  .abtn.danger { color:var(--red-ink); border-color:#f6d5d1; }
+  .warn { background:var(--red-bg); border:1px solid #f6d5d1; color:var(--red-ink); border-radius:10px; padding:8px 12px; margin:0 0 14px; font-size:.88rem; }
+  .muted { color:var(--ink-3); font-size:.82rem; }
+  .err { color:var(--red-ink); font-size:.84rem; }
+  .log { max-height:320px; overflow:auto; margin-top:6px; }
+  .log table { border-collapse:collapse; width:100%; font-size:.8rem; }
+  .log td, .log th { border-top:1px solid var(--line); padding:4px 6px; vertical-align:top; text-align:left; }
+  .edited { display:inline-block; font-size:.72rem; color:var(--purple-ink); background:var(--purple-bg);
+       border:1px solid #e6d6f1; border-radius:99px; padding:0 8px; }
+  .now { margin-top:4px; padding:4px 8px; border-radius:8px; background:var(--purple-bg); font-size:.84rem; }
+  .now .muted { margin-right:6px; }
+  .msg.off { opacity:.6; }
+  .edit-btn { margin-left:auto; }
+  .edit-form { margin-top:8px; padding:10px 12px; border:1px dashed #cdb5dd; border-radius:10px; background:#fff; font-size:.86rem; }
+  .edit-form fieldset { border:0; margin:0 0 8px; padding:0; }
+  .edit-form legend { font-weight:700; color:var(--navy); padding:0; margin-bottom:4px; }
+  .edit-form textarea { width:100%; min-height:38px; resize:vertical; }
+  .edit-form .pair { display:grid; grid-template-columns:44px 1fr; gap:4px 8px; align-items:start; margin:4px 0 8px; }
+  .edit-form .slots { font-size:.78rem; color:var(--ink-3); }
   @media (max-width:700px) { .facts, .msg dl { grid-template-columns:1fr; } .tool { top:0; position:static; } }
 </style>
 </head>
@@ -123,6 +157,8 @@
     </div>
     <div class="top-actions">
       <a class="top-new" href="/" data-th="＋ ตรวจเล่มใหม่" data-en="＋ New check">＋ ตรวจเล่มใหม่</a>
+      <button type="button" class="admin-btn" id="admin-btn" aria-pressed="false"
+              {% if not admin.configured or not admin.available %}disabled{% endif %}>✎ แก้กติกา</button>
       <button type="button" class="langbtn" id="langbtn" onclick="toggleLang()">EN</button>
       <form class="logout-form" action="/logout" method="post"><button type="submit" data-th="ออกจากระบบ" data-en="Sign out">ออกจากระบบ</button></form>
     </div>
@@ -143,6 +179,10 @@
     </div>
   </div>
 
+  {# อัปเดต 1.31: โหมดแก้กติกา — กล่องใส่รหัสผู้ดูแล / แผงจัดการ / คำเตือนไฟล์กติกา / บันทึกการเปลี่ยน (สร้างด้วยสคริปต์จาก admin-data) #}
+  <script id="admin-data" type="application/json">{{ admin | tojson }}</script>
+  <div id="admin-area"></div>
+
   <div class="tool" role="search">
     <input type="search" id="q" autocomplete="off" aria-label="ค้นหา"
            data-ph-th="ค้นหา rule_id หรือคำ เช่น FRONT.COVER, เลขหน้า, ตัวหนา"
@@ -161,7 +201,7 @@
 {% set zone_meta = {'RED': ('🔴 ไม่ผ่าน', '🔴 Must fix'), 'ORANGE': ('🟠 รอยืนยัน', '🟠 Pending confirmation'),
                     'YELLOW': ('🟡 ข้อสังเกต', '🟡 Notice'), 'STAFF': ('🟣 เจ้าหน้าที่ตรวจเอง', '🟣 Staff checks')} %}
 {% macro badge(z) %}<span class="zb {{ z }}" data-th="{{ zone_meta[z][0] }}" data-en="{{ zone_meta[z][1] }}">{{ zone_meta[z][0] }}</span>{% endmacro %}
-{% macro tpl(t) %}<span class="tpl" data-t="{{ t.text }}" data-s='[{% for s in t.slots %}{{ {"token": s.token, "th": s.th, "en": s.en} | tojson }}{{ "," if not loop.last }}{% endfor %}]'>{% for p in t.parts %}{% if p is number %}<span class="chip">‹{{ t.slots[p].th }}›</span>{% else %}{{ p }}{% endif %}{% endfor %}</span>{% endmacro %}
+{% macro tpl(t) %}<span class="tpl" data-key="{% for p in t.parts %}{% if p is number %}{{ '{' ~ (p + 1) ~ '}' }}{% else %}{{ p }}{% endif %}{% endfor %}" data-t="{{ t.text }}" data-s='[{% for s in t.slots %}{{ {"token": s.token, "th": s.th, "en": s.en} | tojson }}{{ "," if not loop.last }}{% endfor %}]'>{% for p in t.parts %}{% if p is number %}<span class="chip">‹{{ t.slots[p].th }}›</span>{% else %}{{ p }}{% endif %}{% endfor %}</span>{% endmacro %}
 {% macro alts(list) %}{% for t in list %}<span class="alt">{{ tpl(t) }}</span>{% endfor %}{% endmacro %}
 
 {% for section in data.sections %}
@@ -208,18 +248,18 @@
           </dl>
         </div>
         {% elif m.kind == 'human' %}
-        <div data-case="{{ m.case }}" class="msg STAFF" data-zones="STAFF">
+        <div data-case="{{ m.case }}" data-kind="human" class="msg STAFF" data-zones="STAFF">
           <div class="msg-head">{{ badge('STAFF') }} <span class="where">{{ alts(m.location) }}</span></div>
           <dl><dt data-th="ให้ตรวจ" data-en="To check">ให้ตรวจ</dt><dd>{{ alts(m.found) }}</dd></dl>
         </div>
         {% else %}
-        <div data-case="{{ m.case }}" class="msg {{ m.zones[0] if m.zones else '' }}" data-zones="{{ m.zones | join(' ') }}">
+        <div data-case="{{ m.case }}" data-kind="issue" class="msg {{ m.zones[0] if m.zones else '' }}" data-zones="{{ m.zones | join(' ') }}">
           <div class="msg-head">{% for z in m.zones %}{{ badge(z) }}{% endfor %}
             {% if m.location %}<span class="where">{{ alts(m.location) }}</span>{% endif %}</div>
           <dl>
-            {% if m.found %}<dt data-th="ที่พบ" data-en="Found">ที่พบ</dt><dd>{{ alts(m.found) }}</dd>{% endif %}
-            {% if m.expected %}<dt data-th="ที่ควรเป็น" data-en="Expected">ที่ควรเป็น</dt><dd>{{ alts(m.expected) }}</dd>{% endif %}
-            {% if m.fix %}<dt data-th="วิธีแก้" data-en="How to fix">วิธีแก้</dt><dd>{{ alts(m.fix) }}</dd>{% endif %}
+            {% if m.found %}<dt data-th="ที่พบ" data-en="Found">ที่พบ</dt><dd data-field="found">{{ alts(m.found) }}</dd>{% endif %}
+            {% if m.expected %}<dt data-th="ที่ควรเป็น" data-en="Expected">ที่ควรเป็น</dt><dd data-field="expected">{{ alts(m.expected) }}</dd>{% endif %}
+            {% if m.fix %}<dt data-th="วิธีแก้" data-en="How to fix">วิธีแก้</dt><dd data-field="fix">{{ alts(m.fix) }}</dd>{% endif %}
           </dl>
         </div>
         {% endif %}
@@ -276,6 +316,7 @@ function applyLang(){
   q.setAttribute('aria-label', LANG === 'en' ? 'Search' : 'ค้นหา');
   document.getElementById('langbtn').textContent = (LANG === 'en') ? 'ไทย' : 'EN';
   document.documentElement.lang = LANG;
+  if (typeof renderAdmin === 'function') renderAdmin();
   filter();
 }
 function toggleLang(){ LANG = (LANG === 'th') ? 'en' : 'th'; applyLang(); }
@@ -320,6 +361,275 @@ function indexOtherLanguage(){
   });
 }
 
+// ---- โหมดแก้กติกา (อัปเดต 1.31) — ทุกอย่างสร้างด้วย textContent ไม่ใส่ HTML จากข้อมูล ----
+var ADMIN = JSON.parse(document.getElementById('admin-data').textContent || '{}');
+var SHOW_LOGIN = false;
+var ZONE_NAMES = {RED: ['🔴 ไม่ผ่าน', '🔴 Must fix'], ORANGE: ['🟠 รอยืนยัน', '🟠 Pending confirmation'],
+                  YELLOW: ['🟡 ข้อสังเกต', '🟡 Notice']};
+var FIELD_NAMES = {found: ['ที่พบ', 'Found'], expected: ['ที่ควรเป็น', 'Expected'], fix: ['วิธีแก้', 'How to fix']};
+function L(th, en){ return LANG === 'en' ? en : th; }
+function zoneName(z){ return ZONE_NAMES[z] ? ZONE_NAMES[z][LANG === 'en' ? 1 : 0] : z; }
+function el(tag, attrs, kids){
+  var e = document.createElement(tag);
+  Object.keys(attrs || {}).forEach(function(k){
+    var v = attrs[k];
+    if (k === 'text') e.textContent = v;
+    else if (k === 'cls') e.className = v;
+    else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  });
+  (kids || []).forEach(function(c){ if (c) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+  return e;
+}
+function editing(){ return !!ADMIN.until && ADMIN.until * 1000 > Date.now(); }
+function slotText(text, labels){
+  var out = el('span');
+  String(text).split(/(\{\d+\})/).forEach(function(p){
+    var m = /^\{(\d+)\}$/.exec(p);
+    if (m) out.appendChild(el('span', {cls: 'chip', text: '‹' + (labels[Number(m[1]) - 1] || m[1]) + '›'}));
+    else if (p) out.appendChild(document.createTextNode(p));
+  });
+  return out;
+}
+function keepScroll(){ try { sessionStorage.setItem('rules-scroll', String(window.scrollY)); } catch (e) {} }
+function send(url, options, msg){
+  msg.textContent = L('กำลังบันทึก…', 'Saving…');
+  options.credentials = 'same-origin';
+  options.method = 'POST';
+  options.headers = Object.assign({'Accept': 'application/json'}, options.headers || {});
+  return fetch(url, options)
+    .then(function(r){ return r.json().catch(function(){ return {ok: false, detail: 'HTTP ' + r.status}; }); })
+    .then(function(d){
+      if (d.ok) { keepScroll(); location.reload(); }
+      else msg.textContent = d.detail || L('บันทึกไม่ได้', 'Could not save');
+    })
+    .catch(function(){ msg.textContent = L('ติดต่อระบบไม่ได้', 'Cannot reach the system'); });
+}
+function postJSON(url, body, msg){
+  return send(url, {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}, msg);
+}
+
+function decorateCards(){
+  document.querySelectorAll('.msg[data-kind]').forEach(function(card){
+    card.querySelectorAll('.adm').forEach(function(x){ x.parentNode.removeChild(x); });
+    if (card.dataset.zones0 === undefined) card.dataset.zones0 = card.dataset.zones;
+    card.dataset.zones = card.dataset.zones0;
+    card.classList.remove('off', 'RED', 'ORANGE', 'YELLOW');
+    if (card.dataset.kind === 'issue' && card.dataset.zones0) card.classList.add(card.dataset.zones0.split(' ')[0]);
+    var head = card.querySelector('.msg-head');
+    var ov = (ADMIN.overrides || {})[card.dataset.case];
+    if (ov) {
+      head.appendChild(el('span', {cls: 'edited adm',
+        text: L('✎ แก้โดยเจ้าหน้าที่ ', '✎ Edited by staff ') + ((ov.dates || {})[LANG] || '')}));
+      var lines = [];
+      if (ov.zone) {
+        card.dataset.zones = ov.zone;
+        card.classList.remove('RED', 'ORANGE', 'YELLOW');
+        card.classList.add(ov.zone);
+        var defaults = card.dataset.zones0.split(' ').filter(Boolean).map(zoneName).join(' / ');
+        lines.push([L('สีที่ใช้อยู่', 'Colour in use'), zoneName(ov.zone) + ' ' + L('(ค่าเริ่มต้น: ', '(default: ') + defaults + ')']);
+      }
+      if (ov.enabled === false) {
+        card.classList.add('off');
+        card.dataset.zones = '';
+        lines.push([L('การแจ้ง', 'Reporting'), L('ปิดอยู่ — ระบบไม่แจ้งกรณีนี้', 'Turned off — the system does not report this case')]);
+      }
+      lines.reverse().forEach(function(l){
+        head.parentNode.insertBefore(el('div', {cls: 'now adm'}, [el('span', {cls: 'muted', text: l[0] + ':'}), l[1]]), head.nextSibling);
+      });
+      var wording = ov.wording || {};
+      Object.keys(wording).forEach(function(field){
+        var dd = card.querySelector('dd[data-field="' + field + '"]');
+        if (!dd) return;
+        dd.querySelectorAll('.tpl').forEach(function(tpl){
+          var cur = wording[field][tpl.dataset.key];
+          if (!cur) return;
+          var labels = JSON.parse(tpl.dataset.s || '[]').map(function(s){ return LANG === 'en' ? s.en : s.th; });
+          tpl.parentNode.appendChild(el('div', {cls: 'now adm'},
+            [el('span', {cls: 'muted', text: L('ใช้อยู่:', 'In use:')}), slotText(LANG === 'en' ? cur.en : cur.th, labels)]));
+        });
+      });
+    }
+    if (editing() && (ADMIN.cases || {})[card.dataset.case]) {
+      head.appendChild(el('button', {type: 'button', cls: 'abtn edit-btn adm', text: L('✎ แก้กรณีนี้', '✎ Edit this case'),
+                                     onclick: function(){ openEditor(card); }}));
+    }
+  });
+}
+
+function openEditor(card){
+  var old = card.querySelector('.edit-form');
+  if (old) { old.parentNode.removeChild(old); return; }
+  var caseId = card.dataset.case, info = ADMIN.cases[caseId], ov = (ADMIN.overrides || {})[caseId] || {};
+  var form = el('form', {cls: 'edit-form'});
+  form.appendChild(el('div', {cls: 'muted', text: caseId}));
+  var zoneSel = null;
+  if (info.kind === 'issue') {
+    zoneSel = el('select', {'aria-label': L('สี', 'Colour')});
+    zoneSel.appendChild(el('option', {value: '', text: L('ค่าเริ่มต้น', 'Default') + ' (' + info.zones.map(zoneName).join(' / ') + ')'}));
+    ['RED', 'ORANGE', 'YELLOW'].forEach(function(z){
+      var o = el('option', {value: z, text: zoneName(z)});
+      if (ov.zone === z) o.selected = true;
+      zoneSel.appendChild(o);
+    });
+    form.appendChild(el('fieldset', {}, [el('legend', {text: L('สี', 'Colour')}), zoneSel]));
+  }
+  var enabled = el('input', {type: 'checkbox'});
+  enabled.checked = ov.enabled !== false;
+  form.appendChild(el('fieldset', {}, [el('legend', {text: L('การแจ้ง', 'Reporting')}),
+    el('label', {}, [enabled, ' ' + L('แจ้งกรณีนี้ (ไม่ติ๊ก = ปิดการแจ้ง)', 'Report this case (untick = turn off)')])]));
+  var inputs = [];
+  ['found', 'expected', 'fix'].forEach(function(field){
+    var variants = (info.variants || {})[field] || [];
+    if (!variants.length) return;
+    var fs = el('fieldset', {}, [el('legend', {text: FIELD_NAMES[field][LANG === 'en' ? 1 : 0]})]);
+    variants.forEach(function(v){
+      var cur = ((ov.wording || {})[field] || {})[v.key];
+      var th = el('textarea', {rows: '2', 'aria-label': 'ไทย'});
+      th.value = cur ? cur.th : v.key;
+      var en = el('textarea', {rows: '2', 'aria-label': 'English'});
+      en.value = cur ? cur.en : v.en;
+      fs.appendChild(el('div', {cls: 'muted', text: L('ค่าเริ่มต้น: ', 'Default: ') + v.key}));
+      if (v.slots) {
+        var legend = v.labels.map(function(lb, i){ return '{' + (i + 1) + '} = ‹' + (LANG === 'en' ? v.labels_en[i] : lb) + '›'; }).join(' · ');
+        fs.appendChild(el('div', {cls: 'slots', text: L('ช่องตัวแปร (ต้องคงไว้ครบ): ', 'Value slots (keep them all): ') + legend}));
+      }
+      fs.appendChild(el('div', {cls: 'pair'}, [el('span', {text: 'ไทย'}), th, el('span', {text: 'EN'}), en]));
+      inputs.push({field: field, v: v, th: th, en: en});
+    });
+    form.appendChild(fs);
+  });
+  var note = el('input', {type: 'text', maxlength: '300', placeholder: L('เหตุผลของการเปลี่ยน (ต้องกรอก)', 'Reason for the change (required)')});
+  note.style.width = '100%';
+  var msg = el('div', {cls: 'err', role: 'alert'});
+  form.appendChild(el('fieldset', {}, [el('legend', {text: L('เหตุผล', 'Reason')}), note]));
+  form.appendChild(msg);
+  var reset = el('button', {type: 'button', cls: 'abtn danger', text: L('คืนค่าเริ่มต้นกรณีนี้', 'Reset this case')});
+  reset.disabled = !(ADMIN.overrides || {})[caseId];
+  form.appendChild(el('div', {cls: 'row'}, [
+    el('button', {type: 'submit', cls: 'abtn primary', text: L('บันทึก', 'Save')}), reset,
+    el('button', {type: 'button', cls: 'abtn', text: L('ยกเลิก', 'Cancel'), onclick: function(){ form.parentNode.removeChild(form); }})]));
+  form.addEventListener('submit', function(ev){
+    ev.preventDefault();
+    var changes = {}, wording = {}, problem = '';
+    if (zoneSel && zoneSel.value) changes.zone = zoneSel.value;
+    if (!enabled.checked) changes.enabled = false;
+    inputs.forEach(function(x){
+      var th = x.th.value.trim(), en = x.en.value.trim();
+      if (th === x.v.key && en === x.v.en) return;
+      for (var i = 1; i <= x.v.slots; i++) {
+        if (th.indexOf('{' + i + '}') < 0) problem = L('ถ้อยคำไทยขาดช่อง ', 'The Thai wording is missing slot ') + '{' + i + '}';
+      }
+      (wording[x.field] = wording[x.field] || {})[x.v.key] = {th: th, en: en};
+    });
+    if (problem) { msg.textContent = problem; return; }
+    if (Object.keys(wording).length) changes.wording = wording;
+    postJSON('/rules/admin/case', {case: caseId, changes: changes, note: note.value}, msg);
+  });
+  reset.addEventListener('click', function(){ postJSON('/rules/admin/reset', {case: caseId, note: note.value}, msg); });
+  card.appendChild(form);
+  if (card.closest('details')) card.closest('details').open = true;
+}
+
+function renderAdmin(){
+  var area = document.getElementById('admin-area');
+  area.textContent = '';
+  var btn = document.getElementById('admin-btn');
+  btn.textContent = editing() ? L('🔓 โหมดแก้', '🔓 Edit mode') : L('✎ แก้กติกา', '✎ Edit rules');
+  btn.setAttribute('aria-pressed', editing() ? 'true' : 'false');
+  btn.title = !ADMIN.configured ? L('ยังไม่ได้ตั้งรหัสผู้ดูแล', 'No admin password is set') : '';
+  if (ADMIN.status === 'tampered' || ADMIN.status === 'broken') {
+    area.appendChild(el('div', {cls: 'warn', role: 'alert', text: L('⚠ ไม่ใช้ไฟล์กติกาที่แก้ ระบบใช้ค่าเริ่มต้นทั้งหมด: ',
+      '⚠ The edited rules file is not used; the system uses all defaults: ') + ADMIN.problem}));
+  }
+  if (ADMIN.status === 'no_key' && ADMIN.problem) area.appendChild(el('div', {cls: 'warn', text: ADMIN.problem}));
+  (ADMIN.dropped || []).forEach(function(d){
+    area.appendChild(el('div', {cls: 'warn', text: L('ไม่ใช้ค่าที่แก้ของกรณีนี้: ', 'This edited case is not used: ') + d}));
+  });
+  var box = el('div', {cls: 'admin-box'});
+  var show = false;
+  if (!ADMIN.configured && SHOW_LOGIN) {
+    show = true;
+    box.appendChild(el('p', {cls: 'muted', text: L(
+      'การแก้กติกาปิดอยู่ เพราะยังไม่ได้ตั้งรหัสผู้ดูแล — ผู้ดูแลระบบเพิ่มบรรทัด ADMIN_PASSWORD=<รหัส> ในไฟล์ .env ของโฟลเดอร์ระบบ แล้วเปิดระบบใหม่',
+      'Editing is off because no admin password is set. The administrator adds the line ADMIN_PASSWORD=<password> to the .env file in the system folder, then restarts the system')}));
+  } else if (SHOW_LOGIN && !editing()) {
+    show = true;
+    var pw = el('input', {type: 'password', autocomplete: 'off', 'aria-label': L('รหัสผู้ดูแล', 'Admin password')});
+    var msg = el('div', {cls: 'err', role: 'alert'});
+    var form = el('form', {}, [el('h3', {text: L('เปิดโหมดแก้กติกา', 'Turn on rule editing')}),
+      el('p', {cls: 'muted', text: L('ใส่รหัสผู้ดูแล (คนละรหัสกับรหัสเข้าระบบ) · โหมดแก้ปิดเองใน ', 'Enter the admin password (not the sign-in password). Edit mode turns itself off after ') + ADMIN.minutes + L(' นาที', ' minutes')}),
+      el('div', {cls: 'row'}, [pw, el('button', {type: 'submit', cls: 'abtn primary', text: L('เปิดโหมดแก้', 'Turn on')})]), msg]);
+    form.addEventListener('submit', function(ev){
+      ev.preventDefault();
+      send('/rules/admin/login', {headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+                                  body: new URLSearchParams({password: pw.value}).toString()}, msg);
+      pw.value = '';
+    });
+    box.appendChild(form);
+    setTimeout(function(){ pw.focus(); }, 0);
+  } else if (editing()) {
+    show = true;
+    var left = Math.max(0, Math.round((ADMIN.until * 1000 - Date.now()) / 60000));
+    var amsg = el('div', {cls: 'err', role: 'alert'});
+    var allNote = el('input', {type: 'text', maxlength: '300', placeholder: L('เหตุผล (ต้องกรอก)', 'Reason (required)')});
+    var file = el('input', {type: 'file', accept: '.json,application/json', 'aria-label': L('ไฟล์กติกา', 'Rules file')});
+    var ipw = el('input', {type: 'password', autocomplete: 'off', placeholder: L('รหัสผู้ดูแล', 'Admin password')});
+    box.appendChild(el('h3', {text: L('🔓 โหมดแก้กติกา', '🔓 Rule editing is on')}));
+    box.appendChild(el('p', {cls: 'muted', text: L('กด "✎ แก้กรณีนี้" ที่ข้อความที่ต้องการ · ค่าที่แก้มีผลกับการตรวจครั้งถัดไป (รายงานเก่าไม่เปลี่ยน) · ปิดเองในอีกประมาณ ',
+      'Press "✎ Edit this case" on a message. Changes apply to the next check (old reports do not change). Turns off in about ') + left + L(' นาที', ' minutes')}));
+    box.appendChild(el('div', {cls: 'row'}, [
+      el('a', {cls: 'abtn', href: '/rules/admin/export', text: L('⬇ ส่งออกไฟล์กติกา', '⬇ Export rules file')}),
+      el('button', {type: 'button', cls: 'abtn', text: L('ออกจากโหมดแก้', 'Turn off editing'), onclick: function(){
+        send('/rules/admin/logout', {}, amsg); }})]));
+    box.appendChild(el('div', {cls: 'row'}, [el('b', {text: L('นำเข้าไฟล์กติกา', 'Import a rules file')}), file, ipw,
+      el('button', {type: 'button', cls: 'abtn', text: L('นำเข้า', 'Import'), onclick: function(){
+        if (!file.files.length) { amsg.textContent = L('เลือกไฟล์ก่อน', 'Choose a file first'); return; }
+        var fd = new FormData();
+        fd.append('file', file.files[0]); fd.append('password', ipw.value); fd.append('note', allNote.value);
+        send('/rules/admin/import', {body: fd}, amsg);
+      }})]));
+    box.appendChild(el('div', {cls: 'row'}, [allNote,
+      el('button', {type: 'button', cls: 'abtn danger', text: L('คืนค่าเริ่มต้นทั้งหมด', 'Reset all to defaults'), onclick: function(){
+        if (!confirm(L('คืนค่าเริ่มต้นทุกกรณีที่แก้?', 'Reset every edited case to its default?'))) return;
+        postJSON('/rules/admin/reset', {note: allNote.value}, amsg);
+      }})]));
+    box.appendChild(el('p', {cls: 'muted', text: L('เหตุผลด้านบนใช้กับการนำเข้าและการคืนค่าทั้งหมด', 'The reason above is used for importing and for resetting all')}));
+    box.appendChild(amsg);
+  }
+  var edited = Object.keys(ADMIN.overrides || {}).length;
+  if (edited || (ADMIN.log || []).length) {
+    show = true;
+    box.appendChild(el('p', {text: L('กรณีที่ถูกแก้อยู่ตอนนี้: ', 'Cases edited at the moment: ') + edited}));
+    if ((ADMIN.log || []).length) {
+      var table = el('table', {}, [el('tr', {}, [L('วันที่', 'Date'), L('กรณี', 'Case'), L('รายการ', 'Item'),
+        L('ก่อน', 'Before'), L('หลัง', 'After'), L('เหตุผล', 'Reason')].map(function(h){ return el('th', {text: h}); }))]);
+      ADMIN.log.forEach(function(e){
+        var item = FIELD_NAMES[e.item] ? FIELD_NAMES[e.item][LANG === 'en' ? 1 : 0] : e.item;
+        table.appendChild(el('tr', {}, [((e.dates || {})[LANG] || '') + ' ' + String(e.at || '').slice(11, 16), e.case, item,
+          e.before, e.after, e.note].map(function(v){ return el('td', {text: String(v == null ? '' : v)}); })));
+      });
+      box.appendChild(el('details', {}, [el('summary', {text: L('บันทึกการเปลี่ยน', 'Change log') + ' (' + ADMIN.log.length + ')'}),
+        el('div', {cls: 'log'}, [table])]));
+    }
+  }
+  if (show) area.appendChild(box);
+  decorateCards();
+}
+
+document.getElementById('admin-btn').addEventListener('click', function(){
+  SHOW_LOGIN = !SHOW_LOGIN || editing();
+  renderAdmin();
+  document.getElementById('admin-area').scrollIntoView({block: 'nearest'});
+});
+setInterval(function(){ if (ADMIN.until && ADMIN.until * 1000 <= Date.now()) { keepScroll(); location.reload(); } else if (editing()) renderAdmin(); }, 60000);
+(function(){
+  try {
+    var y = sessionStorage.getItem('rules-scroll');
+    if (y !== null) { sessionStorage.removeItem('rules-scroll'); setTimeout(function(){ window.scrollTo(0, Number(y)); }, 0); }
+  } catch (e) {}
+})();
+
 document.getElementById('q').addEventListener('input', filter);
 document.querySelectorAll('.zf').forEach(function(btn){
   btn.addEventListener('click', function(){
@@ -328,6 +638,7 @@ document.querySelectorAll('.zf').forEach(function(btn){
     filter();
   });
 });
+renderAdmin();
 indexOtherLanguage();
 filter();
 </script>

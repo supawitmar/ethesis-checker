@@ -150,6 +150,9 @@
   .issue .expected { font-size:.88rem; color:var(--ink-2); }
   .issue .expected b { color:var(--navy); }
   .issue .fix { font-size:.8rem; color:var(--ink-3); margin-top:6px; }
+  /* อัปเดต 1.31: ข้อที่มาจากกติกาที่เจ้าหน้าที่แก้ — ป้ายเล็กฝั่งเจ้าหน้าที่ ไม่เข้าข้อความสรุป */
+  .issue .rule-edited { display:inline-block; font-size:.72rem; color:#5e2d7a; background:#f8f2fb;
+       border:1px solid #e6d6f1; border-radius:99px; padding:0 8px; margin:2px 0 4px; }
   /* ขั้นตอนที่ต้องไปทำต่อนอกเล่ม (เช่นยื่นขออนุมัติโครงบท) — เน้นให้เห็นว่าไม่ใช่
      คำแนะนำแก้เล่มธรรมดา ตัวลิงก์ยาวต้องตัดบรรทัดได้ ไม่ดันการ์ดให้กว้าง */
   .issue .notice { font-size:.82rem; margin-top:8px; padding:8px 10px; border-radius:8px;
@@ -490,6 +493,8 @@
     <script id="precheck-data" type="application/json">{{ (precheck or none) | tojson }}</script>
     <script id="fee-data" type="application/json">{{ (fee or none) | tojson }}</script>
     {% endif %}
+    {# อัปเดต 1.31: คำแปลของถ้อยคำที่เจ้าหน้าที่แก้ (ว่าง = ไม่มีข้อที่แก้) — นอกเงื่อนไข ต้องมีทุกรายงาน #}
+    <script id="en-overrides" type="application/json">{{ (en_overrides or {}) | tojson }}</script>
     {# เล่มที่ระบบไม่พบจุดผิดเลยก็ต้องมีกล่องสรุป ไม่งั้นเจ้าหน้าที่กดปุ่ม "ผิด" แล้ว
        ถ้อยคำไม่มีที่ไป (กล่องทั้งกล่องไม่ถูกสร้าง) #}
     {% if report.issues_by_zone.RED or report.issues_by_zone.ORANGE or report.issues_by_zone.YELLOW or report.staff_findings %}
@@ -625,6 +630,8 @@
           {# ไม่แสดงป้ายส่วนของเล่ม (ส่วนนำ/ส่วนเนื้อหา) แล้ว — การ์ดอยู่ในกลุ่มของส่วนนั้น
              อยู่แล้ว และตำแหน่งข้างล่างบอกหน้าชัดเจนกว่า บางข้อป้ายยังขัดกับชื่อกลุ่มด้วย
              (ข้อของ "บทที่ 6" ที่ต้องไปแก้ในสารบัญ ป้ายขึ้นว่า "ส่วนนำ" แต่กลุ่มคือ "สารบัญ") #}
+          {% if it.rule_edited %}<div class="rule-edited" data-th="✎ กติกาข้อนี้แก้โดยเจ้าหน้าที่ {{ it.rule_edited.th }}"
+               data-en="✎ Rule edited by staff on {{ it.rule_edited.en }}">✎ กติกาข้อนี้แก้โดยเจ้าหน้าที่ {{ it.rule_edited.th }}</div>{% endif %}
           <div class="loc">{% if it.category %}<span class="cat tr-cat">{{ it.category }}</span>{% endif %} <span class="tr-dyn">{{ it.location }}</span></div>
           <div class="found"><span class="lbl" data-th="พบ: " data-en="Found: ">พบ: </span><span class="tr-dyn">{{ it.found }}</span></div>
           {# อัปเดต 1.22.1: ตัวหนาส่วนนำ ข้อย่อยหลายบรรทัด — แยกทีละบรรทัดให้ตัวแปลเทียบทั้งบรรทัดได้ #}
@@ -793,6 +800,13 @@
 var LANG = 'th';
 // รหัสงานของหน้านี้ — ต้องไม่ผูกกับกล่องสรุป เพราะรายงานที่ไม่มีจุดผิดเลยไม่มีกล่องนั้น
 var JOB_ID = (document.body && document.body.dataset && document.body.dataset.job) || '';
+// อัปเดต 1.31: คำแปลของถ้อยคำที่เจ้าหน้าที่แก้ในหน้ากฎ {ข้อความไทยที่ใส่ค่าแล้ว: {t: แม่แบบอังกฤษ {1}…, v: ค่า}}
+var EN_OVERRIDES = (function(){
+  try {
+    var el = document.getElementById && document.getElementById('en-overrides');
+    return el ? JSON.parse(el.textContent) : {};
+  } catch (e) { return {}; }
+})();
 
 var CATMAP = {
   'สะกดผิด (typo)':'Typo / spelling', 'ขาดหาย/ไม่พบ':'Missing', 'ชื่อเรื่องไม่ตรง บฑ.1':'Title mismatch',
@@ -2317,6 +2331,15 @@ var TR = [
 function trWhole(s){
   var text = String(s == null ? '' : s).trim();
   if (!text) return text;
+  // ถ้อยคำที่เจ้าหน้าที่แก้ (อัปเดต 1.31) มาก่อนตาราง TR — ค่าในเครื่องหมายคำพูดคงเดิม ค่าอื่นแปลตามปกติ
+  var edited = (typeof EN_OVERRIDES !== 'undefined' && EN_OVERRIDES) ? EN_OVERRIDES[text] : null;
+  if (edited && Object.prototype.hasOwnProperty.call(EN_OVERRIDES, text)) {
+    return edited.t.replace(/\{(\d+)\}/g, function(_all, n){
+      var v = edited.v[Number(n) - 1];
+      if (v === undefined || v === null) return '';
+      return /^"[^"]*"$/.test(String(v).trim()) ? v : trEN(v);
+    });
+  }
   for (var i = 0; i < TR.length; i++){
     var re = new RegExp('^(?:' + TR[i][0].source + ')$', TR[i][0].flags.replace('g',''));
     var m = text.match(re);

@@ -619,7 +619,7 @@ def update_from_app():
 # หาโฟลเดอร์ระบบที่ติดตั้งไว้จากที่ตัวเปิดระบบจำไว้ + ค้นใน Desktop/Documents/Downloads (ต้องมี .env หรือ .venv
 # = ระบบที่ใช้งานจริง ไม่ใช่โฟลเดอร์ที่แตกไฟล์ทิ้งไว้) ไม่เจอ = ให้ลากโฟลเดอร์มาวาง · ปิดระบบเก่า → ติดตั้งทับ → เปิดใหม่
 SEARCH_DEPTH = 3
-SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "AppData", ".run", "dist"}
+SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "AppData", ".run", ".data", "dist"}
 
 
 def _search_roots(home=None):

@@ -31,7 +31,7 @@ DOWNLOAD_SECONDS = 120
 MAX_NOTES = 8
 INSTALLED_NAME = "installed.json"
 # ส่วนที่เป็นของเครื่องนี้ ห้ามติดตั้งทับหรือลบ (path แบบ / ตัวแรกคือโฟลเดอร์บนสุด)
-KEEP_DIRS = {".git", ".venv", "venv", ".run", "dist", "__pycache__", ".pytest_cache"}
+KEEP_DIRS = {".git", ".venv", "venv", ".run", ".data", "dist", "__pycache__", ".pytest_cache"}
 _COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
 
 
