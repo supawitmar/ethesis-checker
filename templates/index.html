@@ -10,34 +10,36 @@
 <style>
   /* ออกแบบใหม่ (ก.ย. 2569): คอลัมน์เดียวกลางจอ + แถบความพร้อม/ปุ่มตรวจเล่มปักล่างจอ
      id / name / required ทุกตัวคงเดิม สคริปต์ข้างล่างอ้างถึง ห้ามเปลี่ยน */
-  :root { --navy:#16365a; --navy-2:#23548a; --navy-3:#2f6db3; --navy-soft:#eef3fa;
-          --gold:#c9a227; --gold-soft:#fcf7e6; --gold-line:#efe1b0;
-          --bg:#f4f6fa; --surface:#ffffff; --line:#e4e9f0; --line-2:#d5dde8;
+  /* ชุดสีหลักชุดเดียวกันทุกหน้า (อัปเดต 2.0.1 น้ำเงินทองมหิดลแบบสดขึ้น · เจ้าของเลือก 17 ธ.ค. 2569)
+     ค่าต้องตรงกันทุกหน้า — tests/test_web.py ตรวจ · ทองใช้เป็นจุดเน้นเท่านั้น ตัวอักษรบนทองใช้ --gold-ink */
+  :root { --navy:#1b3f7a; --navy-2:#24529c; --navy-3:#2d66c4; --navy-soft:#eaf1fc;
+          --gold:#d4a72c; --gold-soft:#fbf4de; --gold-line:#ebd48f; --gold-ink:#2b2105;
+          --bg:#f3f6fb; --surface:#ffffff; --line:#d9e2f0; --line-2:#c9d5e8; --line-ctl:#7088b8;
           /* ข้อความตัวเล็กต้องได้ความต่างสี 4.5:1 (เกณฑ์ WCAG AA) — ink-3 เดิมได้ 3.2-3.7
              ใช้กับข้อความรองทั้งหน้า จึงเข้มขึ้นที่ค่าเดียวแล้วครบทุกจุด */
-          --ink:#16212e; --ink-2:#465567; --ink-3:#5f6d7e;
+          --ink:#16212e; --ink-2:#465567; --ink-3:#596779;
           --ok:#1a7a43; --ok-bg:#eaf7ef; --ok-line:#9fd1b1;
-          --ring:0 0 0 3px rgba(47,109,179,.22);
+          --ring:0 0 0 3px rgba(45,102,196,.75);
           --shadow-sm:0 1px 2px rgba(16,24,40,.05);
           --shadow:0 1px 2px rgba(16,24,40,.04), 0 8px 24px -12px rgba(16,24,40,.14);
           --radius:16px;
           --font:'IBM Plex Sans Thai','Noto Sans Thai','Sarabun','Segoe UI',Tahoma,sans-serif; }
   * { box-sizing:border-box; font-family:var(--font); }
   body { margin:0; color:var(--ink); font-size:15px; line-height:1.55;
-         background:linear-gradient(180deg,#e9eff8 0, var(--bg) 320px) no-repeat, var(--bg); }
+         background:linear-gradient(180deg,#e3ecfa 0, var(--bg) 320px) no-repeat, var(--bg); }
 
   /* ---- แถบบน ---- */
   .topbar { position:sticky; top:0; z-index:20; background:rgba(255,255,255,.82);
        -webkit-backdrop-filter:saturate(1.4) blur(10px); backdrop-filter:saturate(1.4) blur(10px);
-       border-bottom:1px solid var(--line); }
+       border-bottom:1px solid var(--line); box-shadow:inset 0 -2px 0 var(--gold); }
   .topbar-in { max-width:980px; margin:0 auto; padding:12px 24px; display:flex; align-items:center; gap:14px; }
   .brand-mark { flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:11px;
        font-size:1.2rem; color:#fff; background:linear-gradient(135deg,var(--navy) 0%,var(--navy-3) 100%);
-       box-shadow:0 6px 14px -6px rgba(22,54,90,.6); }
+       box-shadow:0 6px 14px -6px rgba(27,63,122,.6); }
   .brand-name { font-weight:700; font-size:1.02rem; color:var(--navy); line-height:1.2; }
   .brand-sub { font-size:.78rem; color:var(--ink-3); }
   .ver-badge { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:99px; vertical-align:2px;
-       font-size:.7rem; font-weight:600; color:var(--navy); background:#e6eef8; border:1px solid #cddcee; }
+       font-size:.7rem; font-weight:600; color:var(--gold-ink); background:var(--gold-soft); border:1px solid var(--gold-line); }
   /* ---- แถบมีอัปเดตใหม่ (เจ้าของขอ 16 ต.ค. 2569 ให้เหมือนระบบปรับเอกสาร) ---- */
   .update-bar { display:flex; align-items:center; gap:14px; margin:0 0 18px; padding:14px 18px; border-radius:var(--radius);
        background:#fff; border:1px solid var(--navy-3); box-shadow:var(--shadow); }
@@ -53,10 +55,10 @@
   .logout { margin:0 0 0 auto; }
   /* อัปเดต 1.30: ลิงก์หน้ากฎและกติกาการตรวจ อยู่หน้าปุ่มออกจากระบบ */
   .rules-link { margin-left:auto; text-decoration:none; font-size:.82rem; font-weight:600; color:var(--navy);
-       background:#fff; border:1px solid var(--line-2); border-radius:99px; padding:7px 16px; white-space:nowrap; }
-  .rules-link:hover { background:#eef3fa; }
+       background:#fff; border:1px solid var(--line-ctl); border-radius:99px; padding:7px 16px; white-space:nowrap; }
+  .rules-link:hover { background:#eaf1fc; }
   .rules-link + .logout { margin-left:0; }
-  .logout button { background:#fff; color:var(--ink-2); border:1px solid var(--line-2); border-radius:99px;
+  .logout button { background:#fff; color:var(--ink-2); border:1px solid var(--line-ctl); border-radius:99px;
        padding:7px 16px; font-size:.82rem; cursor:pointer; transition:all .15s; white-space:nowrap; }
   .logout button:hover { color:#a12626; border-color:#e8bcb7; background:#fdf6f5; }
 
@@ -80,7 +82,7 @@
   .panel-head .hint { margin:2px 0 0; }
   .step { flex:none; display:grid; place-items:center; width:30px; height:30px; border-radius:9px;
        background:var(--navy-soft); color:var(--navy); font-size:.88rem; font-weight:700;
-       border:1px solid #d6e2f1; }
+       border:1px solid #d0def5; }
   .hint { font-size:.8rem; color:var(--ink-3); margin:8px 0 0; }
   .hint b { color:var(--ink-2); }
   .tag { display:inline-block; margin-left:6px; padding:1px 8px; border-radius:99px; font-size:.7rem;
@@ -93,7 +95,7 @@
        border-radius:10px; font-size:.92rem; color:var(--ink); background-color:#fff;
        transition:border-color .15s, box-shadow .15s, background-color .15s; }
   input::placeholder, textarea::placeholder { color:#a9b3bf; }
-  input:hover, select:hover, textarea:hover { border-color:#b9c5d4; }
+  input:hover, select:hover, textarea:hover { border-color:#afc2e0; }
   input:focus, select:focus, textarea:focus { outline:none; border-color:var(--navy-3); box-shadow:var(--ring); }
   /* แถบหัวหน้า (ปักบน) กับแถบปุ่มตรวจเล่ม (ปักล่าง) บังช่องที่เพิ่งโฟกัสด้วยปุ่ม Tab —
      เบราว์เซอร์เลื่อนช่องเข้าจอแค่พอดีขอบ ซึ่งก็คือใต้แถบพอดี (วัดที่จอ 1336x771 โฟกัสทีละช่อง
@@ -151,7 +153,7 @@
   .mis-paste .hint { margin-top:6px; }
   .slot-label { font-size:.82rem; font-weight:600; color:var(--ink-2); margin-bottom:8px; }
   .drop { position:relative; display:flex; align-items:center; gap:14px; width:100%; text-align:left;
-       border:1.5px dashed #b9c7d8; background:#fafbfd; border-radius:12px; padding:16px; margin:0;
+       border:1.5px dashed #afc2e0; background:#f8fafe; border-radius:12px; padding:16px; margin:0;
        min-height:86px; cursor:pointer; transition:border-color .15s, background .15s, box-shadow .15s; }
   .drop:hover, .drop.over { border-color:var(--navy-3); background:var(--navy-soft); }
   .drop.has-file { border-style:solid; border-color:var(--ok-line); background:var(--ok-bg); }
@@ -161,7 +163,7 @@
   .drop.has-file .drop-ico { background:#d6efdf; border-color:transparent; }
   /* ไฟล์เดิมจากการถอยกลับมาแก้ไข (อัปเดต 1.13) — กล่องทั้งกล่องกดเลือกไฟล์ใหม่ได้ ป้าย "เปลี่ยนไฟล์" บอกให้เห็น */
   .change-file { display:none; flex:none; margin-left:auto; padding:5px 12px; border-radius:99px; font-size:.78rem;
-       font-weight:600; color:var(--navy); background:#fff; border:1px solid var(--line-2); white-space:nowrap; }
+       font-weight:600; color:var(--navy); background:#fff; border:1px solid var(--line-ctl); white-space:nowrap; }
   .drop.kept .change-file { display:inline-block; }
   .drop.kept:hover .change-file { background:var(--navy); border-color:var(--navy); color:#fff; }
   .drop-main { font-weight:600; font-size:.88rem; color:var(--navy); }
@@ -171,14 +173,14 @@
      required ไม่ได้ (not focusable) กดตรวจเล่มแล้วจะเงียบโดยไม่มีข้อความอะไรเลย */
   .drop input[type=file] { position:absolute; left:16px; bottom:6px;
        opacity:0; width:1px; height:1px; min-height:0; padding:0; pointer-events:none; }
-  .secondary { background:#fff; color:var(--navy); border:1px solid var(--line-2); border-radius:10px;
+  .secondary { background:#fff; color:var(--navy); border:1px solid var(--line-ctl); border-radius:10px;
        padding:9px 16px; cursor:pointer; margin-top:10px; font-weight:600; font-size:.85rem;
        box-shadow:var(--shadow-sm); transition:background .15s, color .15s, border-color .15s; }
   .secondary:hover:not(:disabled) { background:var(--navy); border-color:var(--navy); color:#fff; }
   .secondary:focus-visible { outline:none; box-shadow:var(--ring); }
   .secondary:disabled { opacity:.55; cursor:progress; }
   .import-status { font-size:.84rem; margin:16px 0 0; color:var(--ink-2); padding:10px 14px;
-       border-radius:10px; background:#f3f6fa; border:1px solid var(--line); }
+       border-radius:10px; background:#f1f5fc; border:1px solid var(--line); }
   .import-status.ok { background:var(--ok-bg); border-color:#cde8d6; color:#1f5a34; }
   .import-status.warn { background:var(--gold-soft); border-color:var(--gold-line); color:#6e5300; }
   .type-note { margin:8px 0 0; padding:8px 12px; border-radius:10px; font-size:.8rem; line-height:1.5;
@@ -202,7 +204,7 @@
   .abbr-hint { display:block; margin:4px 0 0; font-size:.76rem; line-height:1.35; color:#8c5a00; }
   .abbr-hint[hidden] { display:none; }
 
-  .committee-box { background:var(--navy-soft); border:1px solid #d6e2f1; border-radius:12px;
+  .committee-box { background:var(--navy-soft); border:1px solid #d0def5; border-radius:12px;
        padding:12px 16px; margin-top:16px; }
   .committee-head { font-size:.84rem; color:#2c3e50; margin-bottom:8px; }
   .committee-summary { display:flex; flex-wrap:wrap; gap:18px; }
@@ -225,11 +227,11 @@
   .side-title span { font-size:.78rem; font-weight:600; color:var(--ink-3); }
   .progress { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px; flex:1; min-width:0; }
   .progress li { position:relative; padding:6px 10px 6px 25px; border-radius:99px; font-size:.78rem;
-       color:var(--ink-2); background:#f1f4f8; border:1px solid var(--line); white-space:nowrap; }
+       color:var(--ink-2); background:#edf2fa; border:1px solid var(--line); white-space:nowrap; }
   .progress li::before { content:""; position:absolute; left:7px; top:50%; margin-top:-7px; width:14px; height:14px;
        border-radius:50%; border:2px solid var(--line-2); background:#fff; box-sizing:border-box; }
   .progress li { cursor:pointer; }
-  .progress li:hover { border-color:#b9c5d4; }
+  .progress li:hover { border-color:#afc2e0; }
   .progress li.done { color:#1f5a34; background:var(--ok-bg); border-color:#cde8d6; }
   .progress li.missing { color:#8c2f2f; background:#fdf0ef; border-color:#f0b9b3; }
   .progress li.missing::before { border-color:#d0605a; }
@@ -243,12 +245,12 @@
        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.5l4.5-5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/9px no-repeat; }
   .primary { flex:none; background:linear-gradient(135deg,var(--navy) 0%,var(--navy-3) 100%); color:#fff;
        border:none; border-radius:12px; padding:13px 24px; font-size:.96rem; font-weight:700; cursor:pointer;
-       box-shadow:0 12px 24px -12px rgba(22,54,90,.7); transition:filter .15s, transform .05s, box-shadow .15s; }
+       box-shadow:0 12px 24px -12px rgba(27,63,122,.7); transition:filter .15s, transform .05s, box-shadow .15s; }
   .primary:hover { filter:brightness(1.08); }
   .primary:active { transform:translateY(1px); }
   .primary:focus-visible { outline:none; box-shadow:var(--ring); }
   .final-notes { font-size:.82rem; color:var(--ink-2); line-height:1.6; padding:16px 20px;
-       background:#f8fafc; box-shadow:none; }
+       background:#f7f9fd; box-shadow:none; }
   .final-notes p { margin:0 0 8px; }
   .final-notes p:last-child { margin-bottom:0; }
   .final-notes b { color:var(--navy); }
@@ -262,7 +264,7 @@
   .overlay-card { max-width:420px; margin:22vh auto 0; background:#fff; border-radius:18px;
        padding:30px 34px; text-align:center; box-shadow:0 24px 60px -20px rgba(0,0,0,.45); }
   .spin { width:46px; height:46px; margin:0 auto 16px; border-radius:50%;
-       border:4px solid #e3e9f1; border-top-color:var(--navy); animation:sp .9s linear infinite; }
+       border:4px solid #dde6f4; border-top-color:var(--navy); animation:sp .9s linear infinite; }
   .overlay-title { font-weight:700; color:var(--navy); margin-bottom:6px; }
   #stage { font-size:.9rem; color:var(--ink-3); }
   @keyframes sp { to { transform:rotate(360deg); } }

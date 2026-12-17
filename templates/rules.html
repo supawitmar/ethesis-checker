@@ -12,34 +12,37 @@
    ภาษาอังกฤษของข้อความใช้ตัวแปลชุดเดียวกับหน้ารายงาน (main.py ตัดช่วง CATMAP … trEN ของ report.html มาใส่)
    ระยะ 2 (ให้เจ้าหน้าที่แก้กติกาเอง) ต่อยอดได้จาก rule_id ของแต่ละการ์ด #}
 <style>
-  :root { --navy:#16365a; --navy-2:#23548a; --navy-3:#2f6db3; --navy-soft:#eef3fa;
-          --bg:#f4f6fa; --surface:#ffffff; --line:#e4e9f0; --line-2:#d5dde8;
-          --ink:#16212e; --ink-2:#465567; --ink-3:#5f6d7e;
+  /* ชุดสีหลักชุดเดียวกันทุกหน้า (อัปเดต 2.0.1 น้ำเงินทองมหิดลแบบสดขึ้น · เจ้าของเลือก 17 ธ.ค. 2569)
+     ค่าต้องตรงกันทุกหน้า — tests/test_web.py ตรวจ · ทองใช้เป็นจุดเน้นเท่านั้น ตัวอักษรบนทองใช้ --gold-ink */
+  :root { --navy:#1b3f7a; --navy-2:#24529c; --navy-3:#2d66c4; --navy-soft:#eaf1fc;
+          --gold:#d4a72c; --gold-soft:#fbf4de; --gold-line:#ebd48f; --gold-ink:#2b2105;
+          --bg:#f3f6fb; --surface:#ffffff; --line:#d9e2f0; --line-2:#c9d5e8; --line-ctl:#7088b8;
+          --ink:#16212e; --ink-2:#465567; --ink-3:#596779;
           --red:#c0392b; --red-bg:#fdf1f0; --red-ink:#a5271c;
           --orange:#c77c0e; --orange-bg:#fdf5ea; --orange-ink:#9a5d06;
           --yellow:#a8870a; --yellow-bg:#fdf9e7; --yellow-ink:#836905;
           --purple:#7d3c98; --purple-bg:#f8f2fb; --purple-ink:#5e2d7a;
-          --ring:0 0 0 3px rgba(47,109,179,.22);
+          --ring:0 0 0 3px rgba(45,102,196,.75);
           --shadow:0 1px 2px rgba(16,24,40,.04), 0 8px 24px -12px rgba(16,24,40,.14);
           --radius:16px;
           --font:'IBM Plex Sans Thai','Noto Sans Thai','Sarabun','Segoe UI',Tahoma,sans-serif; }
   * { box-sizing:border-box; font-family:var(--font); }
   body { margin:0; color:var(--ink); font-size:15px; line-height:1.55;
-         background:linear-gradient(180deg,#e9eff8 0, var(--bg) 320px) no-repeat, var(--bg); }
+         background:linear-gradient(180deg,#e3ecfa 0, var(--bg) 320px) no-repeat, var(--bg); }
   .topbar { position:sticky; top:0; z-index:20; background:rgba(255,255,255,.86);
        -webkit-backdrop-filter:saturate(1.4) blur(10px); backdrop-filter:saturate(1.4) blur(10px);
-       border-bottom:1px solid var(--line); }
+       border-bottom:1px solid var(--line); box-shadow:inset 0 -2px 0 var(--gold); }
   .topbar-in { max-width:1040px; margin:0 auto; padding:12px 24px; display:flex; align-items:center; gap:14px; }
   .brand-mark { flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:11px;
        font-size:1.2rem; color:#fff; background:linear-gradient(135deg,var(--navy) 0%,var(--navy-3) 100%); }
   .brand-name { font-weight:700; font-size:1.02rem; color:var(--navy); line-height:1.2; }
   .ver-badge { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:99px; vertical-align:2px;
-       font-size:.7rem; font-weight:600; color:var(--navy); background:#e6eef8; border:1px solid #cddcee; }
+       font-size:.7rem; font-weight:600; color:var(--gold-ink); background:var(--gold-soft); border:1px solid var(--gold-line); }
   .brand-sub { font-size:.78rem; color:var(--ink-3); }
   .top-actions { margin-left:auto; display:flex; align-items:center; gap:8px; }
   .top-new { text-decoration:none; font-size:.82rem; font-weight:700; color:#fff; white-space:nowrap;
        background:linear-gradient(135deg,var(--navy) 0%,var(--navy-3) 100%); border-radius:99px; padding:7px 16px; }
-  .langbtn, .logout-form button { background:#fff; color:var(--ink-2); border:1px solid var(--line-2);
+  .langbtn, .logout-form button { background:#fff; color:var(--ink-2); border:1px solid var(--line-ctl);
        border-radius:99px; padding:7px 14px; font-size:.82rem; cursor:pointer; white-space:nowrap; }
   .langbtn { font-weight:700; color:var(--navy); min-width:52px; }
   .logout-form { margin:0; }
@@ -58,7 +61,7 @@
        display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
   .tool input { flex:1 1 260px; min-width:200px; border:1px solid var(--line-2); border-radius:10px;
        padding:8px 12px; font-size:.92rem; }
-  .zf { border:1px solid var(--line-2); background:#fff; border-radius:99px; padding:6px 12px; font-size:.8rem;
+  .zf { border:1px solid var(--line-ctl); background:#fff; border-radius:99px; padding:6px 12px; font-size:.8rem;
        cursor:pointer; color:var(--ink-2); }
   .zf[aria-pressed="true"] { background:var(--navy); border-color:var(--navy); color:#fff; }
   .tool .shown { font-size:.8rem; color:var(--ink-3); margin-left:auto; }
@@ -66,7 +69,7 @@
 
   .panel { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius);
        box-shadow:var(--shadow); padding:0 0 6px; margin:0 0 18px; overflow:hidden; }
-  .panel > h2 { margin:0; padding:12px 22px; font-size:1.05rem; color:var(--navy); background:#f3f6fa;
+  .panel > h2 { margin:0; padding:12px 22px; font-size:1.05rem; color:var(--navy); background:#f1f5fc;
        border-bottom:1px solid var(--line); display:flex; gap:10px; align-items:center; }
   .panel > h2 .count { font-size:.74rem; font-weight:700; padding:2px 10px; border-radius:99px; background:#fff;
        color:var(--ink-2); border:1px solid var(--line); }
@@ -75,7 +78,7 @@
   .panel > h2 + .rule { border-top:0; }
   .rule-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px 10px; }
   .rid { font-family:Consolas,'Courier New',monospace; font-size:.8rem; font-weight:700; color:var(--navy-2);
-       background:var(--navy-soft); border:1px solid #d3e1f5; border-radius:6px; padding:1px 7px; }
+       background:var(--navy-soft); border:1px solid #cdddf6; border-radius:6px; padding:1px 7px; }
   .rule-title { font-weight:700; font-size:1rem; }
   .zb { display:inline-block; font-size:.72rem; font-weight:700; border-radius:99px; padding:1px 9px; border:1px solid; white-space:nowrap; }
   .zb.RED { color:var(--red-ink); background:var(--red-bg); border-color:#f6d5d1; }
@@ -92,7 +95,7 @@
   details.msgs { margin:12px 0 0; }
   details.msgs > summary { cursor:pointer; font-size:.86rem; font-weight:600; color:var(--navy-2); }
   .msg { margin:10px 0 0; padding:10px 14px; border:1px solid var(--line); border-left:4px solid var(--line-2);
-       border-radius:10px; background:#fbfcfe; }
+       border-radius:10px; background:#f9fbff; }
   .msg.RED { border-left-color:var(--red); } .msg.ORANGE { border-left-color:var(--orange); }
   .msg.YELLOW { border-left-color:var(--yellow); } .msg.STAFF { border-left-color:var(--purple); }
   .msg-head { display:flex; flex-wrap:wrap; gap:6px 8px; align-items:center; font-size:.86rem; }
@@ -104,7 +107,7 @@
   .msg dd .alt { display:block; }
   .msg dd .alt + .alt { margin-top:3px; padding-top:3px; border-top:1px dashed var(--line); }
   .chip { display:inline-block; font-size:.78em; font-weight:600; color:var(--navy-2); background:var(--navy-soft);
-       border:1px dashed #a9c0de; border-radius:6px; padding:0 5px; margin:0 1px; white-space:nowrap; }
+       border:1px dashed #9db8e3; border-radius:6px; padding:0 5px; margin:0 1px; white-space:nowrap; }
   .none { color:var(--ink-3); font-size:.86rem; margin-top:8px; }
   .choice { margin:4px 0 0; }
   .choice b { color:var(--purple-ink); }
@@ -122,7 +125,7 @@
   .admin-box input[type=password], .admin-box input[type=text], .edit-form input[type=text], .edit-form textarea {
        border:1px solid var(--line-2); border-radius:8px; padding:6px 10px; font-size:.88rem; }
   .admin-box input[type=text] { min-width:260px; }
-  .abtn { border:1px solid var(--line-2); background:#fff; border-radius:8px; padding:6px 12px; font-size:.82rem;
+  .abtn { border:1px solid var(--line-ctl); background:#fff; border-radius:8px; padding:6px 12px; font-size:.82rem;
        cursor:pointer; color:var(--ink); }
   .abtn.primary { background:var(--navy); border-color:var(--navy); color:#fff; }
   .abtn.danger { color:var(--red-ink); border-color:#f6d5d1; }

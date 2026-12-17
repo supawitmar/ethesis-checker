@@ -10,48 +10,50 @@
 <style>
   /* ออกแบบใหม่ (ก.ย. 2569) ชุดเดียวกับหน้าอัปโหลด: แถบบนบาง · คอลัมน์เดียว 980px · การ์ดแยกทีละส่วน
      คลาสของส่วนประกอบ (issue / hc / sf / pf / copy-* / vf-* / cat-*) และ id ทุกตัวคงเดิม สคริปต์อ้างถึง */
-  :root { --navy:#16365a; --navy-2:#23548a; --navy-3:#2f6db3; --navy-soft:#eef3fa;
-          --gold:#c9a227; --gold-soft:#fcf7e6; --gold-line:#efe1b0;
-          --bg:#f4f6fa; --surface:#ffffff; --line:#e4e9f0; --line-2:#d5dde8;
+  /* ชุดสีหลักชุดเดียวกันทุกหน้า (อัปเดต 2.0.1 น้ำเงินทองมหิดลแบบสดขึ้น · เจ้าของเลือก 17 ธ.ค. 2569)
+     ค่าต้องตรงกันทุกหน้า — tests/test_web.py ตรวจ · ทองใช้เป็นจุดเน้นเท่านั้น ตัวอักษรบนทองใช้ --gold-ink */
+  :root { --navy:#1b3f7a; --navy-2:#24529c; --navy-3:#2d66c4; --navy-soft:#eaf1fc;
+          --gold:#d4a72c; --gold-soft:#fbf4de; --gold-line:#ebd48f; --gold-ink:#2b2105;
+          --bg:#f3f6fb; --surface:#ffffff; --line:#d9e2f0; --line-2:#c9d5e8; --line-ctl:#7088b8;
           /* ข้อความตัวเล็กต้องได้ความต่างสี 4.5:1 (เกณฑ์ WCAG AA) — ink-3 เดิมได้ 3.2-3.7
              ใช้กับข้อความรองทั้งหน้า จึงเข้มขึ้นที่ค่าเดียวแล้วครบทุกจุด */
           /* -ink ของส้ม/เหลืองไว้ให้ป้ายตัวเล็ก (ตัวเลขใหญ่กับขอบบนยังใช้สีสดเดิมได้ เกณฑ์ตัวใหญ่คือ 3:1)
              เขียวเข้มขึ้นเพราะบนพื้นเขียวอ่อนของป้าย "ตรงทุกหน้า" เดิมได้ 4.28 */
-          --ink:#16212e; --ink-2:#465567; --ink-3:#5f6d7e;
+          --ink:#16212e; --ink-2:#465567; --ink-3:#596779;
           --ok:#1a7a43; --ok-bg:#eaf7ef;
           --red:#c0392b; --red-bg:#fdf1f0; --orange:#c77c0e; --orange-bg:#fdf5ea; --orange-ink:#a8640a;
           --yellow:#a8870a; --yellow-bg:#fdf9e7; --yellow-ink:#8a6d00; --green:#1a7a43; --green-bg:#eaf7ef;
           --purple:#7d3c98; --purple-bg:#f8f2fb;
-          --ring:0 0 0 3px rgba(47,109,179,.22);
+          --ring:0 0 0 3px rgba(45,102,196,.75);
           --shadow-sm:0 1px 2px rgba(16,24,40,.05);
           --shadow:0 1px 2px rgba(16,24,40,.04), 0 8px 24px -12px rgba(16,24,40,.14);
           --radius:16px;
           --font:'IBM Plex Sans Thai','Noto Sans Thai','Sarabun','Segoe UI',Tahoma,sans-serif; }
   * { box-sizing:border-box; font-family:var(--font); }
   body { margin:0; color:var(--ink); font-size:15px; line-height:1.55;
-         background:linear-gradient(180deg,#e9eff8 0, var(--bg) 320px) no-repeat, var(--bg); }
+         background:linear-gradient(180deg,#e3ecfa 0, var(--bg) 320px) no-repeat, var(--bg); }
 
   /* ---- แถบบน ---- */
   .topbar { position:sticky; top:0; z-index:20; background:rgba(255,255,255,.82);
        -webkit-backdrop-filter:saturate(1.4) blur(10px); backdrop-filter:saturate(1.4) blur(10px);
-       border-bottom:1px solid var(--line); }
+       border-bottom:1px solid var(--line); box-shadow:inset 0 -2px 0 var(--gold); }
   .topbar-in { max-width:980px; margin:0 auto; padding:12px 24px; display:flex; align-items:center; gap:14px; }
   .brand-mark { flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:11px;
        font-size:1.2rem; color:#fff; background:linear-gradient(135deg,var(--navy) 0%,var(--navy-3) 100%);
-       box-shadow:0 6px 14px -6px rgba(22,54,90,.6); }
+       box-shadow:0 6px 14px -6px rgba(27,63,122,.6); }
   .brand-name { font-weight:700; font-size:1.02rem; color:var(--navy); line-height:1.2; }
   .ver-badge { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:99px; vertical-align:2px;
-       font-size:.7rem; font-weight:600; color:var(--navy); background:#e6eef8; border:1px solid #cddcee; }
+       font-size:.7rem; font-weight:600; color:var(--gold-ink); background:var(--gold-soft); border:1px solid var(--gold-line); }
   .brand-sub { font-size:.78rem; color:var(--ink-3); }
   .top-actions { margin-left:auto; display:flex; align-items:center; gap:8px; }
   .top-new { text-decoration:none; font-size:.82rem; font-weight:700; color:#fff; white-space:nowrap;
        background:linear-gradient(135deg,var(--navy) 0%,var(--navy-3) 100%); border-radius:99px; padding:7px 16px;
-       box-shadow:0 6px 14px -8px rgba(22,54,90,.7); }
+       box-shadow:0 6px 14px -8px rgba(27,63,122,.7); }
   .top-new:hover { filter:brightness(1.08); }
-  .langbtn, .logout-form button { background:#fff; color:var(--ink-2); border:1px solid var(--line-2);
+  .langbtn, .logout-form button { background:#fff; color:var(--ink-2); border:1px solid var(--line-ctl);
        border-radius:99px; padding:7px 14px; font-size:.82rem; cursor:pointer; white-space:nowrap; transition:all .15s; }
   .langbtn { font-weight:700; color:var(--navy); min-width:52px; }
-  .langbtn:hover { background:var(--navy-soft); border-color:#b9c7d8; }
+  .langbtn:hover { background:var(--navy-soft); border-color:var(--navy-3); }
   .logout-form { margin:0; }
   .logout-form button:hover { color:#a12626; border-color:#e8bcb7; background:#fdf6f5; }
   .top-new:focus-visible, .langbtn:focus-visible, .logout-form button:focus-visible { outline:none; box-shadow:var(--ring); }
@@ -85,8 +87,8 @@
   .sig-items input { margin-top:3px; flex:none; accent-color:#a12626; }
   .stu .book-open { display:inline-flex; align-items:center; gap:4px; margin-left:10px; padding:4px 12px;
        border-radius:99px; font-size:.8rem; font-weight:600; color:var(--navy); text-decoration:none; white-space:nowrap;
-       background:var(--navy-soft); border:1px solid #d6e2f1; transition:background .15s, border-color .15s; }
-  .stu .book-open:hover { background:#e2ebf7; border-color:#b9cbe3; }
+       background:var(--navy-soft); border:1px solid var(--line-ctl); transition:background .15s, border-color .15s; }
+  .stu .book-open:hover { background:#dce8fa; border-color:var(--navy-3); }
   .stu .book-open:focus-visible { outline:none; box-shadow:var(--ring); }
   .verdict-bar { display:flex; align-items:center; gap:16px 18px; flex-wrap:wrap;
        margin-top:20px; padding-top:20px; border-top:1px solid var(--line); }
@@ -112,8 +114,8 @@
 
   /* ---- หัวข้อของแต่ละการ์ด: แถบสีตามเรื่อง (เจ้าหน้าที่ขอ ก.ย. 2569 "หัวข้อการ์ดต่างๆ มีการใช้สีมาช่วย") ----
      แต่ละการ์ดตั้งตัวแปรสีของตัวเอง (tone-*) หัวการ์ดใช้ตัวแปรชุดนั้น */
-  .panel { --tone-bg:#f3f6fa; --tone-ink:var(--navy); --tone-line:var(--line); --tone-dot:var(--navy-3); }
-  .tone-blue   { --tone-bg:#edf3fc; --tone-ink:#1d4f91; --tone-line:#d3e1f5; --tone-dot:#2f6db3; }
+  .panel { --tone-bg:#f1f5fc; --tone-ink:var(--navy); --tone-line:var(--line); --tone-dot:var(--navy-3); }
+  .tone-blue   { --tone-bg:#eaf1fc; --tone-ink:#1b4c9a; --tone-line:#cdddf6; --tone-dot:#2d66c4; }
   .tone-purple { --tone-bg:#f5eefa; --tone-ink:#5e2d7a; --tone-line:#e6d6f1; --tone-dot:#8e44ad; }
   .tone-lavender { --tone-bg:#f8f4fc; --tone-ink:#6b4a86; --tone-line:#ece2f5; --tone-dot:#a47fc4; }
   .tone-teal   { --tone-bg:#eaf6f6; --tone-ink:#1d6667; --tone-line:#cde8e8; --tone-dot:#2a9d9f; }
@@ -143,8 +145,8 @@
   .issue.YELLOW .bar { background:var(--yellow); }
   .issue .in { padding:14px 18px; }
   .issue .loc { font-size:.78rem; font-weight:700; color:var(--ink-2); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-  .issue .loc .part { background:rgba(22,54,90,.07); border-radius:6px; padding:1px 8px; font-weight:600; }
-  .issue .loc .cat { background:#fff; border:1px solid rgba(22,54,90,.14); border-radius:99px;
+  .issue .loc .part { background:rgba(27,63,122,.07); border-radius:6px; padding:1px 8px; font-weight:600; }
+  .issue .loc .cat { background:#fff; border:1px solid rgba(27,63,122,.14); border-radius:99px;
        padding:1px 10px; font-weight:600; font-size:.72rem; color:#5a4a70; }
   .issue .found { font-size:.96rem; margin:8px 0 3px; font-weight:600; color:var(--ink); }
   .issue .expected { font-size:.88rem; color:var(--ink-2); }
@@ -172,7 +174,7 @@
   .rule-source { font-size:.76rem; color:#617184; margin-top:8px; padding-top:8px; border-top:1px dashed rgba(60,80,100,.18); }
   .rule-source b { color:var(--navy); }
   .rule-source ul { margin:3px 0 0; padding-left:19px; }
-  .empty { color:var(--ink-3); font-size:.86rem; background:#f8fafc; border:1px dashed var(--line-2);
+  .empty { color:var(--ink-3); font-size:.86rem; background:#f7f9fd; border:1px dashed var(--line-2);
        border-radius:12px; padding:14px 18px; }
 
   /* กลุ่มตามส่วนของเล่ม (กดเปิดดูรายละเอียด) */
@@ -180,12 +182,12 @@
   .cat-sum { display:flex; align-items:center; gap:10px; flex-wrap:wrap; cursor:pointer; font-weight:700; font-size:.9rem;
        padding:12px 18px; list-style:none; user-select:none; color:var(--ink); transition:background .15s; }
   .cat-sum::-webkit-details-marker { display:none; }
-  .cat-sum:hover { background:#f6f8fb; }
+  .cat-sum:hover { background:#f3f7fd; }
   .cat-group[open] > .cat-sum { border-bottom:1px solid var(--line); }
   .cat-name { flex:1; min-width:150px; }
   .cat-arrow { font-size:.8rem; transition:transform .15s; color:var(--ink-3); }
   details[open] > .cat-sum .cat-arrow { transform:rotate(90deg); }
-  .cat-n { font-size:.72rem; font-weight:600; background:#f1f4f8; color:var(--ink-2); padding:2px 10px; border-radius:99px; }
+  .cat-n { font-size:.72rem; font-weight:600; background:#edf2fa; color:var(--ink-2); padding:2px 10px; border-radius:99px; }
   .cat-group .issue { margin:0; border-width:1px 0 0; border-top-color:#eef1f5; border-radius:0; box-shadow:none; }
   .cat-group .issue:first-of-type { border-top-width:0; }
   /* ในกลุ่มมีแถบสีที่หัวการ์ดโซนอยู่แล้ว แถบของแต่ละข้อจึงเหลือไว้บอก "ผลที่เจ้าหน้าที่กด" เท่านั้น */
@@ -246,7 +248,7 @@
 
   .cmt-btn { border:none; background:transparent; color:var(--ink-3); font-size:.78rem; cursor:pointer;
        padding:4px 8px; border-radius:8px; margin-top:6px; }
-  .cmt-btn:hover { background:rgba(22,54,90,.06); color:var(--navy); }
+  .cmt-btn:hover { background:rgba(27,63,122,.06); color:var(--navy); }
   .note-editor { display:none; margin-top:8px; }
   .note-editor.open { display:block; }
   .note-editor textarea { width:100%; border:1px solid var(--line-2); border-radius:10px; padding:9px 12px;
@@ -266,7 +268,7 @@
        font-weight:700; font-size:.88rem; color:var(--navy); padding:12px 18px; list-style:none; user-select:none;
        transition:background .15s; }
   .vf-topic::-webkit-details-marker { display:none; }
-  .vf-topic:hover { background:#f6f8fb; }
+  .vf-topic:hover { background:#f3f7fd; }
   .vf-topic.fail { box-shadow:inset 4px 0 0 var(--red); }
   .vf-topic.pending { box-shadow:inset 4px 0 0 var(--orange); }
   .vf-topic.notice { box-shadow:inset 4px 0 0 var(--yellow); }
@@ -274,7 +276,7 @@
   .vf-topic-name { flex:1; min-width:150px; }
   .vf-arrow { font-size:.8rem; transition:transform .15s; color:var(--ink-3); }
   details[open] > .vf-topic .vf-arrow { transform:rotate(90deg); }
-  .vf-count { font-size:.72rem; font-weight:600; color:var(--ink-3); background:#f1f4f8; padding:2px 10px; border-radius:99px; }
+  .vf-count { font-size:.72rem; font-weight:600; color:var(--ink-3); background:#edf2fa; padding:2px 10px; border-radius:99px; }
   .vf-row { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; padding:8px 18px 8px 36px;
        border-top:1px solid #eef1f5; font-size:.86rem; }
   .vf-loc { min-width:220px; color:#3d4c5e; }
@@ -293,15 +295,15 @@
 
   /* ---- ข้อความผลการบันทึกลงชีท ---- */
   .sheet-msg { margin:10px 0 0; padding:8px 12px; border-radius:var(--radius);
-               font-size:.92rem; border:1px solid #cdd8e6; background:#fff; color:var(--ink-2); }
+               font-size:.92rem; border:1px solid #c8d6ec; background:#fff; color:var(--ink-2); }
   .sheet-msg.ok { color:#1f5a34; background:var(--ok-bg); border-color:#cde8d6; }
   .sheet-msg.err { color:#8c2f2f; background:#fdf0ef; border-color:#f0b9b3; }
   @media print { .sheet-msg { display:none; } }
 
   /* ---- กล่องข้อความสรุป (คัดลอกได้) ---- */
-  .copybox { background:#fff; border:1px solid #cdd8e6; border-radius:var(--radius); margin:16px 0 0; overflow:hidden;
+  .copybox { background:#fff; border:1px solid #c8d6ec; border-radius:var(--radius); margin:16px 0 0; overflow:hidden;
        box-shadow:var(--shadow); }
-  .copybox .copy-sum { border-bottom:1px solid #d3e1f1; }
+  .copybox .copy-sum { border-bottom:1px solid #cddcf3; }
   .copy-sum { display:flex; align-items:center; gap:12px; flex-wrap:wrap; cursor:pointer; background:var(--navy-soft);
        font-weight:700; font-size:.95rem; color:var(--navy); padding:14px 20px; list-style:none; user-select:none; }
   .copy-sum::-webkit-details-marker { display:none; }
@@ -310,7 +312,7 @@
   .copy-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:6px; margin-left:auto; }
   .copy-btn { margin-left:auto; border:none; color:#fff; border-radius:99px; padding:7px 12px; font-size:.8rem;
        font-weight:700; cursor:pointer; background:linear-gradient(135deg,var(--navy) 0%,var(--navy-3) 100%);
-       box-shadow:0 6px 14px -8px rgba(22,54,90,.7); transition:filter .15s; }
+       box-shadow:0 6px 14px -8px rgba(27,63,122,.7); transition:filter .15s; }
   .copy-btn:hover { filter:brightness(1.08); }
   .copy-btn:focus-visible { outline:none; box-shadow:var(--ring); }
   /* ---- ปุ่มบันทึกผลการตรวจ (อยู่ติดปุ่มคัดลอก) ---- */
@@ -334,23 +336,23 @@
   @media print { .req-btn { display:none; } }
   /* อัปเดต 1.32: แก้ข้อความถึงนักศึกษาก่อนบันทึก — ปุ่มขาวขอบน้ำเงิน · ยังตัดสินไม่ครบ = จาง (aria-disabled กดแล้วบอกเหตุ) */
   .edit-btn { border:none; border-radius:99px; padding:7px 12px; font-size:.8rem; font-weight:700; cursor:pointer;
-       color:var(--navy); background:#fff; box-shadow:inset 0 0 0 1.5px #9fb3cc; }
-  .edit-btn:hover { background:#f2f6fb; }
-  .edit-btn.on { color:#fff; background:#2f5d8a; box-shadow:none; }
+       color:var(--navy); background:#fff; box-shadow:inset 0 0 0 1.5px var(--line-ctl); }
+  .edit-btn:hover { background:#eef3fc; }
+  .edit-btn.on { color:#fff; background:#24529c; box-shadow:none; }
   .edit-btn[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
   .edit-btn:focus-visible { outline:none; box-shadow:var(--ring); }
   .copy-actions > button { margin-left:0; }
-  .edit-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:8px 14px; border-top:1px solid #dbe4ee;
-       font-size:.8rem; color:#33404f; background:#f7f9fc; }
+  .edit-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:8px 14px; border-top:1px solid #d9e2f0;
+       font-size:.8rem; color:#33404f; background:#f5f8fd; }
   .edit-bar[hidden] { display:none; }
   .edit-badge { font-weight:700; color:#6b21a8; background:#f3e8ff; border-radius:99px; padding:2px 10px; }
-  .edit-reset { border:none; background:none; color:#1d4f86; font-weight:700; font-size:.8rem; cursor:pointer; padding:2px 4px; }
+  .edit-reset { border:none; background:none; color:#1f4c94; font-weight:700; font-size:.8rem; cursor:pointer; padding:2px 4px; }
   .edit-reset:hover { text-decoration:underline; }
   .edit-warn { color:#8a4b08; }
   .edit-note { color:#33404f; }
-  .copy-text.editing { background:#fff; box-shadow:inset 0 0 0 2px #9fb3cc; }
+  .copy-text.editing { background:#fff; box-shadow:inset 0 0 0 2px var(--line-ctl); }
   @media print { .edit-bar { display:none !important; } }
-  .copy-text { width:100%; box-sizing:border-box; border:none; border-top:1px solid #dbe4ee; padding:16px 20px;
+  .copy-text { width:100%; box-sizing:border-box; border:none; border-top:1px solid #d9e2f0; padding:16px 20px;
        font:0.86rem/1.65 var(--font); resize:vertical; min-height:160px; background:#fbfdff; color:#22303f; white-space:pre; }
   .copy-text:focus { outline:none; background:#fff; }
   .copy-print { display:none; }
@@ -370,10 +372,10 @@
   .btn { text-decoration:none; font-size:.92rem; font-weight:600; padding:11px 22px; border-radius:11px; cursor:pointer;
        border:none; transition:filter .15s, background .15s, color .15s, box-shadow .15s; }
   .btn.primary { color:#fff; background:linear-gradient(135deg,var(--navy) 0%,var(--navy-3) 100%);
-       box-shadow:0 10px 22px -10px rgba(22,54,90,.65); }
+       box-shadow:0 10px 22px -10px rgba(27,63,122,.65); }
   .btn.primary:hover { filter:brightness(1.08); }
-  .btn.ghost { background:#fff; color:var(--navy); border:1.5px solid var(--line-2); }
-  .btn.ghost:hover { background:var(--navy-soft); border-color:#b9c7d8; }
+  .btn.ghost { background:#fff; color:var(--navy); border:1.5px solid var(--line-ctl); }
+  .btn.ghost:hover { background:var(--navy-soft); border-color:var(--navy-3); }
   .btn:focus-visible { outline:none; box-shadow:var(--ring); }
 
   @media print {
@@ -432,6 +434,15 @@
     .body > :not(.copybox) { display:none !important; }
     .copy-actions, .copy-hint, .copy-error { display:none !important; }
     .appver { display:none !important; }   /* บรรทัดเวอร์ชันระบบท้ายหน้า */
+  }
+  /* อัปเดต 2.0.1: สีหน้าจอเปลี่ยน แต่รายงานที่พิมพ์ต้องเหมือนเดิม (เจ้าของกำหนด) — คืนค่าสีเดิมเฉพาะตอนพิมพ์
+     ส่วนที่ขึ้นบนกระดาษคือหัวรายงาน การ์ดผล และกล่องข้อความสรุป (ดูชุด @media print ด้านบน) */
+  @media print {
+    :root { --navy:#16365a; --navy-2:#23548a; --navy-3:#2f6db3; --navy-soft:#eef3fa;
+            --gold:#c9a227; --gold-soft:#fcf7e6; --gold-line:#efe1b0;
+            --bg:#f4f6fa; --line:#e4e9f0; --line-2:#d5dde8; --ink-3:#5f6d7e; }
+    .copybox { border-color:#cdd8e6; }
+    .copybox .copy-sum { border-bottom-color:#d3e1f1; }
   }
 </style>
 </head>

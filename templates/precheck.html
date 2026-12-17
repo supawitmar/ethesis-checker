@@ -22,30 +22,33 @@
     - ค่าปรับคิดจากแบบฟอร์ม (checker.late_fee) หน้ารายงานเลือกถ้อยคำค่าปรับให้เอง
     คำตอบเก็บกับงาน (POST /precheck) หน้ารายงานตั้งค่าให้ตามนี้ และยังแก้ได้ -#}
 <style>
-  :root { --navy:#16365a; --navy-2:#23548a; --navy-3:#2f6db3; --navy-soft:#eef3fa;
-          --bg:#f4f6fa; --surface:#ffffff; --line:#e4e9f0; --line-2:#d5dde8;
-          --ink:#16212e; --ink-2:#465567; --ink-3:#5f6d7e;
+  /* ชุดสีหลักชุดเดียวกันทุกหน้า (อัปเดต 2.0.1 น้ำเงินทองมหิดลแบบสดขึ้น · เจ้าของเลือก 17 ธ.ค. 2569)
+     ค่าต้องตรงกันทุกหน้า — tests/test_web.py ตรวจ · ทองใช้เป็นจุดเน้นเท่านั้น ตัวอักษรบนทองใช้ --gold-ink */
+  :root { --navy:#1b3f7a; --navy-2:#24529c; --navy-3:#2d66c4; --navy-soft:#eaf1fc;
+          --gold:#d4a72c; --gold-soft:#fbf4de; --gold-line:#ebd48f; --gold-ink:#2b2105;
+          --bg:#f3f6fb; --surface:#ffffff; --line:#d9e2f0; --line-2:#c9d5e8; --line-ctl:#7088b8;
+          --ink:#16212e; --ink-2:#465567; --ink-3:#596779;
           --ok:#1a7a43; --ok-bg:#eaf7ef; --ok-line:#9fd1b1;
           --bad:#a12626; --bad-bg:#fdf1f0; --bad-line:#eab6b0; --bad-hover:#7f1d1d;
-          --ring:0 0 0 3px rgba(47,109,179,.22);
+          --ring:0 0 0 3px rgba(45,102,196,.75);
           --shadow:0 1px 2px rgba(16,24,40,.04), 0 8px 24px -12px rgba(16,24,40,.14);
           --radius:16px;
           --font:'IBM Plex Sans Thai','Noto Sans Thai','Sarabun','Segoe UI',Tahoma,sans-serif; }
   * { box-sizing:border-box; font-family:var(--font); }
   body { margin:0; color:var(--ink); font-size:15px; line-height:1.55;
-         background:linear-gradient(180deg,#e9eff8 0, var(--bg) 320px) no-repeat, var(--bg); }
+         background:linear-gradient(180deg,#e3ecfa 0, var(--bg) 320px) no-repeat, var(--bg); }
   .topbar { position:sticky; top:0; z-index:20; background:rgba(255,255,255,.88);
        -webkit-backdrop-filter:saturate(1.4) blur(10px); backdrop-filter:saturate(1.4) blur(10px);
-       border-bottom:1px solid var(--line); }
+       border-bottom:1px solid var(--line); box-shadow:inset 0 -2px 0 var(--gold); }
   .topbar-in { max-width:1180px; margin:0 auto; padding:12px 24px; display:flex; align-items:center; gap:14px; }
   .brand-mark { flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:11px;
        font-size:1.2rem; color:#fff; background:linear-gradient(135deg,var(--navy) 0%,var(--navy-3) 100%); }
   .brand-name { font-weight:700; font-size:1.02rem; color:var(--navy); line-height:1.2; }
   .brand-sub { font-size:.78rem; color:var(--ink-3); }
   .ver-badge { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:99px; vertical-align:2px;
-       font-size:.7rem; font-weight:600; color:var(--navy); background:#e6eef8; border:1px solid #cddcee; }
+       font-size:.7rem; font-weight:600; color:var(--gold-ink); background:var(--gold-soft); border:1px solid var(--gold-line); }
   .bg-status { margin-left:auto; font-size:.8rem; color:var(--ink-2); background:var(--navy-soft);
-       border:1px solid #cddcee; border-radius:99px; padding:5px 12px; max-width:48%; overflow:hidden;
+       border:1px solid #c7d8f2; border-radius:99px; padding:5px 12px; max-width:48%; overflow:hidden;
        text-overflow:ellipsis; white-space:nowrap; }
   .bg-status.done { color:var(--ok); background:var(--ok-bg); border-color:var(--ok-line); }
 
@@ -67,7 +70,7 @@
   .sig-page[hidden] { display:none; }
   /* ปุ่มสลับหน้าลงนาม (เจ้าของสั่ง 20 ต.ค. 2569) — ช่องดูภาพช่องเดียว */
   .sig-tabs { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; }
-  .sig-tab { border:1px solid var(--line-2); background:#fff; color:var(--ink-2); border-radius:99px;
+  .sig-tab { border:1px solid var(--line-ctl); background:#fff; color:var(--ink-2); border-radius:99px;
        padding:7px 14px; font-size:.86rem; font-weight:600; cursor:pointer; }
   .sig-tab:hover { background:var(--navy-soft); }
   .sig-tab[aria-selected="true"] { color:#fff; background:var(--navy-2); border-color:var(--navy-2); }
@@ -77,7 +80,7 @@
   .sig-bar figcaption { flex:1; min-width:120px; }
   /* ซูมภาพหน้าลงนาม (เจ้าของขอ 19 ต.ค. 2569) — ภาพเลื่อนดูในกรอบของตัวเอง ไม่ล้นหน้าจอ */
   .zoom { display:flex; align-items:center; gap:4px; }
-  .zoom button, .zoom a { border:1px solid var(--line-2); background:#fff; color:var(--ink-2); border-radius:8px;
+  .zoom button, .zoom a { border:1px solid var(--line-ctl); background:#fff; color:var(--ink-2); border-radius:8px;
        min-width:32px; height:30px; padding:0 8px; font-size:.82rem; font-weight:600; cursor:pointer;
        display:inline-flex; align-items:center; justify-content:center; text-decoration:none; }
   .zoom button:hover, .zoom a:hover { background:var(--navy-soft); }
@@ -92,7 +95,7 @@
   /* ระหว่างรอภาพ (ระบบวาดภาพจากไฟล์ทีละหน้า ใช้เวลาสักครู่) แสดงกรอบขนาดหน้า A4 พร้อมบอกว่ากำลังโหลด */
   /* ต่ำกว่า 100% ภาพอยู่กลางกรอบ (อัปเดต 1.22) — กว้างเกินกรอบ margin auto เป็น 0 เอง */
   .frame { position:relative; width:100%; margin:0 auto; }
-  .frame:not(.loaded) { aspect-ratio:210 / 297; background:#f3f6fa; }
+  .frame:not(.loaded) { aspect-ratio:210 / 297; background:#f1f5fc; }
   .frame:not(.loaded) img { position:absolute; inset:0; opacity:0; }
   .frame .state { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
        justify-content:flex-start; gap:10px; padding:18% 16px 16px; text-align:center; font-size:.88rem; color:var(--ink-2); }
@@ -100,10 +103,10 @@
   .frame .fail-msg { display:none; color:var(--bad); }
   .frame.failed .fail-msg { display:block; }
   .frame.failed .spin, .frame.failed .wait-msg { display:none; }
-  .spin { width:34px; height:34px; border-radius:50%; border:3px solid #d7e2f0; border-top-color:var(--navy-3);
+  .spin { width:34px; height:34px; border-radius:50%; border:3px solid #d3e0f4; border-top-color:var(--navy-3);
        animation:spin .9s linear infinite; }
   @keyframes spin { to { transform:rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .spin { animation:none; border-top-color:#d7e2f0; } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation:none; border-top-color:#d3e0f4; } }
   .no-pages { padding:14px; border-radius:12px; background:var(--bad-bg); border:1px solid var(--bad-line);
        color:var(--bad); font-size:.9rem; }
   .scan-note { margin-bottom:10px; }
@@ -115,7 +118,7 @@
   .fee-result { margin-top:12px; padding:10px 12px; border-radius:10px; font-weight:600; font-size:.92rem; }
   .fee-result.late { color:var(--bad); background:var(--bad-bg); border:1px solid var(--bad-line); }
   .fee-result.ok { color:var(--ok); background:var(--ok-bg); border:1px solid var(--ok-line); }
-  .fee-result.unknown { color:var(--ink-2); background:var(--navy-soft); border:1px solid #cddcee; font-weight:500; }
+  .fee-result.unknown { color:var(--ink-2); background:var(--navy-soft); border:1px solid #c7d8f2; font-weight:500; }
   /* ไฟล์ Turnitin ที่ระบบอ่านค่าไม่ได้ — เจ้าหน้าที่ตัดสินเอง (อัปเดต 1.7) */
   .tii-choice { display:grid; gap:8px; margin-top:12px; }
   .tii-opt { display:flex; align-items:center; gap:8px; cursor:pointer; font-size:.9rem; color:var(--ink-2); }
@@ -158,7 +161,7 @@
   .item.fail { border-color:var(--bad-line); background:var(--bad-bg); }
   .item .num { font-weight:700; color:var(--navy); margin-right:4px; }
   .pf { display:flex; gap:6px; }
-  .pf button { border:1px solid var(--line-2); background:#fff; color:var(--ink-2); border-radius:99px;
+  .pf button { border:1px solid var(--line-ctl); background:#fff; color:var(--ink-2); border-radius:99px;
        padding:6px 12px; font-size:.82rem; font-weight:600; cursor:pointer; white-space:nowrap; }
   .pf button:focus-visible { outline:none; box-shadow:var(--ring); }
   .pf button[aria-pressed="true"].p { color:#fff; background:var(--ok); border-color:var(--ok); }

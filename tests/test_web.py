@@ -3350,3 +3350,97 @@ class Update116RedBackButton(unittest.TestCase):
         self.assertIn("var(--navy)", go)
         self.assertNotIn("--bad", go)
 
+
+class Update201SharedColours(unittest.TestCase):
+    """อัปเดต 2.0.1 (เจ้าของเลือกแนว ก "น้ำเงินทองมหิดล ปรับให้สดขึ้น" 17 ธ.ค. 2569)
+
+    ทุกหน้าประกาศ :root ของตัวเอง ชุดสีหลักต้องได้ค่าเดียวกันทุกหน้า และทุกคู่สีที่ใช้กับตัวอักษร
+    ต้องผ่าน WCAG AA (4.5:1 ตัวเล็ก · 3:1 ขอบปุ่มและวงโฟกัส) — แก้ค่าแล้วเทสต์นี้บอกทันทีถ้าตก
+    สีที่มีความหมายตามกติกา และสีของรายงานที่พิมพ์ออกมาต้องคงเดิม
+    """
+    PAGES = ("index.html", "login.html", "precheck.html", "report.html", "rules.html")
+    BRAND = ("--navy", "--navy-2", "--navy-3", "--navy-soft", "--gold", "--gold-soft", "--gold-line", "--gold-ink",
+             "--bg", "--surface", "--line", "--line-2", "--line-ctl", "--ink", "--ink-2", "--ink-3", "--ring")
+
+    @staticmethod
+    def _root(name):
+        import re
+        text = (Path(__file__).resolve().parent.parent / "templates" / name).read_text(encoding="utf-8")
+        block = re.search(r":root \{(.*?)\}", text, re.S).group(1)
+        block = re.sub(r"/\*.*?\*/", "", block, flags=re.S)
+        return {k.strip(): v.strip() for k, v in re.findall(r"(--[a-z0-9-]+):([^;]+)", block)}
+
+    @staticmethod
+    def _ratio(a, b):
+        def lum(h):
+            h = h.lstrip("#")
+            def ch(v):
+                v /= 255
+                return v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4
+            r, g, bl = (ch(int(h[i:i + 2], 16)) for i in (0, 2, 4))
+            return .2126 * r + .7152 * g + .0722 * bl
+        hi, lo = sorted((lum(a), lum(b)), reverse=True)
+        return (hi + .05) / (lo + .05)
+
+    def test_every_page_uses_the_same_brand_colours(self):
+        first = self._root(self.PAGES[0])
+        for name in self.PAGES:
+            root = self._root(name)
+            for key in self.BRAND:
+                self.assertEqual(root.get(key), first[key], f"{name} {key}")
+
+    def test_the_palette_is_the_brighter_navy_and_gold(self):
+        root = self._root("index.html")
+        self.assertEqual(root["--navy"], "#1b3f7a")
+        self.assertEqual(root["--gold"], "#d4a72c")
+        self.assertEqual(root["--bg"], "#f3f6fb")
+        self.assertEqual(root["--line"], "#d9e2f0")
+        self.assertEqual(root["--surface"], "#ffffff")
+
+    def test_text_colour_pairs_pass_wcag_aa(self):
+        c = self._root("index.html")
+        small = [("#ffffff", "--navy"), ("#ffffff", "--navy-2"), ("#ffffff", "--navy-3"),
+                 ("--navy", "--surface"), ("--navy", "--bg"), ("--navy", "--navy-soft"), ("--navy", "--gold-soft"),
+                 ("--navy-2", "--navy-soft"), ("--navy-3", "--surface"), ("--navy-3", "--bg"),
+                 ("--ink", "--bg"), ("--ink-2", "--bg"), ("--ink-3", "--surface"), ("--ink-3", "--bg"),
+                 ("--ink-3", "--navy-soft"), ("--ink-3", "#e3ecfa"),
+                 ("--gold-ink", "--gold"), ("--gold-ink", "--gold-soft")]
+        for fg, bg in small:
+            ratio = self._ratio(c.get(fg, fg), c.get(bg, bg))
+            self.assertGreaterEqual(ratio, 4.5, f"{fg} on {bg} = {ratio:.2f}")
+        for bg in ("--surface", "--bg", "--navy-soft"):
+            ratio = self._ratio(c["--line-ctl"], c[bg])
+            self.assertGreaterEqual(ratio, 3, f"button border on {bg} = {ratio:.2f}")
+
+    def test_the_focus_ring_stands_out(self):
+        import re
+        c = self._root("index.html")
+        r, g, b, alpha = re.search(r"rgba\((\d+),(\d+),(\d+),([.\d]+)\)", c["--ring"]).groups()
+        for bg in ("--surface", "--bg", "--navy-soft"):
+            base = c[bg].lstrip("#")
+            mixed = "#" + "".join("%02x" % round(int(v) * float(alpha) + int(base[i:i + 2], 16) * (1 - float(alpha)))
+                                  for v, i in ((r, 0), (g, 2), (b, 4)))
+            self.assertGreaterEqual(self._ratio(mixed, c[bg]), 3, f"ring on {bg}")
+
+    def test_gold_carries_dark_text_never_white(self):
+        import re
+        for name in self.PAGES:
+            text = (Path(__file__).resolve().parent.parent / "templates" / name).read_text(encoding="utf-8")
+            for rule in re.findall(r"\{[^{}]*background:var\(--gold\)[^{}]*\}", text):
+                self.assertNotIn("color:#fff", rule, name)
+
+    def test_rule_colours_did_not_change(self):
+        report = self._root("report.html")
+        for key, value in {"--red": "#c0392b", "--red-bg": "#fdf1f0", "--orange": "#c77c0e", "--orange-bg": "#fdf5ea",
+                           "--orange-ink": "#a8640a", "--yellow": "#a8870a", "--yellow-bg": "#fdf9e7",
+                           "--yellow-ink": "#8a6d00", "--green": "#1a7a43", "--green-bg": "#eaf7ef",
+                           "--purple": "#7d3c98", "--purple-bg": "#f8f2fb"}.items():
+            self.assertEqual(report[key], value, key)
+
+    def test_the_printed_report_keeps_the_old_colours(self):
+        text = (Path(__file__).resolve().parent.parent / "templates" / "report.html").read_text(encoding="utf-8")
+        tail = text.split("อัปเดต 2.0.1: สีหน้าจอเปลี่ยน", 1)[1].split("</style>", 1)[0]
+        self.assertIn("@media print", tail)
+        for old in ("--navy:#16365a", "--navy-3:#2f6db3", "--navy-soft:#eef3fa", "--line-2:#d5dde8", "--ink-3:#5f6d7e"):
+            self.assertIn(old, tail)
+
