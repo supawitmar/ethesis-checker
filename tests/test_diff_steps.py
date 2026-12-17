@@ -14,8 +14,10 @@ import random
 import re
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
+import thai_words
 import checker as checker_module
 from checker import (
     DetailText,
@@ -48,6 +50,11 @@ ABSTRACT_PAGE = "\n".join([
 ])
 
 
+# ตัวอ้างอิงตำแหน่ง — อัปเดต 2.0 อย่างน้อย 2 คำตามตัวตัดคำ (เจ้าของ 17 ธ.ค. 2569) · ไม่มีตัวตัดคำ = วิธีเดิม
+TECH = "การนำเทคโนโลยี" if thai_words.available() else "เทคโนโลยี"
+FIELD = "สิ่งอำนวยความสะดวกสนาม" if thai_words.available() else "สนาม"
+
+
 class TheSummaryTellsHowToFix(unittest.TestCase):
     """จุดต่างต้องกลายเป็นคำสั่งที่ลงมือทำได้ ไม่ใช่ข้อความยาวสองก้อนให้นักศึกษาเทียบเอง"""
 
@@ -55,7 +62,7 @@ class TheSummaryTellsHowToFix(unittest.TestCase):
         analysis = analyze_diff(BOOK_TITLE, APPROVED_TITLE, spaces=True)
         self.assertEqual(analysis.text, 'มี "การ" เกินมา')
         # "การ" มีอยู่สองที่ในชื่อเรื่อง จึงต้องบอกว่าตัวไหน (ตัวที่อยู่หลัง "เทคโนโลยี")
-        self.assertEqual(analysis.steps, ('ให้ลบ "การ" ที่อยู่หลัง "เทคโนโลยี" ออก',))
+        self.assertEqual(analysis.steps, ('ให้ลบ "การ" ที่อยู่หลัง "' + TECH + '" ออก',))
 
     def test_a_word_that_appears_once_needs_no_place(self):
         analysis = analyze_diff("ระเบียบวิธีการวิจัย", "ระเบียบวิธีวิจัย")
@@ -66,14 +73,16 @@ class TheSummaryTellsHowToFix(unittest.TestCase):
             "แนวทางการพัฒนาสิ่งอำนวยความสะดวกสนามกรีฑาสำหรับนักกีฬาคนพิการ",
             "แนวทางการพัฒนาสิ่งอำนวยความสะดวกสนามกีฬากรีฑาสำหรับนักกีฬาคนพิการ")
         self.assertEqual(analysis.text, 'ขาด "กีฬา"')
-        self.assertEqual(analysis.steps, ('ให้เติม "กีฬา" หลัง "สนาม"',))
+        self.assertEqual(analysis.steps, ('ให้เติม "กีฬา" หลัง "' + FIELD + '"',))
 
-    def test_a_missing_word_at_the_very_start_points_at_what_follows(self):
+    @mock.patch.object(thai_words, "available", return_value=False)  # วิธีเดิม (ไม่มีตัวตัดคำ) — แบบใช้พจนานุกรมอยู่ใน test_thai_words
+    def test_a_missing_word_at_the_very_start_points_at_what_follows(self, _):
         analysis = analyze_diff("นับเป็นส่วนหนึ่งของการศึกษาตามหลักสูตร",
                                 "ได้รับการพิจารณาให้นับเป็นส่วนหนึ่งของการศึกษาตามหลักสูตร")
         self.assertEqual(analysis.steps, ('ให้เติม "ได้รับการพิจารณาให้" หน้า "นับเป็น"',))
 
-    def test_a_single_letter_typo_shows_the_whole_word_before_and_after(self):
+    @mock.patch.object(thai_words, "available", return_value=False)  # วิธีเดิม (ไม่มีตัวตัดคำ) — แบบใช้พจนานุกรมอยู่ใน test_thai_words
+    def test_a_single_letter_typo_shows_the_whole_word_before_and_after(self, _):
         """ตกตัวเดียว/สะกดผิดตัวเดียว: เห็นทั้งคำเทียบกันชัดกว่า 'ให้เติม "อ" หลัง ...'"""
         for found, expected, step in (
             ("อาชีวนามัย", "อาชีวอนามัย", 'ให้แก้ "อาชีวนามัย" เป็น "อาชีวอนามัย"'),
@@ -121,7 +130,7 @@ class TheSummaryTellsHowToFix(unittest.TestCase):
         analysis = analyze_diff("การนำเทคโนโลยีการวิเคราะห์ภาพมาใช้ในระบบลูกค้าสัมพันธ์ขององค์กร",
                                 "การนำเทคโนโลยีวิเคราะห์ภาพมาใช้ในระบบบริหารลูกค้าสัมพันธ์ขององค์กร")
         self.assertEqual(len(analysis.steps), 2)
-        self.assertEqual(analysis.steps[0], 'ให้ลบ "การ" ที่อยู่หลัง "เทคโนโลยี" ออก')
+        self.assertEqual(analysis.steps[0], 'ให้ลบ "การ" ที่อยู่หลัง "' + TECH + '" ออก')
         self.assertIn('"บริหาร"', analysis.steps[1])
 
     def test_too_many_differences_give_no_steps(self):
@@ -193,7 +202,7 @@ class WrappedLinesAreNotInventedSpaces(unittest.TestCase):
         self.assertTrue(detail.endswith(' มี "การ" เกินมา'), detail)
         self.assertNotIn("ต่างที่", detail)
         self.assertNotIn("ช่องว่าง", detail)
-        self.assertEqual(detail.fix_steps, ('ให้ลบ "การ" ที่อยู่หลัง "เทคโนโลยี" ออก',))
+        self.assertEqual(detail.fix_steps, ('ให้ลบ "การ" ที่อยู่หลัง "' + TECH + '" ออก',))
 
 
 class ARealExtraSpaceIsNamed(unittest.TestCase):
@@ -205,14 +214,14 @@ class ARealExtraSpaceIsNamed(unittest.TestCase):
         analysis = analyze_diff(self.TYPED, APPROVED_TITLE, spaces=True)
         self.assertEqual(
             analysis.text, 'มี "การ" เกินมา และ มีช่องว่างเกินระหว่าง "ในระบบ" กับ "บริหาร"')
-        self.assertEqual(analysis.steps, ('ให้ลบ "การ" ที่อยู่หลัง "เทคโนโลยี" ออก',
+        self.assertEqual(analysis.steps, ('ให้ลบ "การ" ที่อยู่หลัง "' + TECH + '" ออก',
                                           'ให้ลบช่องว่างระหว่าง "ในระบบ" กับ "บริหาร"'))
 
     def test_spaces_stay_quiet_unless_the_caller_asks(self):
         """ผู้เรียกที่ยังต่อบรรทัดด้วยช่องว่างเอง ห้ามได้ช่องว่างปลอมมาบอกนักศึกษา"""
         self.assertEqual(describe_diff(self.TYPED, APPROVED_TITLE), 'มี "การ" เกินมา')
         self.assertEqual(analyze_diff(self.TYPED, APPROVED_TITLE).steps,
-                         ('ให้ลบ "การ" ที่อยู่หลัง "เทคโนโลยี" ออก',))
+                         ('ให้ลบ "การ" ที่อยู่หลัง "' + TECH + '" ออก',))
 
     def test_a_space_beside_english_is_not_reported(self):
         """ควบคุมเชิงลบ — รอยตัดระหว่างไทยกับอังกฤษแยกจากช่องว่างจริงไม่ได้ ไม่พูดถึง
@@ -256,7 +265,8 @@ class SaraAmIsHandledCarefully(unittest.TestCase):
         self.assertNotIn('"ำ"', analysis.text)
         self.assertIn('ต่างที่ "ทา" ต้องเป็น "ทำ"', analysis.text)
 
-    def test_a_wrong_vowel_inside_a_bigger_difference_shows_the_whole_syllable(self):
+    @mock.patch.object(thai_words, "available", return_value=False)  # วิธีเดิม (ไม่มีตัวตัดคำ) — แบบใช้พจนานุกรมอยู่ใน test_thai_words
+    def test_a_wrong_vowel_inside_a_bigger_difference_shows_the_whole_syllable(self, _):
         analysis = analyze_diff("การนาเทคโนโลยีจดจำ", "การนำเทคโนโลยีจดจำใบหน้า")
         self.assertIn('ต่างที่ "นา" ต้องเป็น "นำ"', analysis.text)
         # ยกทั้งพยางค์ ("นา" → "นำ") พร้อมคำรอบข้าง ไม่ใช่ ำ ลอย ๆ (ความยาวของคำรอบข้างจะเปลี่ยนได้)
@@ -395,14 +405,16 @@ class TheStepsCanBeFollowedOneByOne(unittest.TestCase):
                     self.assertIsNotNone(fixed, f"ทำตามไม่ได้ (reverse={reverse}): {analysis.steps}")
                     self.assertTrue(same_letters(fixed, expected), f"{fixed!r} ไม่ตรง {expected!r}")
 
-    def test_two_typos_next_to_each_other_are_one_step(self):
+    @mock.patch.object(thai_words, "available", return_value=False)  # วิธีเดิม (ไม่มีตัวตัดคำ) — แบบใช้พจนานุกรมอยู่ใน test_thai_words
+    def test_two_typos_next_to_each_other_are_one_step(self, _):
         found, expected = self.CASES["พิมพ์ผิดสองที่ติดกัน"]
         analysis = analyze_diff(found, expected)
         # คำพูดบนการ์ดยังบอกแยกทีละจุด แต่วิธีแก้เป็นข้อเดียวที่ครอบทั้งสองจุด
         self.assertEqual(analysis.text, 'ต่างที่ "ช" ต้องเป็น "บ" และ ขาด "ป"')
         self.assertEqual(analysis.steps, ('ให้แก้ "ร่วมกัชแอพลิเคชัน" เป็น "ร่วมกับแอปพลิเคชัน"',))
 
-    def test_a_typo_beside_a_missing_word_is_one_step(self):
+    @mock.patch.object(thai_words, "available", return_value=False)  # วิธีเดิม (ไม่มีตัวตัดคำ) — แบบใช้พจนานุกรมอยู่ใน test_thai_words
+    def test_a_typo_beside_a_missing_word_is_one_step(self, _):
         found, expected = self.CASES["พิมพ์ผิดติดกับคำที่ขาด"]
         self.assertEqual(analyze_diff(found, expected).steps,
                          ('ให้แก้ "ระในเบียบวิธีเชิงคุณภาพ" เป็น "ระเบียบวิธีวิจัยเชิงคุณภาพ"',))  # ไม่จบกลาง "คุณภาพ" (11 พ.ย. 2569)
@@ -414,7 +426,8 @@ class TheStepsCanBeFollowedOneByOne(unittest.TestCase):
         analysis = analyze_diff(found, expected)
         self.assertEqual(len(analysis.steps), 2, analysis.steps)
 
-    def test_a_stray_space_beside_a_typo_is_one_step_that_removes_it(self):
+    @mock.patch.object(thai_words, "available", return_value=False)  # วิธีเดิม (ไม่มีตัวตัดคำ) — แบบใช้พจนานุกรมอยู่ใน test_thai_words
+    def test_a_stray_space_beside_a_typo_is_one_step_that_removes_it(self, _):
         found, expected = self.CASES["เคาะวรรคเกินติดกับคำที่ขาด"]
         analysis = analyze_diff(found, expected, spaces=True)
         self.assertEqual(analysis.steps, ('ให้แก้ "สาขาวิ ชาจัดกา" เป็น "สาขาวิชาการจัดกา"',))
@@ -429,7 +442,8 @@ class TheStepsCanBeFollowedOneByOne(unittest.TestCase):
             for value in QUOTED.findall(step):
                 self.assertNotIn(" ", value)
 
-    def test_english_words_inside_a_thai_title_are_not_cut_in_the_middle(self):
+    @mock.patch.object(thai_words, "available", return_value=False)  # วิธีเดิม (ไม่มีตัวตัดคำ) — แบบใช้พจนานุกรมอยู่ใน test_thai_words
+    def test_english_words_inside_a_thai_title_are_not_cut_in_the_middle(self, _):
         analysis = analyze_diff("การศึกษา COVID-19 mRNA vaccine bงooster ในผู้สูงอายุ",
                                 "การศึกษา COVID-19 mRNA vaccine booster ในผู้สูงอายุ")
         self.assertEqual(analysis.steps, ('ให้แก้ "vaccine bงooster" เป็น "vaccine booster"',))
@@ -571,7 +585,7 @@ class TheCardKeepsItsWordsButCarriesTheSteps(unittest.TestCase):
         issue = rep.zones["RED"][0]
         self.assertIs(type(issue["found"]), str)
         self.assertEqual(issue["diff_tail"], 'มี "การ" เกินมา')
-        self.assertEqual(issue["fix_steps"], ['ให้ลบ "การ" ที่อยู่หลัง "เทคโนโลยี" ออก'])
+        self.assertEqual(issue["fix_steps"], ['ให้ลบ "การ" ที่อยู่หลัง "' + TECH + '" ออก'])
 
     def test_the_plain_mismatch_detail_carries_the_steps_too(self):
         """ชื่อบท/ชื่อนักศึกษา/ชื่อปริญญา ฯลฯ ผ่าน mismatch_detail ไม่ใช่ title_mismatch_detail"""
@@ -598,7 +612,7 @@ class TheCardKeepsItsWordsButCarriesTheSteps(unittest.TestCase):
             rep, "หน้าลงนาม 1 (หน้า ก)", page, checker_module.SIGNATURE_TEMPLATE_TH, degree, True)
         issue = rep.zones["RED"][0]
         self.assertEqual(issue["diff_tail"], 'ขาด "ได้รับการพิจารณาให้"')
-        self.assertEqual(issue["fix_steps"], ['ให้เติม "ได้รับการพิจารณาให้" หน้า "นับเป็น"'])
+        self.assertEqual(issue["fix_steps"], ['ให้เติม "ได้รับการพิจารณาให้" หน้า "' + _FIRST_WORD + '"'])
 
     def test_an_issue_that_was_not_compared_has_no_steps(self):
         rep = Report()
@@ -607,6 +621,10 @@ class TheCardKeepsItsWordsButCarriesTheSteps(unittest.TestCase):
         issue = rep.zones["RED"][0]
         self.assertEqual(issue["diff_tail"], "")
         self.assertEqual(issue["fix_steps"], [])
+
+
+# ตัวอ้างอิงหน้าประโยค "นับเป็นส่วนหนึ่ง..." — อัปเดต 2.0 อย่างน้อย 2 คำ (_WORD_ANCHOR_WORDS) ได้ "นับเป็น" เท่าวิธีเดิม
+_FIRST_WORD = "นับเป็น"
 
 
 def _summary_of(*issues):
@@ -637,7 +655,7 @@ class TheSummaryLayout(unittest.TestCase):
         at = next(i for i, line in enumerate(lines) if line.startswith("1. "))
         self.assertEqual(lines[at:at + 3], [
             "1. บทคัดย่อภาษาไทย (หน้า vi)",
-            '   ชื่อเรื่องไม่ตรงกันกับในระบบ ต้องลบ "การ" ที่อยู่หลัง "เทคโนโลยี" ออก',
+            '   ชื่อเรื่องไม่ตรงกันกับในระบบ ต้องลบ "การ" ที่อยู่หลัง "' + TECH + '" ออก',
             f'   ต้องแก้ไขเป็น: "{APPROVED_TITLE}"'])
         # 11 พ.ย. 2569: จุดที่ต้องแก้กลับมาต่อท้ายบรรทัดแรก · บรรทัด "หากประสงค์ ... edit topic" เป็นย่อหน้าแยกท้ายรายการ
         self.assertTrue(at + 3 == len(lines) or not lines[at + 3].startswith("   "), lines[at + 3:])
@@ -678,7 +696,7 @@ class TheSummaryLayout(unittest.TestCase):
         text = _summary_of(("RED", "front_matter", "หน้าลงนาม 1 (หน้า i)", found,
                             "ข้อความต้องตรง template ทางการ", "", "FRONT.APPROVAL"))
         self.assertIn('   ข้อความเขียนว่า "นับเป็นส่วนหนึ่ง"\n'
-                      '   ให้เติม "ได้รับการพิจารณาให้" หน้า "นับเป็น"\n'
+                      '   ให้เติม "ได้รับการพิจารณาให้" หน้า "' + _FIRST_WORD + '"\n'
                       '   ข้อความต้องตรง template ทางการ', text)
 
     def test_notice_lines_still_follow(self):
@@ -714,7 +732,7 @@ class TheSummaryLayout(unittest.TestCase):
         text = _summary_of(issue)
         # ช่องว่างเกินในชื่อเรื่องไม่ใช่จุดที่ต้องแก้แล้ว (อัปเดต 1.25.4 เจ้าของ 4 ธ.ค. 2569) — เดิมสองจุด
         # 'ต้องลบ "การ" ... และลบช่องว่างระหว่าง "ในระบบ" กับ "บริหาร"' ตอนนี้เหลือจุดคำเกินจุดเดียว
-        self.assertIn('   ชื่อเรื่องไม่ตรงกันกับในระบบ ต้องลบ "การ" ที่อยู่หลัง "เทคโนโลยี" ออก\n'
+        self.assertIn('   ชื่อเรื่องไม่ตรงกันกับในระบบ ต้องลบ "การ" ที่อยู่หลัง "' + TECH + '" ออก\n'
                       f'   ต้องแก้ไขเป็น: "{APPROVED_TITLE}"', text)
         self.assertNotIn("ช่องว่าง", text)
 

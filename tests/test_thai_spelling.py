@@ -14,6 +14,7 @@ import sys
 import unittest
 from pathlib import Path
 
+import thai_words
 import checker as checker_module
 from checker import (
     FONT_MARKS_REASON,
@@ -122,15 +123,19 @@ class TheJudgementIsStrictButStillExplains(unittest.TestCase):
 
     def test_the_explanation_names_the_syllable(self):
         analysis = analyze_diff("การนาเสนอข้อมูล", "การนำเสนอข้อมูล")
-        self.assertEqual(analysis.text, 'ต่างที่ "นา" ต้องเป็น "นำ"')
+        # อัปเดต 2.0: บอกทั้งคำจากพจนานุกรม (ไม่มีตัวตัดคำ = แบบเดิม ยกพยางค์)
+        self.assertEqual(analysis.text, 'ต่างที่ "นาเสนอ" ต้องเป็น "นำเสนอ"' if thai_words.available()
+                         else 'ต่างที่ "นา" ต้องเป็น "นำ"')
         self.assertTrue(analysis.marks_only)
         self.assertEqual(len(analysis.steps), 1)
-        self.assertIn('"การนาเสนอ', analysis.steps[0])
-        self.assertIn('"การนำเสนอ', analysis.steps[0])
+        self.assertIn('นาเสนอ"', analysis.steps[0])
+        self.assertIn('นำเสนอ"', analysis.steps[0])
 
     def test_a_missing_tone_mark_is_explained(self):
         analysis = analyze_diff("อาจารย์ทีปรึกษาหลัก", "อาจารย์ที่ปรึกษาหลัก")
-        self.assertEqual(analysis.text, 'ต่างที่ "ที" ต้องเป็น "ที่"')
+        # "อาจารย์ที่ปรึกษา" เป็นคำเดียวในพจนานุกรม
+        self.assertEqual(analysis.text, 'ต่างที่ "อาจารย์ทีปรึกษา" ต้องเป็น "อาจารย์ที่ปรึกษา"' if thai_words.available()
+                         else 'ต่างที่ "ที" ต้องเป็น "ที่"')
         self.assertTrue(analysis.marks_only)
 
     def test_mark_order_alone_is_no_difference(self):
@@ -196,7 +201,8 @@ class EachCheckJudgesSpellingStrictly(unittest.TestCase):
             False, "หน้าลงนาม 2 ", " (หน้า ข)")
         self.assertEqual((len(rep.zones["RED"]), len(rep.zones["ORANGE"])), (1, 0))
         card = rep.zones["RED"][0]
-        self.assertEqual(card["diff_tail"], 'ต่างที่ "ร" ต้องเป็น "ร์"')
+        self.assertEqual(card["diff_tail"], 'ต่างที่ "ศาสตร" ต้องเป็น "ศาสตร์"' if thai_words.available()
+                         else 'ต่างที่ "ร" ต้องเป็น "ร์"')
         self.assertIn('ศาสตร์"', card["fix_steps"][0])          # วิธีแก้ยกทั้งคำมาให้เทียบ
 
     def test_the_faculty_box_spelt_right_passes(self):
@@ -223,7 +229,7 @@ class EachCheckJudgesSpellingStrictly(unittest.TestCase):
             rep, "บทคัดย่อ\nคณะกรรมการทีปรึกษาวิทยานิพนธ์: สมชาย ใจดี, ปร.ด.", "THESIS", False,
             "บทคัดย่อภาษาไทย (หน้า ง)")
         self.assertEqual(len(rep.zones["RED"]), 1)
-        self.assertIn('ต้องเป็น "ที่"', rep.zones["RED"][0]["diff_tail"])
+        self.assertIn('ต้องเป็น "ที่', rep.zones["RED"][0]["diff_tail"])     # 2.0: "ที่ปรึกษา" ทั้งคำ
 
     def test_the_abstract_committee_heading_spelt_right_passes(self):
         rep = Report()

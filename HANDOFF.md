@@ -212,6 +212,14 @@ merge Pull request เข้า `main` เอง push จากเครื่�
 - เพิ่มกฎใหม่ใน `RULE_CATALOG` ต้องมี `title_en` `checks` `checks_en` ด้วย และ `rep.add` ใหม่ต้องแปลได้ทั้งประโยค —
   `tests/test_rules_page.py` ฟ้องถ้าหน้า /rules ไม่ตรงโค้ด (rule_id นอกทะเบียน · สีที่รายงานจริงใช้แต่หน้าไม่มี · ข้อความแปลไม่ได้)
 
+- ตัวตัดคำไทย (2.0 `thai_words.py`): `analyze_diff(..., words=True)` เป็นค่าเริ่มต้นของทุกจุด — ห้ามส่ง `words=False` เอง
+  (`tests/test_thai_words.py` ฟ้อง) · เทสต์ของวิธีเดิม (`test_title_short_words.py` ทั้งไฟล์ และข้อที่ติด
+  `mock.patch.object(thai_words, "available", return_value=False)`) คือเทสต์ของทางสำรองเมื่อไม่มีแพ็กเกจ ไม่ใช่ของเก่าที่ลบได้ ·
+  ใช้ตัวตัดคำเฉพาะตอนบอกจุดต่าง ห้ามใช้กับ pdfplumber การถอดฟอนต์/PUA/สระอำ หรือ `_join_wrapped` (สี/จำนวนข้อต้องไม่เปลี่ยน) ·
+  เทสต์ตรึงรุ่นเทียบกับรุ่นที่ติดตั้ง — Python ของระบบที่มี pythainlp คนละรุ่นจะตกข้อนั้น ให้รันด่านด้วย `.venv` ที่ติดตั้งตาม
+  `requirements.txt` · import ตั้ง `PYTHAINLP_OFFLINE=1` `PYTHAINLP_READ_ONLY=1` (ไม่สร้าง `~/pythainlp-data`) · ตัวเปิดระบบ:
+  pip ไม่สำเร็จแต่ `CORE_IMPORTS` import ได้ = เปิดต่อ เตือน + `.run/install.log` ไม่เขียนลายนิ้วมือ (ลองใหม่ทุกครั้ง)
+
 ## 9. แผนที่ไฟล์ (ใน `code/`)
 
 | ไฟล์ | หน้าที่ |
@@ -225,6 +233,7 @@ merge Pull request เข้า `main` เอง push จากเครื่�
 | `rules_page.py` | หน้า "กฎและกติกาการตรวจ" (`/rules` 1.30): อ่าน `checker.py` ด้วย ast ทุก `rep.add`/`rep.add_human` → แม่แบบข้อความ + สี ต่อกับ `RULE_CATALOG` (`title_en`, `checks`, `checks_en`) · EN ใช้ `TR` ของ `report.html` (ตัดบล็อกมาใส่ `templates/rules.html`) · เทสต์ `tests/test_rules_page.py` |
 | `ethesis_import.py` | อ่านหน้า eThesis (บฑ.1/บฑ.2) มาเติมฟอร์ม |
 | `thai_text.py` | ข้อความไทยที่ใช้ร่วมกัน: รวมสระอำทุกแบบเป็น `ำ` (`fold_sara_am`) — ทั้ง `checker.py` และ `ethesis_import.py` ใช้ |
+| `thai_words.py` | ตัวตัดคำไทย (2.0): PyThaiNLP `newmm` + พจนานุกรมที่มากับแพ็กเกจ โหลดตอนใช้ครั้งแรก · `available()` `tokens()` `known()` `solid()` · ไม่มีแพ็กเกจ = `checker` ใช้วิธีเดิม · `checker._DictEdges` / `_Cuts` ใช้หาขอบคำ · `_WORD_ANCHOR_WORDS` จำนวนคำขั้นต่ำของตัวอ้างอิง (2 — เจ้าของ 17 ธ.ค. 2569) · เทสต์ `tests/test_thai_words.py` |
 | `templates/` | `index.html` (ฟอร์ม), `precheck.html` (ขั้นที่ 1: หน้าลงนาม ค่าปรับ Turnitin), `report.html` (รายงาน + ตารางแปล `TR`), `login.html`, `_alive.html` (สัญญาณหน้าที่เปิดอยู่) |
 | `tests/` | unittest + สคริปต์ JS (ไม่ต้องใช้ PDF) |
 | `tools/` | ด่านตรวจ (`regress_books.py`, `check_i18n.py`, `smoke_web.py`, `baseline.json`) · สคริปต์ชีท (`sheet_webhook.gs`) · เอกสารแท็บผิดซ้ำ |

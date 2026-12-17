@@ -17,6 +17,7 @@ os.environ.setdefault("APP_PASSWORD", "test-password")
 from fastapi.testclient import TestClient
 
 import main
+import thai_words
 
 
 FORM = {
@@ -2812,7 +2813,10 @@ class Update17TwoLinesInTheSummaryAndTheSheet(unittest.TestCase):
         data = self.client.post("/summary/two", json={}).json()
         for text in (data["plain"], data["details"]):
             # สองบรรทัด (จุดที่ต้องแก้ต่อท้ายบรรทัดแรก 11 พ.ย. 2569) และบรรทัด edit topic เป็นย่อหน้าแยก ไปถึงชีทด้วย
-            self.assertIn('ชื่อเรื่องไม่ตรงกันกับในระบบ ต้องแก้ "สมองด้วยเกมกระดาน" เป็น "สมองโดยใช้เกมกระดาน"\n'
+            # อัปเดต 2.0: มีตัวตัดคำ = ยกเฉพาะคำที่ผิดทั้งคำ ("ด้วย") · ไม่มี = วิธีเดิม (ยกคำรอบข้าง ยืนยัน 27 ต.ค. 2569)
+            fix = ('ต้องแก้ "ด้วย" เป็น "โดยใช้"' if thai_words.available()
+                   else 'ต้องแก้ "สมองด้วยเกมกระดาน" เป็น "สมองโดยใช้เกมกระดาน"')
+            self.assertIn(f'ชื่อเรื่องไม่ตรงกันกับในระบบ {fix}\n'
                           f'   ต้องแก้ไขเป็น: "{self.WANT}"', text)
             self.assertIn("\n\n" + checker.TITLE_EDIT_TOPIC_LINE, text)
             self.assertIn('สะกดชื่อคณะผิด เขียนว่า "คณะสังคมศาสตร์และมนุษย์ศาสตร์"\n'

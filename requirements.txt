@@ -3,3 +3,5 @@ uvicorn[standard]==0.30.6
 pdfplumber==0.11.4
 python-multipart==0.0.9
 jinja2==3.1.4
+# ตัวตัดคำไทย (อัปเดต 2.0) — ใช้พจนานุกรมที่มากับแพ็กเกจ ไม่โหลดอะไรตอนตรวจ · ไม่มี = ระบบใช้วิธีเดิม (thai_words.py)
+pythainlp==5.4.1

@@ -8,6 +8,7 @@ from unittest import mock
 
 import checker as checker_module
 import ethesis_import
+import thai_words
 
 NEWLINE = chr(10)
 
@@ -1086,9 +1087,11 @@ class ThaiSignaturePageHasNoCoverOnlyLine(unittest.TestCase):
         เพราะมีข้อความอยู่บนหน้า"""
         printed = "นับเป็นส่วนหนึ่งของการศึกาตามหลักสูตร"
         rep = self._report(self._page(printed, extra=()))
+        # อัปเดต 2.0: จุดที่ตกกลางคำบอกทั้งคำ (ไม่มีตัวตัดคำ = แบบเดิม 'ขาด "ษ"')
+        slip = 'ต่างที่ "การศึกา" ต้องเป็น "การศึกษา"' if thai_words.available() else 'ขาด "ษ"'
         self.assertEqual([i["found"] for i in rep.zones["RED"]],
                          ['ข้อความ template ใต้ชื่อหัวข้อพิมพ์ว่า "' + printed + '" '
-                          'ขาด "ได้รับการพิจารณาให้" และ ขาด "ษ"'])
+                          'ขาด "ได้รับการพิจารณาให้" และ ' + slip])
 
     def test_the_official_one_line_form_passes_and_its_short_form_does_not(self):
         """template ทางการพิมพ์ประโยคต่อด้วยชื่อปริญญาในย่อหน้าเดียว ("...ตามหลักสูตรปริญญา<ชื่อปริญญา>")
@@ -8719,14 +8722,16 @@ class ThaiDiffPointsAtWholeSyllables(unittest.TestCase):
                 "แนวทางการพัฒนาสิ่งอำนวยความสะดวกสนามกีฬากรีฑาสำหรับนักกีฬาคนพิการ"),
             'ขาด "กีฬา"')
 
-    def test_vowel_stays_with_its_consonant(self):
+    @mock.patch.object(thai_words, "available", return_value=False)  # วิธีเดิม (ไม่มีตัวตัดคำ) — แบบใช้พจนานุกรมอยู่ใน test_thai_words
+    def test_vowel_stays_with_its_consonant(self, _):
         self.assertEqual(describe_diff("ประวัติผู้จัย", "ประวัติผู้วิจัย"), 'ขาด "วิ"')
 
     def test_missing_syllable_in_the_middle(self):
         self.assertEqual(describe_diff("ระเบียบวิธีวิจัย", "ระเบียบวิธีการวิจัย"),
                          'ขาด "การ"')
 
-    def test_single_missing_letter(self):
+    @mock.patch.object(thai_words, "available", return_value=False)  # วิธีเดิม (ไม่มีตัวตัดคำ) — แบบใช้พจนานุกรมอยู่ใน test_thai_words
+    def test_single_missing_letter(self, _):
         self.assertEqual(describe_diff("อาชีวนามัย", "อาชีวอนามัย"), 'ขาด "อ"')
 
     def test_english_word_level_diff_is_unchanged(self):
@@ -9848,7 +9853,8 @@ class Update161WholeThaiWords(unittest.TestCase):
     FOUND = "ผลของโปรแกรมฝึกสมองด้วยเกมกระดานในการชะลอภาวะสมองเสื่อมของผู้สูงอายุ"
     APPROVED = "ผลของโปรแกรมฝึกสมองโดยใช้เกมกระดานในการชะลอภาวะสมองเสื่อมของผู้สูงอายุ"
 
-    def test_the_difference_and_the_words_around_it_are_whole(self):
+    @mock.patch.object(thai_words, "available", return_value=False)  # วิธีเดิม (ไม่มีตัวตัดคำ) — แบบใช้พจนานุกรมอยู่ใน test_thai_words
+    def test_the_difference_and_the_words_around_it_are_whole(self, _):
         analysis = checker_module.analyze_diff(self.FOUND, self.APPROVED)
         self.assertEqual(analysis.text, 'ต่างที่ "ด้วย" ต้องเป็น "โดยใช้"')
         self.assertEqual(analysis.steps, ('ให้แก้ "สมองด้วยเกมกระดาน" เป็น "สมองโดยใช้เกมกระดาน"',))
@@ -9860,9 +9866,12 @@ class Update161WholeThaiWords(unittest.TestCase):
 
     def test_a_led_consonant_stays_with_its_syllable(self):
         steps = checker_module.analyze_diff("การพัฒนาหลักสูตรฝึกอบรมครู", "การพัฒนาหลักสูตรการฝึกอบรมครู").steps
-        self.assertEqual(steps, ('ให้เติม "การ" หลัง "หลักสูตร"',))
+        # 2.0: ตัวอ้างอิงอย่างน้อย 2 คำ (เจ้าของ 17 ธ.ค. 2569) · ไม่มีตัวตัดคำ = วิธีเดิม
+        anchor = "การพัฒนาหลักสูตร" if thai_words.available() else "หลักสูตร"
+        self.assertEqual(steps, (f'ให้เติม "การ" หลัง "{anchor}"',))
 
-    def test_a_letter_starting_a_syllable_is_a_real_boundary(self):
+    @mock.patch.object(thai_words, "available", return_value=False)  # วิธีเดิม (ไม่มีตัวตัดคำ) — แบบใช้พจนานุกรมอยู่ใน test_thai_words
+    def test_a_letter_starting_a_syllable_is_a_real_boundary(self, _):
         """ควบคุมเชิงลบ — สองจุดที่คั่นด้วยพยางค์ขึ้นสระหน้า ("แอ") ยังเป็นสองจุด"""
         text = checker_module.analyze_diff("ร่วมกัชแอพลิเคชัน", "ร่วมกับแอปพลิเคชัน").text
         self.assertEqual(text, 'ต่างที่ "ช" ต้องเป็น "บ" และ ขาด "ป"')
@@ -12600,7 +12609,8 @@ class AnAnchorDoesNotStartInsideAWord(unittest.TestCase):
 
     WANT = "กระบวนการสื่อสารเพื่อส่งเสริมการมีส่วนร่วมของประชาชนในการจัดทำรายงานโครงการตัวอย่าง"
 
-    def test_it_backs_up_to_just_after_a_joining_word(self):
+    @mock.patch.object(thai_words, "available", return_value=False)  # วิธีเดิม (ไม่มีตัวตัดคำ) — แบบใช้พจนานุกรมอยู่ใน test_thai_words
+    def test_it_backs_up_to_just_after_a_joining_word(self, _):
         steps = checker_module.analyze_diff(self.WANT.replace("การจัดทำ", ""), self.WANT, spaces=True, case=True).steps
         self.assertEqual(steps, ('ให้เติม "การจัดทำ" หลัง "ประชาชนใน"',))
 
@@ -12623,7 +12633,8 @@ class AQuotedChunkDoesNotCutAWord(unittest.TestCase):
     def _steps(self, want, old, new):
         return checker_module.analyze_diff(want.replace(old, new, 1), want, spaces=True, case=True).steps
 
-    def test_backs_up_to_a_word_start(self):
+    @mock.patch.object(thai_words, "available", return_value=False)  # วิธีเดิม (ไม่มีตัวตัดคำ) — แบบใช้พจนานุกรมอยู่ใน test_thai_words
+    def test_backs_up_to_a_word_start(self, _):
         """เดิม 'ให้แก้ "งอายุชุมชน" ...' เริ่มกลาง "ผู้สูงอายุ" · 11 พ.ย. 2569 ได้ 'ให้แก้ "ผู้สูงอายุชุมชน" เป็น "ผู้สูงอายุในชุมชน"'
 
         อัปเดต 1.34.1 (เจ้าของเลือก "แบบ ก"): ขาดคำสั้น "ใน" ใช้รูปเติม — ฝั่งซ้ายจากต้นชื่อเรื่องยาวเกิน 30 ตัว ฝั่งขวาสั้นกว่า
@@ -12634,11 +12645,13 @@ class AQuotedChunkDoesNotCutAWord(unittest.TestCase):
         """เดิม 'ให้แก้ "ดานในผู้สุงอายุ" ...' — ตัดเศษ "ดานใน" ทิ้งได้เพราะ "ผู้สุงอายุ" ไม่ซ้ำอยู่แล้ว"""
         self.assertEqual(self._steps(self.B, "ผู้สูง", "ผู้สุง"), ('ให้แก้ "ผู้สุงอายุ" เป็น "ผู้สูงอายุ"',))
 
-    def test_runs_on_to_a_word_end(self):
+    @mock.patch.object(thai_words, "available", return_value=False)  # วิธีเดิม (ไม่มีตัวตัดคำ) — แบบใช้พจนานุกรมอยู่ใน test_thai_words
+    def test_runs_on_to_a_word_end(self, _):
         """เดิม 'ให้แก้ "การดูแลตัวเองขอ" ...' จบกลาง "ของ" """
         self.assertEqual(self._steps(self.A, "ตนเอง", "ตัวเอง"), ('ให้แก้ "การดูแลตัวเองของ" เป็น "การดูแลตนเองของ"',))
 
-    def test_the_confirmed_wording_stays(self):
+    @mock.patch.object(thai_words, "available", return_value=False)  # วิธีเดิม (ไม่มีตัวตัดคำ) — แบบใช้พจนานุกรมอยู่ใน test_thai_words
+    def test_the_confirmed_wording_stays(self, _):
         """ควบคุมเชิงลบ — แบบที่เจ้าของยืนยัน 26 ต.ค. 2569 ไม่เปลี่ยน"""
         self.assertEqual(self._steps(self.B, "โดยใช้", "ด้วย"), ('ให้แก้ "สมองด้วยเกมกระดาน" เป็น "สมองโดยใช้เกมกระดาน"',))
 
@@ -14357,8 +14370,11 @@ class Update1173SummaryMisMenuAndProgrammeName(unittest.TestCase):
         """ผิดจริงยังส้ม และบอกว่าช่องขวาเขียนว่าอะไร + จุดต่าง (เจ้าของ 27 พ.ย. 2569 "Yes, show it")"""
         right = "ประธานหลักสูตร ศิลปศาสตรมหาบัณทิต สาขาวิชาการจัดการทรัพยากรมนุษย์ และองค์การสมมติ"     # ท แทน ฑ
         [item] = self._items("คณบดีบัณฑิตวิทยาลัย บัณฑิตวิทยาลัย " + right, right)
+        # อัปเดต 2.0: บอกทั้งคำ (ไม่มีตัวตัดคำ = แบบเดิม 'ต่างที่ "ทิ" ต้องเป็น "ฑิ"')
+        slip = ('ต่างที่ "ศิลปศาสตรมหาบัณทิต" ต้องเป็น "ศิลปศาสตรมหาบัณฑิต"' if thai_words.available()
+                else 'ต่างที่ "ทิ" ต้องเป็น "ฑิ"')
         self.assertEqual(item["found"], self.BASE + ' เขียนว่า "ศิลปศาสตรมหาบัณทิต สาขาวิชาการจัดการทรัพยากรมนุษย์'
-                         ' และองค์การสมมติ" ต่างที่ "ทิ" ต้องเป็น "ฑิ"')
+                         ' และองค์การสมมติ" ' + slip)
         self.assertEqual(item["expected"], f'ต้องแก้เป็น "{self.WANT_TH}"')
         self.assertEqual(item["rule_id"], "FRONT.COMMITTEE")
         self.assertNotIn("คณบดี", item["found"])                 # ยกจากช่องขวาเท่านั้น ไม่มีข้อความช่องซ้ายปน
@@ -17022,7 +17038,8 @@ class Update1254TitleExtraSpacesAreNotReported(unittest.TestCase):
     def test_the_title_check_no_longer_asks_for_spaces(self):
         source = inspect.getsource(checker_module.title_mismatch_detail)
         self.assertNotIn("spaces=True,", source)
-        self.assertIn("analyze_diff(compared['actual'], expected, case=True)", source)
+        # อัปเดต 2.0 เพิ่ม words=True (ขอบคำจากพจนานุกรม) — ยังไม่ส่ง spaces
+        self.assertIn("analyze_diff(compared['actual'], expected, case=True, words=True)", source)
 
 
 

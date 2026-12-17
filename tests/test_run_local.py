@@ -130,6 +130,10 @@ class VenvTests(TempFolder):
         self.req = self.dir / "requirements.txt"
         self.req.write_bytes(b"fastapi==0.115.0\r\n")
         self.calls = []
+        # บันทึกการติดตั้ง (.run/install.log อัปเดต 2.0) ต้องไม่ลง .run ของเครื่องจริง
+        run_dir = mock.patch.object(run_local, "run_dir", return_value=self.dir / ".run")
+        run_dir.start()
+        self.addCleanup(run_dir.stop)
 
     def fake_run(self, command, check):
         self.calls.append(command)
@@ -152,15 +156,56 @@ class VenvTests(TempFolder):
         self.assertEqual(len(self.calls), 3)
         self.assertIn("pip", self.calls[-1])
 
-    def test_a_failed_install_is_retried_next_time(self):
+    def test_a_failed_first_install_stops_and_is_retried_next_time(self):
+        """ยังไม่มีแพ็กเกจหลัก (ติดตั้งครั้งแรก) — เปิดระบบไม่ได้จริง ยกข้อผิดพลาดเหมือนเดิม"""
         def failing(command, check):
             self.fake_run(command, check)
-            if "pip" in command:
+            if "pip" in command or "-c" in command:
                 raise subprocess.CalledProcessError(1, command)
         with mock.patch.object(run_local, "say"):
             with self.assertRaises(subprocess.CalledProcessError):
-                run_local.ensure_venv(self.venv, self.req, run=failing)
+                run_local.ensure_venv(self.venv, self.req, run=failing, log_folder=self.dir / ".run")
             self.assertFalse((self.venv / run_local.STAMP_NAME).exists())
+        self.assertIn("เปิดระบบไม่ได้", (self.dir / ".run" / run_local.INSTALL_LOG_NAME).read_text(encoding="utf-8"))
+
+    def test_a_failed_update_install_still_opens_the_system_with_a_warning(self):
+        """อัปเดต 2.0: เครื่องที่เคยใช้งาน (มีแพ็กเกจหลักแล้ว) ไม่มีเน็ตตอน requirements เปลี่ยน — เปิดด้วยวิธีเดิม
+        เตือนบนหน้าต่างและใน .run/install.log และไม่เขียนลายนิ้วมือ เปิดครั้งหน้าจึงลองติดตั้งใหม่"""
+        def offline(command, check):
+            self.fake_run(command, check)
+            if "pip" in command:
+                raise subprocess.CalledProcessError(1, command)
+        log = self.dir / ".run" / run_local.INSTALL_LOG_NAME
+        with mock.patch.object(run_local, "say") as said:
+            python = run_local.ensure_venv(self.venv, self.req, run=offline, log_folder=self.dir / ".run")
+        self.assertEqual(python, run_local.venv_python(self.venv))
+        self.assertIn(run_local.INSTALL_FAILED_NOTE, [call.args[0] for call in said.call_args_list])
+        self.assertIn(run_local.INSTALL_FAILED_NOTE, log.read_text(encoding="utf-8"))
+        self.assertFalse((self.venv / run_local.STAMP_NAME).exists())
+        # เปิดครั้งถัดไปลอง pip อีก แล้วสำเร็จ = เขียนลายนิ้วมือ
+        pips = sum("pip" in call for call in self.calls)
+        with mock.patch.object(run_local, "say"):
+            run_local.ensure_venv(self.venv, self.req, run=self.fake_run, log_folder=self.dir / ".run")
+        self.assertEqual(sum("pip" in call for call in self.calls), pips + 1)
+        self.assertTrue((self.venv / run_local.STAMP_NAME).exists())
+
+    def test_pip_gives_up_quickly_when_offline(self):
+        with mock.patch.object(run_local, "say"):
+            run_local.ensure_venv(self.venv, self.req, run=self.fake_run, log_folder=self.dir / ".run")
+        pip = next(call for call in self.calls if "pip" in call)
+        self.assertEqual(pip[pip.index("--retries") + 1], "1")
+        self.assertEqual(pip[pip.index("--timeout") + 1], "15")
+
+    def test_pending_until_the_install_succeeds(self):
+        self.assertTrue(run_local.install_pending(self.venv, self.req))          # ยังไม่เคยติดตั้ง
+        with mock.patch.object(run_local, "say"):
+            run_local.ensure_venv(self.venv, self.req, run=self.fake_run)
+        self.assertFalse(run_local.install_pending(self.venv, self.req))
+        self.req.write_bytes(b"fastapi==0.115.0\r\npythainlp==5.4.1\r\n")
+        self.assertTrue(run_local.install_pending(self.venv, self.req))
+
+    def test_the_core_packages_do_not_include_the_word_segmenter(self):
+        self.assertNotIn("pythainlp", run_local.CORE_IMPORTS)
 
 
 class ServerTests(unittest.TestCase):
@@ -492,10 +537,12 @@ class BackgroundTests(unittest.TestCase):
                                               running=lambda p: False))
         self.assertTrue(run_local.wait_ready(8123, FakeProcess(), seconds=5, running=lambda p: True))
 
-    def start_with(self, ready):
+    def start_with(self, ready, pending=False):
         process = FakeProcess()
         with mock.patch.object(run_local, "ensure_env"), \
                 mock.patch.object(run_local, "ensure_venv", return_value=Path("py")), \
+                mock.patch.object(run_local, "install_pending", return_value=pending), \
+                mock.patch.object(run_local.time, "sleep") as self.slept, \
                 mock.patch.object(run_local, "choose_port", return_value=("free", 8123)), \
                 mock.patch.object(run_local, "start_background",
                                   side_effect=lambda *a: (self.write_state(), process)[1]), \
@@ -504,9 +551,18 @@ class BackgroundTests(unittest.TestCase):
             code = run_local.start()
         return code, process, opened
 
+    def test_a_failed_package_install_is_repeated_at_the_end_without_holding_the_system(self):
+        """อัปเดต 2.0: ระบบกับเบราว์เซอร์เปิดก่อน แล้วหน้าต่างทวนคำเตือนไว้ท้ายสุด ค้างให้อ่านครู่หนึ่ง"""
+        code, process, opened = self.start_with(ready=True, pending=True)
+        self.assertEqual(code, 0)
+        opened.assert_called_once()
+        self.assertTrue(self.told().rstrip().endswith(run_local.INSTALL_FAILED_NOTE))
+        self.slept.assert_called_once_with(run_local.WARNING_PAUSE)
+
     def test_start_returns_once_the_page_is_ready_and_opens_the_browser(self):
         code, process, opened = self.start_with(ready=True)
         self.assertEqual(code, 0)
+        self.slept.assert_not_called()
         opened.assert_called_once_with("http://127.0.0.1:8123/")
         self.assertIn("ปิดระบบตรวจเล่ม.bat", self.told())
         self.assertIsNotNone(run_local.read_state())

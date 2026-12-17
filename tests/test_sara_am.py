@@ -15,6 +15,7 @@ from unittest import mock
 
 import checker as checker_module
 import ethesis_import
+import thai_words
 from checker import _compose_thai_line, _thai_chars, analyze_diff, norm
 from thai_text import fold_sara_am, fold_sara_am_in
 
@@ -252,7 +253,10 @@ class TheDifferenceExplainerCountsEveryFormAsSaraAm(unittest.TestCase):
                 analysis = analyze_diff("ค่า" + form + "ประปาใหม่", self.EXPECTED)
                 self.assertEqual(analysis.text, 'มี "ใหม่" เกินมา')
                 # ไม่เริ่มกลางคำ "ประปา" (11 พ.ย. 2569) — เดิม "ระปาใหม่" · คำที่ยกมาพิมพ์สระอำแบบมาตรฐานทุกรูป
-                self.assertEqual(analysis.steps, ('ให้แก้ "ค่า' + WATER + 'ประปาใหม่" เป็น "ค่า' + WATER + 'ประปา"',))
+                # อัปเดต 2.0: ลบคำทั้งคำ อ้างคำข้างหน้า — ตัวอ้างอิงก็พิมพ์สระอำแบบมาตรฐาน
+                self.assertEqual(analysis.steps, ('ให้ลบ "ใหม่" ที่อยู่หลัง "ค่า' + WATER + 'ประปา" ออก',)
+                                 if thai_words.available() else
+                                 ('ให้แก้ "ค่า' + WATER + 'ประปาใหม่" เป็น "ค่า' + WATER + 'ประปา"',))
 
     def test_the_expected_side_may_be_any_form_too(self):
         analysis = analyze_diff("ค่า" + WATER + "ประปาใหม่", "ค่า" + WATER_NIKHAHIT_FIRST + "ประปา")
@@ -261,7 +265,8 @@ class TheDifferenceExplainerCountsEveryFormAsSaraAm(unittest.TestCase):
     def test_a_plain_aa_is_still_a_different_letter_when_the_title_is_flagged_anyway(self):
         """ควบคุมเชิงลบ — น้า ไม่ใช่ น้ำ: เมื่อชื่อเรื่องถูกฟ้องด้วยเหตุอื่น ต้องชี้ว่า า ควรเป็น ำ"""
         analysis = analyze_diff("ค่า" + WATER_PLAIN_AA + "ประปาใหม่", self.EXPECTED)
-        self.assertIn('ต่างที่ "' + WATER_PLAIN_AA + '" ต้องเป็น "' + WATER + '"', analysis.text)
+        word = "ประปา" if thai_words.available() else ""      # 2.0: "น้ำประปา" เป็นคำเดียวในพจนานุกรม
+        self.assertIn('ต่างที่ "' + WATER_PLAIN_AA + word + '" ต้องเป็น "' + WATER + word + '"', analysis.text)
 
 
 class TheComparisonIsStillLenientAboutSaraAmVersusAa(unittest.TestCase):

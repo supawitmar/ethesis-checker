@@ -39,6 +39,7 @@ from ethesis_rules import (
 )
 from thai_text import fix_thai_pua, fold_sara_am, fold_sara_am_in, strip_student_title
 from glyph_outlines import TYPE0_OUTLINE_CHARS
+import thai_words
 
 FRONT_FAILURE_ZONE = FRONT_MATTER_RULES['failure_zone']
 BOLD_FAILURE_ZONE = rule_zone("FORMAT.BOLD", "ORANGE")
@@ -7541,8 +7542,11 @@ TITLE_FIX_POINTS_MAX = 2
 def _title_summary_lines(issue, steps, value):
     """ข้อชื่อเรื่องในข้อความสรุป = สองบรรทัด (อัปเดต 1.7 เจ้าของยืนยัน 27 ต.ค. 2569)
 
-        ชื่อเรื่องไม่ตรงกับข้อมูลในระบบ ต้องแก้ "สมองด้วยเกมกระดาน" เป็น "สมองโดยใช้เกมกระดาน"
+        ชื่อเรื่องไม่ตรงกับข้อมูลในระบบ ต้องแก้ "ด้วย" เป็น "โดยใช้"
         ชื่อเรื่องที่ถูกต้อง: "ผลของโปรแกรมฝึกสมองโดยใช้เกมกระดานในผู้สูงอายุ"
+
+    (ตัวอย่างเดิม 27 ต.ค. 2569 'ต้องแก้ "สมองด้วยเกมกระดาน" เป็น "สมองโดยใช้เกมกระดาน"' — อัปเดต 2.0 ใช้ขอบคำจากตัวตัดคำ
+    เจ้าของ "รับแบบใหม่" 17 ธ.ค. 2569 · ไม่มีตัวตัดคำยังได้แบบเดิม)
 
     ไม่ยกชื่อเรื่องเต็มที่ผิด (นักศึกษามีอยู่ในเล่มแล้ว) · ชี้จุดไม่ได้ (ต่างกันมาก) = บรรทัดแรกเหลือแค่ประโยคนำ
     """
@@ -8857,6 +8861,7 @@ def _thai_edits(found_s, expected_s, spaces):
         kind = 'replace' if got and want else ('delete' if got else 'insert')
         # จุดต่างเล็ก ๆ หลายจุดที่รวมเป็นคำเดียว ("ด้ว"→"โด" + ขาด "ใช้" = "ด้วย"→"โดยใช้") บอกวิธีแก้แบบยกคำรอบข้าง
         # เหมือนตอนที่แต่ละจุดยังแยกกัน (เจ้าของยืนยัน 26 ต.ค. 2569: 'ให้แก้ "สมองด้วยเกมกระดาน" เป็น "สมองโดยใช้เกมกระดาน"')
+        # — ใช้เฉพาะทางสำรองตั้งแต่ 2.0: มีตัวตัดคำได้ 'ให้แก้ "ด้วย" เป็น "โดยใช้"' (เจ้าของ "รับแบบใหม่" 17 ธ.ค. 2569)
         small = len(piece) > 1 and max(piece) <= 2
         edits.append(_Edit(kind, got, want, pos, end, lo, small=small))
     for p in gaps:
@@ -9036,6 +9041,10 @@ def _snap_anchor_end(fg, stop):
 _MERGED_MAX = 36
 # ตัวอ้างอิงฝั่งซ้ายของการลบ/เติมคำสั้นยาวเกินนี้ (ตัวอักษรที่มองเห็น) และฝั่งขวาสั้นกว่า = ใช้ฝั่งขวา (อัปเดต 1.34.1 แบบ ก)
 _SHORT_WORD_ANCHOR_MAX = 30
+# ตัวอ้างอิงตำแหน่งที่เป็นคำจากพจนานุกรม ("ที่อยู่หลัง/หน้า …" "เติม … หลัง/หน้า …") มีอย่างน้อยกี่คำ — อัปเดต 2.0
+# เจ้าของเลือก "At least 2 words" (17 ธ.ค. 2569): 'ต้องลบ "ใน" ที่อยู่หลัง "ด้วยเกม" ออก' · 2 คำยังซ้ำ = ต่อทีละคำจนชี้ได้ที่เดียว ·
+# ฝั่งนั้นมีไม่ถึง (จุดแก้อยู่หลังคำแรกของข้อความ) = ใช้ฝั่งตรงข้ามที่ได้ครบ · ไม่ครบทั้งสองฝั่ง = ใช้เท่าที่มี · ปรับได้จากค่านี้ที่เดียว
+_WORD_ANCHOR_WORDS = 2
 
 
 def _crosses(lo, hi, other):
@@ -9071,9 +9080,220 @@ def _count_overlapping(text, needle):
     return count
 
 
-def _steps_once(fg, edits):
-    """วิธีแก้ของจุดแก้ชุดนี้ -> (ข้อ ๆ, None) หรือ (None, ลำดับของจุดแก้ที่ต้องรวมกับจุดถัดไป)"""
+# ---------- ขอบคำจากพจนานุกรม (อัปเดต 2.0 · thai_words / PyThaiNLP newmm) ----------
+# โทเค็นไทยตัวเดียวติดกันตั้งแต่กี่ตัว = ตัวตัดคำหาคำในพจนานุกรมไม่เจอแถวนั้น ใช้วิธีเดิม
+_SINGLE_RUN_MAX = 3
+
+
+class _Cuts:
+    """รอยต่อคำของข้อความหนึ่งก้อนจากตัวตัดคำ (ตำแหน่งเป็นจำนวนตัวอักษร code point)"""
+
+    def __init__(self, toks):
+        self.toks = toks
+        self.starts, off = [], 0
+        for tok in toks:
+            self.starts.append(off)
+            off += len(tok)
+        self.total = off
+        self.index = {start: i for i, start in enumerate(self.starts)}
+
+    def _plain(self, i):
+        """โทเค็น i เป็นช่องว่าง/ไม่มีอักษรไทย (หรืออยู่นอกข้อความ) — รอยต่อข้างมันแน่นอนเสมอ"""
+        return i < 0 or i >= len(self.toks) or not thai_words.has_thai(self.toks[i])
+
+    def _solid(self, i):
+        return i < 0 or i >= len(self.toks) or thai_words.solid(self.toks[i])
+
+    def ok(self, c):
+        """c เป็นรอยต่อคำที่เชื่อได้: ต้น/ท้ายข้อความ · ข้างหนึ่งเป็นช่องว่างหรือไม่ใช่อักษรไทย · สองข้างเป็นคำในพจนานุกรม"""
+        if c == 0 or c == self.total:
+            return True
+        i = self.index.get(c)
+        if i is None:
+            return False
+        before, after = self.toks[i - 1][-1], self.toks[i][0]
+        # ตัวเลข/อังกฤษ/เครื่องหมายติดกันไม่มีช่องว่างคั่น ("0-5" "COVID-19") เป็นก้อนเดียว — ตัวตัดคำแยกทีละชนิดตัวอักษร
+        if not (before.isspace() or after.isspace() or thai_words.has_thai(before) or thai_words.has_thai(after)):
+            return False
+        return self._plain(i - 1) or self._plain(i) or (self._solid(i - 1) and self._solid(i))
+
+    def covering(self, a, b):
+        """ดัชนีโทเค็นที่ทับช่วง [a, b) — ช่วงว่าง (จุดเดียว) = โทเค็นสองตัวที่ติดจุดนั้น"""
+        out = []
+        for i, start in enumerate(self.starts):
+            end = start + len(self.toks[i])
+            if (a < b and start < b and a < end) or (a == b and start <= a <= end):
+                out.append(i)
+        return out
+
+    def splits_compound(self, c):
+        """c แบ่งคำในพจนานุกรมหนึ่งคำเป็นสองคำที่มีในพจนานุกรมทั้งคู่ ("สนาม|กีฬา" "การ|วิจัย") — คำประสม"""
+        for i, start in enumerate(self.starts):
+            tok = self.toks[i]
+            if start < c < start + len(tok):
+                cut = c - start
+                return thai_words.known(tok) and thai_words.known(tok[:cut]) and thai_words.known(tok[cut:])
+        return False
+
+    def edge(self, c, compound=False):
+        """ขอบของสิ่งที่ลบ/เติม/แก้: รอยต่อคำที่เชื่อได้ หรือ (compound=True) รอยต่อในคำประสม"""
+        return self.ok(c) or (compound and self.splits_compound(c))
+
+    def mid_known_word(self, c):
+        """c อยู่กลางคำไทยที่มีในพจนานุกรม (ตัดกลางคำแน่ ๆ)"""
+        for i, start in enumerate(self.starts):
+            tok = self.toks[i]
+            if start < c < start + len(tok):
+                return thai_words.has_thai(tok) and thai_words.known(tok)
+        return False
+
+    def reliable(self, idxs):
+        """โทเค็นรอบจุดแก้เป็นคำที่เชื่อได้ทั้งหมด และไม่มีโทเค็นไทยตัวเดียวติดกันยาว"""
+        if not idxs or not all(self._solid(i) for i in idxs):
+            return False
+        run = 0
+        for tok in self.toks[max(0, min(idxs) - 2):max(idxs) + 3]:
+            run = run + 1 if thai_words.has_thai(tok) and len(_display_graphemes(tok)) == 1 else 0
+            if run >= _SINGLE_RUN_MAX:
+                return False
+        return True
+
+
+def _known_words(text):
+    """ข้อความนี้ตัดแล้วเป็นคำในพจนานุกรมทั้งหมด (ข้ามช่องว่างและส่วนที่ไม่ใช่อักษรไทย)"""
+    toks = thai_words.tokens(text.strip())
+    return bool(toks) and all(thai_words.solid(tok) for tok in toks)
+
+
+class _DictEdges:
+    """ขอบคำของข้อความที่พบ (graphemes fg) อ่านจาก "ข้อความที่แก้ครบทุกจุดแล้ว" — สะกดถูกตามข้อมูลในระบบ
+    ตัวตัดคำจึงเจอคำในพจนานุกรม ไม่ใช่เศษคำที่สะกดผิด ("ษาบัณ|ทิต") · ช่วงที่ไม่ได้แก้เหมือนกันทั้งสองฝั่ง
+    รอยต่อตรงนั้นจึงใช้กับข้อความที่พบได้เลย (อัปเดต 2.0)
+
+    fmap[i] = ตำแหน่งในข้อความที่แก้แล้วของ grapheme i (ที่ไม่ได้แก้) ถ้ามาจากทางซ้ายผ่านจุดเติมที่ i มาแล้ว
+    lmap[i] = รอยต่อหน้า grapheme i เมื่อมองจากทางซ้าย (ก่อนข้อความที่เติมตรง i) · span[k] = ช่วงของ want ของจุดแก้ k
+    """
+
+    def __init__(self, fg, edits):
+        self.fg, self.edits = fg, edits
+        self.fmap, self.lmap, self.span = {}, {}, {}
+        pieces, off, at = [], 0, 0
+        order = sorted((k for k, e in enumerate(edits) if e.kind != 'space_extra'), key=lambda k: edits[k].pos)
+        for k in order:
+            edit = edits[k]
+            for i in range(at, edit.pos):
+                self.lmap.setdefault(i, off)
+                self.fmap[i] = off
+                pieces.append(fg[i])
+                off += len(fg[i])
+            self.lmap.setdefault(edit.pos, off)
+            self.span[k] = (off, off + len(edit.want))
+            pieces.append(edit.want)
+            off += len(edit.want)
+            at = edit.end
+        for i in range(at, len(fg)):
+            self.lmap.setdefault(i, off)
+            self.fmap[i] = off
+            pieces.append(fg[i])
+            off += len(fg[i])
+        self.lmap.setdefault(len(fg), off)
+        self.fmap[len(fg)] = off
+        self.text = ''.join(pieces)
+        toks = thai_words.tokens(self.text)
+        self.cuts = _Cuts(toks) if toks else None
+        self._local = {}
+
+    def local(self, k):
+        """รอยต่อคำของข้อความที่พบรอบจุดแก้ k = ข้อความที่แก้แล้วทุกจุด ยกเว้นจุดนี้ (None = ตัดไม่ได้)
+
+        ขอบที่ยกมาต้องเป็นรอยต่อคำของทั้งสองฝั่ง: เล่มเขียน "พื้นที่" ข้อมูลในระบบ "พื้น" — ฝั่งที่ถูกมีรอยต่อหลัง "พื้น"
+        แต่ฝั่งเล่มเป็นคำเดียว ถ้าดูฝั่งเดียวจะได้ 'ให้แก้ "ที่" เป็น ""'
+        """
+        if k not in self._local:
+            edit = self.edits[k]
+            ws, we = self.span[k]
+            toks = thai_words.tokens(self.text[:ws] + edit.got + self.text[we:])
+            self._local[k] = _Cuts(toks) if toks else None
+        return self._local[k]
+
+    def usable(self, k):
+        """ตัวตัดคำเชื่อได้ตรงจุดแก้ k (คำรอบจุดแก้มีในพจนานุกรม) — ไม่ได้ = ใช้วิธีเดิม"""
+        if self.cuts is None or k not in self.span:
+            return False
+        return self.cuts.reliable(self.cuts.covering(*self.span[k]))
+
+    def whole_words(self, k):
+        """สิ่งที่ต้องลบ/เติม/แก้ของจุดแก้ k เป็นคำทั้งคำทั้งสองฝั่ง (ข้อความที่พบกับข้อความที่ถูก)
+
+        คำในพจนานุกรมมีคำประสมยาว ("สนามกีฬา" "การวิจัย" "พื้นที่") — ขาด/เกินคำหนึ่งในคำประสม นับเป็นคำทั้งคำ
+        เมื่อสิ่งที่ขาด/เกินเป็นคำในพจนานุกรมเอง ('ขาด "กีฬา"' ไม่ใช่ 'ต่างที่ "สนาม" ต้องเป็น "สนามกีฬา"')
+        """
+        edit = self.edits[k]
+        ws, we = self.span[k]
+        # เฉพาะขาด/เกินทั้งคำ — แก้ตัวอักษรในคำประสม ("การนาเสนอ" → "การนำเสนอ") คือสะกดผิด ไม่ใช่แทนคำ
+        # คำตัวเดียวในพจนานุกรม ("ณ" "ธ") ไม่นับ — ตก "ณ" ใน "คุณลักษณะ" คือสะกดผิด
+        compound = (edit.kind in ('insert', 'delete') and len(_graphemes(edit.got or edit.want)) >= 2
+                    and _known_words(edit.got or edit.want))
+        if not (self.cuts.edge(ws, compound) and self.cuts.edge(we, compound)):
+            return False
+        # ฝั่งข้อความที่พบ: ข้อความที่แก้แล้วทุกจุดยกเว้นจุดนี้ (จุดอื่นสะกดถูกแล้ว) แล้วดูรอบ got
+        cuts = self.local(k)
+        if cuts is None:
+            return False
+        ge = ws + len(edit.got)
+        if not (cuts.edge(ws, compound) and cuts.edge(ge, compound)):
+            return False
+        return ws == ge or all(cuts._solid(i) for i in cuts.covering(ws, ge))
+
+    def left_cuts(self, k):
+        """จุดเริ่มคำ (ดัชนีใน fg) จากจุดแก้ k ไล่ไปทางซ้าย ไม่ข้ามจุดแก้อื่น"""
+        edit, local = self.edits[k], self.local(k)
+        if local is None:
+            return
+        ws = self.span[k][0]
+        if self.cuts.ok(ws) and not local.mid_known_word(ws):
+            yield edit.pos
+        for i in range(edit.pos - 1, -1, -1):
+            if i not in self.fmap:
+                return
+            # ทางซ้ายของจุดแก้ ตำแหน่งในสองข้อความตรงกัน · ฝั่งเล่มห้ามเฉพาะกลางคำในพจนานุกรม (คำสะกดผิดไม่มีในพจนานุกรม
+            # อยู่แล้ว ถ้าห้ามทุกโทเค็นที่ไม่รู้จัก วรรณยุกต์หายตัวเดียวใน "ให้" จะลากคำข้างเคียงมาทั้งก้อน)
+            if self.cuts.ok(self.fmap[i]) and not local.mid_known_word(self.fmap[i]):
+                yield i
+
+    def right_cuts(self, k):
+        """จุดจบคำ (ดัชนีใน fg) จากจุดแก้ k ไล่ไปทางขวา ไม่ข้ามจุดแก้อื่น"""
+        edit, local = self.edits[k], self.local(k)
+        if local is None:
+            return
+        ws, we = self.span[k]
+        # ทางขวาของจุดแก้ ข้อความที่พบยาวต่างจากข้อความที่ถูกเท่ากับ got - want
+        shift = len(edit.got) - len(edit.want)
+        if self.cuts.ok(we) and not local.mid_known_word(we + shift):
+            yield edit.end
+        for i in range(edit.end + 1, len(self.fg) + 1):
+            if (i - 1) not in self.fmap or i not in self.lmap:
+                return
+            if self.cuts.ok(self.lmap[i]) and not local.mid_known_word(self.lmap[i] + shift):
+                yield i
+
+    def cuts_a_word(self, lo, hi):
+        """ข้อความที่ยกมา [lo, hi) ขึ้นหรือจบกลางคำในพจนานุกรม"""
+        if self.cuts is None:
+            return False
+        return any(c is not None and self.cuts.mid_known_word(c) for c in (self.fmap.get(lo), self.lmap.get(hi)))
+
+
+def _steps_once(fg, edits, words=False):
+    """วิธีแก้ของจุดแก้ชุดนี้ -> (ข้อ ๆ, None) หรือ (None, ลำดับของจุดแก้ที่ต้องรวมกับจุดถัดไป)
+
+    words=True (อัปเดต 2.0): ยกคำมาอ้างตามขอบคำจากพจนานุกรม (_DictEdges) เมื่อตัวตัดคำเชื่อได้ตรงจุดนั้น
+    ไม่งั้นใช้วิธีเดิม (เดารอยต่อจากรูปตัวอักษร) · ไม่มีตัวตัดคำ = วิธีเดิมทุกจุด ผลเหมือนรุ่น 1.34.1 ทุกตัวอักษร
+    """
     plain = ''.join(fg).replace(' ', '')
+    dictionary = _DictEdges(fg, edits) if words and thai_words.available() else None
+    if dictionary is not None and dictionary.cuts is None:
+        dictionary = None
     # ข้อความต้องไม่ซ้ำทั้งตอนที่ยังไม่ได้แก้อะไรเลย และตอนที่แก้ข้ออื่นครบแล้ว (แก้คำผิดแล้วบังเอิญได้คำเดียวกับ
     # คำที่ต้องลบ "ของ" ก็ซ้ำขึ้นมาทันที) — ตั้งใหม่ทุกจุดแก้ใน states
     states = [plain]
@@ -9219,8 +9439,116 @@ def _steps_once(fg, edits):
             return f'ให้เติม "{edit.want}" หน้า "{right[0]}"', edit.pos, right[1]
         return None
 
-    def letter_step(edit):
+    def word_anchor(cands, near, need, left_side, alone):
+        """ตัวอ้างอิงตำแหน่งเป็นคำทั้งคำ ชี้ได้ที่เดียว และมีอย่างน้อย _WORD_ANCHOR_WORDS คำ -> (ข้อความ, ขอบไกล, ครบไหม) หรือ None
+
+        ต่อทีละคำ (รอยต่อที่ cands ให้มา) · ยังไม่ครบจำนวนคำแต่ชี้ได้ที่เดียวแล้ว เก็บไว้เป็นตัวสำรอง (ครบ=False)
+        เผื่อฝั่งนี้มีคำไม่พอ (ถึงต้น/ท้ายข้อความ หรือติดจุดแก้อื่น)
+        """
+        words, near_edge, short = 0, near, None
+        for far in cands:
+            lo, hi = (far, near) if left_side else (near, far)
+            anchor = ''.join(fg[lo:hi]).strip()
+            if far == near_edge:
+                continue
+            piece = ''.join(fg[far:near_edge] if left_side else fg[near_edge:far])
+            near_edge = far
+            if not piece.strip():
+                continue
+            if not clear_of_others(lo, hi):
+                break
+            words += 1
+            if occurs(anchor if alone else (anchor + need if left_side else need + anchor)) == 1:
+                if words >= _WORD_ANCHOR_WORDS:
+                    return anchor, far, True
+                short = short or (anchor, far, False)
+        return short
+
+    def word_typo_step(k, edit):
+        """ยกคำทั้งคำที่มีจุดแก้อยู่ (ขยายทีละคำจนชี้ได้ที่เดียว) — 'ให้แก้ "บัณทิต" เป็น "บัณฑิต"'"""
+        lefts, rights = list(dictionary.left_cuts(k)), list(dictionary.right_cuts(k))
+        if not lefts or not rights:
+            return None
+        li = ri = 0
+        grow_left = True
+        while True:
+            lo, hi = lefts[li], rights[ri]
+            left, right = ''.join(fg[lo:edit.pos]), ''.join(fg[edit.end:hi])
+            found_part = (left + edit.got + right).strip()
+            if visible(found_part) > _MERGED_MAX:
+                return None
+            fixed_part = (left + edit.want + right).strip()
+            if found_part and fixed_part and occurs(found_part) == 1:
+                return f'ให้แก้ "{found_part}" เป็น "{fixed_part}"', lo, hi
+            can_left = li + 1 < len(lefts) and clear_of_others(lefts[li + 1], edit.pos)
+            can_right = ri + 1 < len(rights) and clear_of_others(edit.end, rights[ri + 1])
+            if not (can_left or can_right):
+                return None
+            if can_left and (grow_left or not can_right):
+                li += 1
+            else:
+                ri += 1
+            grow_left = not grow_left
+
+    def word_step(k, edit):
+        """วิธีแก้จากขอบคำในพจนานุกรม -> (ข้อความ, จุดเริ่ม, จุดสิ้นสุด) หรือ None (ใช้วิธีเดิม)
+
+        ลบ/เติม/แก้ "คำทั้งคำ" ใช้ถ้อยคำเดิมของ letter_step พร้อมตัวอ้างอิงที่เป็นคำทั้งคำ ('ให้ลบ "ใน" ที่อยู่หลัง "เกม" ออก')
+        ไม่จำกัดแค่คำเชื่อม (_LEADING_FILLERS) อีก · ผิดกลางคำ (ตก/เกิน/สะกดผิดบางตัว) ยกคำนั้นมาทั้งคำ (word_typo_step)
+        """
+        if not dictionary.usable(k):
+            return None
+        if edit.kind == 'chunk' or not dictionary.whole_words(k):
+            return word_typo_step(k, edit)
+        if edit.kind != 'insert' and occurs(edit.got) == 1 and len(_display_graphemes(edit.got)) >= 3:
+            if edit.kind == 'delete':
+                return f'ให้ลบ "{edit.got}" ออก', edit.pos, edit.end
+            return f'ให้แก้ "{edit.got}" เป็น "{edit.want}"', edit.pos, edit.end
+        need, alone = ('', True) if edit.kind == 'insert' else (edit.got, False)
+        left = word_anchor(dictionary.left_cuts(k), edit.pos, need, True, alone)
+        right = word_anchor(dictionary.right_cuts(k), edit.end, need, False, alone)
+        # ฝั่งที่มีคำครบมาก่อนฝั่งที่ไม่ครบ (เจ้าของ 17 ธ.ค. 2569) · ครบหรือไม่ครบเท่ากัน = กติกา 30 ตัวเดิม
+        if left and right and left[2] != right[2]:
+            left, right = (left, None) if left[2] else (None, right)
+        if left and right and visible(left[0]) > _SHORT_WORD_ANCHOR_MAX and visible(right[0]) < visible(left[0]):
+            left = None
+        if left:
+            if edit.kind == 'insert':
+                return f'ให้เติม "{edit.want}" หลัง "{left[0]}"', left[1], edit.pos
+            if edit.kind == 'delete':
+                return f'ให้ลบ "{edit.got}" ที่อยู่หลัง "{left[0]}" ออก', left[1], edit.end
+            return f'ให้แก้ "{edit.got}" ที่อยู่หลัง "{left[0]}" เป็น "{edit.want}"', left[1], edit.end
+        if right:
+            if edit.kind == 'insert':
+                return f'ให้เติม "{edit.want}" หน้า "{right[0]}"', edit.pos, right[1]
+            if edit.kind == 'delete':
+                return f'ให้ลบ "{edit.got}" ที่อยู่หน้า "{right[0]}" ออก', edit.pos, right[1]
+            return f'ให้แก้ "{edit.got}" ที่อยู่หน้า "{right[0]}" เป็น "{edit.want}"', edit.pos, right[1]
+        return word_typo_step(k, edit)
+
+    def card_step(edit):
+        """ทางสำรองสุดท้าย: วิธีเดิมก็ยังยกท่อนที่ตัดกลางคำ — บอกแค่สิ่งที่ต้องลบ/แก้ (แบบการ์ด) เมื่อมีที่เดียว
+        การเติมคำทำแบบนี้ไม่ได้ (ไม่มีตำแหน่งให้ทำตาม) จึงคงของเดิม"""
+        if edit.kind == 'insert' or not edit.got or occurs(edit.got) != 1:
+            return None
+        if edit.kind == 'delete':
+            return f'ให้ลบ "{edit.got}" ออก', edit.pos, edit.end
+        return f'ให้แก้ "{edit.got}" เป็น "{edit.want}"', edit.pos, edit.end
+
+    def letter_step(edit, k):
         """วิธีแก้ของจุดแก้หนึ่งจุด -> (ข้อความ, จุดเริ่ม, จุดสิ้นสุด) ของข้อความที่ข้อนี้ยกมาอ้างจากเล่ม"""
+        if dictionary is None:
+            return guessed_step(edit)
+        step = word_step(k, edit)
+        if step:
+            return step
+        text, lo, hi = guessed_step(edit)
+        if dictionary.cuts_a_word(lo, hi):
+            return card_step(edit) or (text, lo, hi)
+        return text, lo, hi
+
+    def guessed_step(edit):
+        """วิธีเดิม (ก่อน 2.0) — เดารอยต่อคำจากรูปตัวอักษร ใช้เมื่อไม่มีตัวตัดคำหรือตัวตัดคำเชื่อไม่ได้ตรงจุดนั้น"""
         # เฉพาะคำเชื่อมใน _LEADING_FILLERS (ใน ที่ ต่อ กับ และ ...) — ไม่มีพจนานุกรม จึงแยก "คำสั้นเกิน/ขาด" กับ
         # "ตัวอักษรตก/เกินในคำ" ด้วยรายการนี้: "วิ" ที่ตกใน "ผู้วิจัย" หรือ "ณ" ใน "คุณลักษณะ" ยังยกคำทั้งก้อนแบบเดิม
         # ('ให้แก้ "ประวัติผู้จัย" เป็น "ประวัติผู้วิจัย"') ไม่งั้นได้ตัวอ้างอิงที่จบกลางคำ ("...ประวัติผู้" / "...และคุ")
@@ -9268,7 +9596,7 @@ def _steps_once(fg, edits):
             text, lo, hi = f'ให้ลบช่องว่างระหว่าง "{edit.got}" กับ "{edit.want}"', edit.lo, edit.hi
         else:
             states[:] = [plain, others_applied(k)]
-            text, lo, hi = letter_step(edit)
+            text, lo, hi = letter_step(edit, k)
         for j in (k - 1, k + 1):
             if 0 <= j < len(edits) and _crosses(lo, hi, edits[j]):
                 return None, min(j, k)
@@ -9276,7 +9604,7 @@ def _steps_once(fg, edits):
     return steps, None
 
 
-def _edit_steps(fg, edits):
+def _edit_steps(fg, edits, words=False):
     """วิธีแก้เป็นข้อ ๆ — คำสั่งสั้น ๆ ที่นักศึกษาลงมือทำตามได้เลย พร้อมตัวอ้างอิงตำแหน่งเมื่อจำเป็น
 
     ของเดิมข้อความสรุปบอกแค่ว่า 'ต่างที่ "..."' แล้วให้นักศึกษาไปเทียบข้อความยาวสองก้อนเอง
@@ -9294,7 +9622,7 @@ def _edit_steps(fg, edits):
     if any(left.end > right.pos for left, right in zip(edits, edits[1:])):
         return []
     while True:
-        steps, clash = _steps_once(fg, edits)
+        steps, clash = _steps_once(fg, edits, words)
         if clash is None:
             return steps
         merged = _merge_edits(fg, edits[clash], edits[clash + 1])
@@ -9303,7 +9631,7 @@ def _edit_steps(fg, edits):
         edits[clash:clash + 2] = [merged]
 
 
-def _analyze_thai(found_s, expected_s, spaces):
+def _analyze_thai(found_s, expected_s, spaces, words=False):
     # สระอำทุกแบบ (ำ · ํา · นํ้า) ตาเห็นเหมือนกันทุกประการ ถ้าไม่รวมก่อนเทียบ จุดต่างจะอ่านออกมาว่า
     # 'ต่างที่ "นํา" ต้องเป็น "นำ"' ซึ่งเจ้าหน้าที่และนักศึกษามองไม่เห็นว่าต่างตรงไหน (thai_text.fold_sara_am)
     # ตัวเล็กบน/ล่างที่เก็บคนละลำดับ ("ท่ี" กับ "ที่") ก็เช่นกัน — เรียงลำดับมาตรฐานก่อน (_canonical_marks)
@@ -9312,8 +9640,52 @@ def _analyze_thai(found_s, expected_s, spaces):
     if result is None or not result[1]:
         return _NO_DIFF
     fg, edits = result
-    return DiffAnalysis(' และ '.join(_edit_phrase(e) for e in edits),
-                        tuple(_edit_steps(fg, edits)))
+    return DiffAnalysis(_edit_phrases(fg, edits, words), tuple(_edit_steps(fg, edits, words)))
+
+
+def _edit_phrases(fg, edits, words=False):
+    """จุดต่างทุกจุดเป็นประโยคบอกเล่า (ต่อท้าย "ที่พบ" บนการ์ด)
+
+    words=True (อัปเดต 2.0): จุดที่ผิดกลางคำ (ตก/เกิน/สะกดผิดบางตัว) บอกเป็นคำทั้งคำ — 'ต่างที่ "บัณทิต" ต้องเป็น "บัณฑิต"'
+    แทน 'ต่างที่ "ทิ" ต้องเป็น "ฑิ"' · จุดที่เป็นคำทั้งคำ ('มี "ใน" เกินมา') และจุดที่ตัวตัดคำเชื่อไม่ได้คงแบบเดิม
+    จุดแก้หลายจุดที่ขยายแล้วอยู่ในคำเดียวกันรวมเป็นประโยคเดียว
+    """
+    plain = [_edit_phrase(e) for e in edits]
+    if not (words and thai_words.available()):
+        return ' และ '.join(plain)
+    dictionary = _DictEdges(fg, edits)
+    if dictionary.cuts is None:
+        return ' และ '.join(plain)
+    wide = {}
+    for k, edit in enumerate(edits):
+        if edit.kind == 'space_extra' or not dictionary.usable(k) or dictionary.whole_words(k):
+            continue
+        lo, hi = next(dictionary.left_cuts(k), None), next(dictionary.right_cuts(k), None)
+        if lo is not None and hi is not None and (lo, hi) != (edit.pos, edit.end):
+            wide[k] = (lo, hi)
+    if not wide:
+        return ' และ '.join(plain)
+    groups = []
+    for k in sorted(range(len(edits)), key=lambda k: (edits[k].pos, edits[k].end)):
+        lo, hi = wide.get(k, (edits[k].pos, edits[k].end))
+        if groups and lo < groups[-1]['hi'] and (k in wide or groups[-1]['wide']):
+            groups[-1]['hi'] = max(groups[-1]['hi'], hi)
+            groups[-1]['ks'].append(k)
+            groups[-1]['wide'] = True
+        else:
+            groups.append({'lo': lo, 'hi': hi, 'ks': [k], 'wide': k in wide})
+    out = []
+    for group in groups:
+        if not group['wide']:
+            out.append(plain[group['ks'][0]])
+            continue
+        lo, hi, at, want = group['lo'], group['hi'], group['lo'], []
+        for k in group['ks']:
+            want += [''.join(fg[at:edits[k].pos]), _replacement(edits[k])]
+            at = edits[k].end
+        want.append(''.join(fg[at:hi]))
+        out.append(f'ต่างที่ "{"".join(fg[lo:hi]).strip()}" ต้องเป็น "{"".join(want).strip()}"')
+    return ' และ '.join(out)
 
 
 def _word_steps(words, tag, i1, i2, got, want):
@@ -9432,7 +9804,7 @@ def _analyze_latin(found_s, expected_s, case=False):
                         lambda xs: [fold_dashes(x) for x in xs], ''.join, False)
 
 
-def analyze_diff(found, expected, spaces=False, case=False):
+def analyze_diff(found, expected, spaces=False, case=False, words=True):
     """ชี้ว่า 'ข้อความที่พบ' ต่างจาก 'ข้อความที่ถูกต้อง' ตรงไหน และต้องแก้ยังไง
 
     คืน DiffAnalysis(text, steps) — text = จุดต่างเป็นประโยคบอกเล่า steps = วิธีแก้ทีละคำสั่ง
@@ -9447,7 +9819,7 @@ def analyze_diff(found, expected, spaces=False, case=False):
     if not found_s or not expected_s or same_spelling(found_s, expected_s):
         return _NO_DIFF
     if _THAI_LETTER.search(expected_s):
-        analysis = _analyze_thai(found_s, expected_s, spaces)
+        analysis = _analyze_thai(found_s, expected_s, spaces, words)
     else:
         analysis = _analyze_latin(found_s, expected_s, case)
     if analysis.text and marks_only_difference(found_s, expected_s):
@@ -9889,7 +10261,8 @@ def title_mismatch_detail(label, compared, expected=''):
         detail = f'ไม่พบ{label.replace("ในรูปเล่ม", "").strip()}ที่ตรงกับข้อมูลในระบบบนหน้านี้'
     near = compared['status'] == 'mismatch' and compared.get('score', 0.0) >= _TITLE_DIFF_SCORE
     if expected and (compared['status'] in ('typo', 'case') or near):
-        analysis = analyze_diff(compared['actual'], expected, case=True)
+        # ขอบคำจากพจนานุกรม (อัปเดต 2.0 — ใช้กับทุกจุดที่เรียก analyze_diff)
+        analysis = analyze_diff(compared['actual'], expected, case=True, words=True)
         # ต่างกันแค่ตัวพิมพ์เล็ก-ใหญ่ analyze_diff คืนว่าง (มันเทียบแบบตัวใหญ่หมด)
         # ถ้าปล่อยไว้ รายงานจะขึ้นสองบรรทัดที่หน้าตาเหมือนกันเป๊ะโดยไม่บอกว่าต่างตรงไหน
         if not analysis.text and compared['status'] == 'case':

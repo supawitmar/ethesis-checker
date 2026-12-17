@@ -69,8 +69,44 @@ def requirements_hash(path=REQUIREMENTS):
     return hashlib.sha256(Path(path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
-def ensure_venv(venv=VENV, requirements=REQUIREMENTS, run=subprocess.run):
-    """สร้าง .venv ถ้ายังไม่มี และติดตั้งแพ็กเกจเมื่อ requirements.txt เปลี่ยน คืน python ของ .venv"""
+# แพ็กเกจที่ระบบขาดไม่ได้ (เปิดเว็บ อ่าน PDF) — ติดตั้งแพ็กเกจใหม่ไม่สำเร็จแต่ตัวพวกนี้มีอยู่แล้ว = เปิดระบบต่อได้
+# ตัวตัดคำไทย (pythainlp อัปเดต 2.0) ไม่อยู่ในรายการ: ไม่มี = ระบบใช้วิธีเดิม (thai_words.py)
+CORE_IMPORTS = "import fastapi, uvicorn, pdfplumber, multipart, jinja2"
+INSTALL_LOG_NAME = "install.log"
+INSTALL_FAILED_NOTE = ("ติดตั้งแพ็กเกจใหม่ไม่สำเร็จ (ตรวจว่าต่ออินเทอร์เน็ต) — เปิดระบบต่อด้วยแพ็กเกจเดิม "
+                       "บางอย่างใช้วิธีเดิมไปก่อน เช่น ตัวตัดคำไทยในข้อความสรุป · เปิดครั้งหน้าจะลองติดตั้งใหม่ให้เอง")
+
+
+# ติดตั้งไม่สำเร็จแต่เปิดระบบได้ — หน้าต่างเปิดระบบค้างข้อความเตือนไว้ให้อ่านกี่วินาทีหลังระบบพร้อม (ระบบเปิดแล้ว ไม่รอ)
+WARNING_PAUSE = 10
+
+
+def install_pending(venv=VENV, requirements=REQUIREMENTS):
+    """แพ็กเกจยังไม่ครบตาม requirements.txt (ลายนิ้วมือไม่ตรง) — หลัง ensure_venv แปลว่าติดตั้งรอบนี้ไม่สำเร็จ"""
+    try:
+        return (Path(venv) / STAMP_NAME).read_text(encoding="utf-8").strip() != requirements_hash(requirements)
+    except OSError:
+        return True
+
+
+def _log_install(text, folder=None):
+    """บันทึกผลการติดตั้งแพ็กเกจลง .run/install.log (ต่อท้าย พร้อมเวลา) — เขียนไม่ได้ก็ไม่เป็นไร"""
+    try:
+        folder = Path(folder or run_dir())
+        folder.mkdir(exist_ok=True)
+        with open(folder / INSTALL_LOG_NAME, "a", encoding="utf-8") as log:
+            log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
+    except OSError:
+        pass
+
+
+def ensure_venv(venv=VENV, requirements=REQUIREMENTS, run=subprocess.run, log_folder=None):
+    """สร้าง .venv ถ้ายังไม่มี และติดตั้งแพ็กเกจเมื่อ requirements.txt เปลี่ยน คืน python ของ .venv
+
+    อัปเดต 2.0 (หัวหน้าทีม 17 ธ.ค. 2569): ติดตั้งไม่สำเร็จแต่แพ็กเกจหลักมีอยู่แล้ว (เครื่องที่เคยใช้งาน แค่ไม่มีเน็ตตอนอัปเดต)
+    = เตือนบนหน้าต่างและใน .run/install.log แล้วเปิดระบบต่อ ไม่เขียนลายนิ้วมือ เปิดครั้งหน้าจึงลองติดตั้งใหม่เอง
+    ติดตั้งครั้งแรกแล้วไม่สำเร็จ (ยังไม่มีแพ็กเกจหลัก) = ยกข้อผิดพลาดขึ้นไปเหมือนเดิม เพราะเปิดระบบไม่ได้จริง
+    """
     python = venv_python(venv)
     if not python.exists():
         say("ติดตั้งครั้งแรก: สร้างสภาพแวดล้อม Python ของระบบ (ทำครั้งเดียว)")
@@ -83,10 +119,22 @@ def ensure_venv(venv=VENV, requirements=REQUIREMENTS, run=subprocess.run):
     except OSError:
         pass
     say("ติดตั้งแพ็กเกจที่ระบบต้องใช้ (ต้องต่ออินเทอร์เน็ต ใช้เวลาไม่กี่นาที)")
-    run([str(python), "-m", "pip", "install", "--disable-pip-version-check",
-         "-r", str(requirements)], check=True)
+    try:
+        # ไม่มีเน็ต = ให้ pip ยอมแพ้เร็ว ไม่ค้างหน้าต่างไว้หลายนาที (ค่าเดิมของ pip ลอง 5 ครั้ง ครั้งละ 15 วินาที)
+        run([str(python), "-m", "pip", "install", "--disable-pip-version-check", "--retries", "1", "--timeout", "15",
+             "-r", str(requirements)], check=True)
+    except (subprocess.CalledProcessError, OSError) as error:
+        try:
+            run([str(python), "-c", CORE_IMPORTS], check=True)
+        except (subprocess.CalledProcessError, OSError):
+            _log_install(f"ติดตั้งแพ็กเกจไม่สำเร็จ และยังไม่มีแพ็กเกจหลัก — เปิดระบบไม่ได้ ({error})", log_folder)
+            raise error
+        say(INSTALL_FAILED_NOTE)
+        _log_install(f"{INSTALL_FAILED_NOTE} ({error})", log_folder)
+        return python
     # เขียนหลังติดตั้งสำเร็จเท่านั้น — ติดตั้งค้างกลางทาง รอบหน้าจะติดตั้งใหม่
     stamp.write_text(wanted, encoding="utf-8")
+    _log_install("ติดตั้งแพ็กเกจครบตาม requirements.txt แล้ว", log_folder)
     return python
 
 
@@ -378,6 +426,10 @@ def start(open_browser=True, prompt=getpass.getpass, foreground=False):
     say("ปิดเบราว์เซอร์แล้วไม่ต้องทำอะไร — ระบบปิดเองหลังปิดหน้าระบบหมดแล้ว 1 นาที")
     if open_browser:
         webbrowser.open(url)
+    if install_pending():
+        # อัปเดต 2.0: หน้าต่างปิดเองเมื่อระบบพร้อม — ทวนคำเตือนไว้ท้ายสุดแล้วค้างให้อ่าน (ระบบกับเบราว์เซอร์เปิดไปแล้ว)
+        say("\n" + INSTALL_FAILED_NOTE)
+        time.sleep(WARNING_PAUSE)
     return 0
 
 

@@ -4,8 +4,17 @@
 เดิม 'ต้องแก้ "วยเกมใน" เป็น "วยเกม"' (typo_step ยกข้อความข้างละ 4–9 ตัว หาต้นคำไม่เจอ)
 """
 import unittest
+from unittest import mock
 
 import checker
+import thai_words
+
+
+def setUpModule():
+    """ทั้งไฟล์นี้คือวิธีเดิม (อัปเดต 1.34.1) ซึ่งยังใช้เมื่อไม่มีตัวตัดคำไทย — แบบใช้พจนานุกรม (อัปเดต 2.0) อยู่ใน test_thai_words"""
+    patcher = mock.patch.object(thai_words, "available", return_value=False)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 def steps(found, expected):
