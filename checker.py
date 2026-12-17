@@ -9034,6 +9034,8 @@ def _snap_anchor_end(fg, stop):
 
 # ก้อนที่รวมจากจุดแก้หลายจุดยาวเกินนี้ (ตัวอักษรที่คนมองเห็น) ไม่ช่วยนักศึกษา ให้ดูข้อความที่ถูกต้องแทน
 _MERGED_MAX = 36
+# ตัวอ้างอิงฝั่งซ้ายของการลบ/เติมคำสั้นยาวเกินนี้ (ตัวอักษรที่มองเห็น) และฝั่งขวาสั้นกว่า = ใช้ฝั่งขวา (อัปเดต 1.34.1 แบบ ก)
+_SHORT_WORD_ANCHOR_MAX = 30
 
 
 def _crosses(lo, hi, other):
@@ -9175,8 +9177,59 @@ def _steps_once(fg, edits):
         fixed_part = (left + edit.want + right).strip()
         return f'ให้แก้ "{found_part}" เป็น "{fixed_part}"', lo, hi
 
+    def visible(text):
+        return len(_display_graphemes(text.replace(' ', '')))
+
+    def short_word_step(edit):
+        """ลบ/เติมคำสั้น (ไม่เกิน 2 ตัวอักษรที่มองเห็น เช่น "ใน") — อัปเดต 1.34.1 เจ้าของเลือก "แบบ ก" 17 ธ.ค. 2569
+
+        เดิมไป typo_step ซึ่งยกข้อความรอบจุดนั้นข้างละ 4–9 ตัว แล้วหาต้นคำไม่เจอ ได้ 'ให้แก้ "วยเกมใน" เป็น "วยเกม"'
+        ตอนนี้ใช้ถ้อยคำเดิมของ letter_step: 'ให้ลบ "X" ที่อยู่หลัง "ANCHOR" ออก' / 'ให้เติม "X" หลัง "ANCHOR"'
+        ANCHOR = จากต้นชื่อเรื่องหรือช่องว่างทางซ้ายที่ใกล้ที่สุดจนถึงจุดแก้ (ไม่ขึ้นกลางคำ) ยังซ้ำ = ถอยไปช่องว่างก่อนหน้า
+        ฝั่งขวา (จากจุดแก้ถึงช่องว่างถัดไปหรือท้ายชื่อ) ใช้เมื่อจุดแก้อยู่ต้นชื่อ / ANCHOR ยาวเกิน 30 ตัวและฝั่งขวาสั้นกว่า /
+        ฝั่งซ้ายใช้ไม่ได้ · ยาวเกินทั้งคู่ = ฝั่งที่สั้นกว่า · ข้อความอ้างอิงต้องชี้ได้ที่เดียวและไม่คร่อมจุดแก้อื่น
+        ใช้ไม่ได้ทั้งสองฝั่ง = None (กลับไปใช้ typo_step ตามเดิม)
+        """
+        need = edit.got if edit.kind == 'delete' else ''
+        left = right = None
+        for start in range(edit.pos, -1, -1):
+            if start and fg[start - 1] != ' ':
+                continue
+            anchor = ''.join(fg[start:edit.pos]).strip()
+            if anchor and occurs(anchor + need) == 1 and clear_of_others(start, edit.pos):
+                left = (anchor, start)
+                break
+        if edit.end >= len(fg) or not _NOT_A_WORD_START.match(fg[edit.end]):
+            for stop in range(edit.end + 1, len(fg) + 1):
+                if stop < len(fg) and fg[stop] != ' ':
+                    continue
+                anchor = ''.join(fg[edit.end:stop]).strip()
+                if anchor and occurs(need + anchor) == 1 and clear_of_others(edit.end, stop):
+                    right = (anchor, stop)
+                    break
+        if left and right and visible(left[0]) > _SHORT_WORD_ANCHOR_MAX and visible(right[0]) < visible(left[0]):
+            left = None
+        if left:
+            if edit.kind == 'delete':
+                return f'ให้ลบ "{edit.got}" ที่อยู่หลัง "{left[0]}" ออก', left[1], edit.end
+            return f'ให้เติม "{edit.want}" หลัง "{left[0]}"', left[1], edit.pos
+        if right:
+            if edit.kind == 'delete':
+                return f'ให้ลบ "{edit.got}" ที่อยู่หน้า "{right[0]}" ออก', edit.pos, right[1]
+            return f'ให้เติม "{edit.want}" หน้า "{right[0]}"', edit.pos, right[1]
+        return None
+
     def letter_step(edit):
         """วิธีแก้ของจุดแก้หนึ่งจุด -> (ข้อความ, จุดเริ่ม, จุดสิ้นสุด) ของข้อความที่ข้อนี้ยกมาอ้างจากเล่ม"""
+        # เฉพาะคำเชื่อมใน _LEADING_FILLERS (ใน ที่ ต่อ กับ และ ...) — ไม่มีพจนานุกรม จึงแยก "คำสั้นเกิน/ขาด" กับ
+        # "ตัวอักษรตก/เกินในคำ" ด้วยรายการนี้: "วิ" ที่ตกใน "ผู้วิจัย" หรือ "ณ" ใน "คุณลักษณะ" ยังยกคำทั้งก้อนแบบเดิม
+        # ('ให้แก้ "ประวัติผู้จัย" เป็น "ประวัติผู้วิจัย"') ไม่งั้นได้ตัวอ้างอิงที่จบกลางคำ ("...ประวัติผู้" / "...และคุ")
+        short = (edit.got or edit.want).strip()
+        if (edit.kind in ('delete', 'insert') and not edit.small and short in _LEADING_FILLERS
+                and max(len(_display_graphemes(edit.got)), len(_display_graphemes(edit.want))) <= 2):
+            step = short_word_step(edit)
+            if step:
+                return step
         if edit.kind == 'chunk' or edit.small or max(len(_display_graphemes(edit.got)),
                                                      len(_display_graphemes(edit.want))) <= 2:
             return typo_step(edit)
