@@ -2219,7 +2219,7 @@ def ethesis_matches_book(approved, pages):
     return (bool(found) or len(checked) < 2), checked, found
 
 
-def _page_count_issue(count_wrong, last_arabic):
+def _page_count_issue(count_wrong, last_arabic, continuous=False):
     """รวม "จำนวนหน้ารวมไม่ตรง" ของทุกหน้าบทคัดย่อเป็นข้อเดียว
 
     count_wrong = [(ชื่อตำแหน่ง, เลขที่เล่มระบุ), ...]
@@ -2238,13 +2238,14 @@ def _page_count_issue(count_wrong, last_arabic):
     # อัปเดต 1.5 เคยเปลี่ยนเป็น "ต่างเกิน 2 หน้า = แดง" จากการเข้าใจผิด — เจ้าของยืนยัน 21 ต.ค. 2569 ว่า
     # "ถ้าเลขต่างกัน แจ้งส้ม อันนี้ถูกต้องแล้ว" จึงคืนเป็นส้มเสมอ
     zone = "ORANGE"
+    # ส่วนท้ายเริ่มเลขหน้า 1 ใหม่ (PAGE.BACK_MATTER_RESTART อัปเดต 1.34) — เทียบกับเลขหน้าสุดท้ายถ้านับต่อเนื่อง
+    last_text = (f"เลขหน้าสุดท้ายถ้านับต่อเนื่องคือ {last_arabic}" if continuous
+                 else f"เลขหน้าสุดท้ายที่ระบบอ่านได้คือ {last_arabic}")
     if len(stated) == 1:
-        found = (f"ระบุจำนวนหน้า {stated.pop()} "
-                 f"แต่เลขหน้าสุดท้ายที่ระบบอ่านได้คือ {last_arabic}")
+        found = f"ระบุจำนวนหน้า {stated.pop()} แต่{last_text}"
     else:
         detail = " และ ".join(f"{lbl} ระบุ {num}" for lbl, num in count_wrong)
-        found = (f"ระบุจำนวนหน้าไม่ตรงกัน: {detail} "
-                 f"ส่วนเลขหน้าสุดท้ายที่ระบบอ่านได้คือ {last_arabic}")
+        found = f"ระบุจำนวนหน้าไม่ตรงกัน: {detail} ส่วน{last_text}"
     return zone, where, found
 
 
@@ -5462,6 +5463,108 @@ def _sequence_problems(seq, ignore=(), style="arabic"):
     return problems, first
 
 
+def back_matter_restart(seq, sections, ignore=()):
+    """ส่วนท้ายเล่มที่เลขหน้าอารบิกเริ่มใหม่ (อัปเดต 1.34 เจ้าของเลือก "Red" 17 ธ.ค. 2569) — PAGE.BACK_MATTER_RESTART
+
+    seq = [(ดัชนีหน้า, เลขที่พิมพ์)] เรียงตามหน้า · sections = [(ชื่อส่วน, ดัชนีหน้าแรก)] ของส่วนท้าย (อ้างอิง/ภาคผนวก/ประวัติ)
+    เริ่มใหม่ = ส่วนนั้นนับเลขหน้าจาก 1 ใหม่: หน้าแรกที่อ่านเลขได้มีเลขน้อยกว่าหน้าก่อนหน้า ไม่เกินเลขหน้าสุดท้ายของเนื้อหา
+    และย้อนนับถึงหน้าแรกของส่วนแล้วได้ 1 พอดี (หน้าหัวข้อที่ไม่พิมพ์เลข นับเป็นหน้าของส่วนด้วย)
+    เลขที่ย้อนแค่ไม่กี่หน้า (เล่มทดสอบ 3: บรรณานุกรมพิมพ์ 92 ต่อจาก 93) คือเลขซ้ำ ไม่ใช่เริ่มใหม่ — ยังเป็นข้อสังเกตตามเดิม
+    เลขแรกไม่ใช่ 1 ต้องมีหน้าถัดไปในส่วนเดียวกันเรียงต่อกัน — เลขเดียวที่อ่านเพี้ยนกลางส่วนท้ายไม่ฟันธงแดง
+    ไม่มีหน้าเนื้อหาที่อ่านเลขได้ / ส่วนนั้นอ่านเลขไม่ได้ = ไม่แจ้ง (คืน None) · การเริ่มเลขใหม่ในบทของเนื้อหาไม่อยู่ในกฎนี้
+    คืนส่วนแรกที่เริ่มใหม่: ชื่อ, ตำแหน่งใน seq, ช่วงเลข, หน้าก่อนหน้า, ชื่อส่วนของหน้าก่อนหน้า ("" = เนื้อหา), เลขที่ควรเป็น
+    """
+    ignore = set(ignore or ())
+    sections = sorted((s for s in sections if s[1] is not None), key=lambda s: s[1])
+    if not sections or not seq:
+        return None
+    back_start = sections[0][1]
+    body = [v for i, v in seq if i < back_start]
+    if not body:
+        return None
+    body_last = body[-1]
+
+    def between(a, b):
+        return sum(1 for j in range(a + 1, b) if j not in ignore)
+
+    def section_of(page):
+        return next((name for name, start in reversed(sections) if page >= start), "")
+
+    for at, (name, start) in enumerate(sections):
+        stop = sections[at + 1][1] if at + 1 < len(sections) else None
+        k = next((k for k, (i, _v) in enumerate(seq) if i >= start), None)
+        if not k or (stop is not None and seq[k][0] >= stop):
+            continue
+        (prev_i, prev_v), (i, v) = seq[k - 1], seq[k]
+        if v >= prev_v or v > body_last or v - sum(1 for j in range(start, i) if j not in ignore) != 1:
+            continue
+        end = k
+        while (end + 1 < len(seq) and (stop is None or seq[end + 1][0] < stop)
+               and seq[end + 1][1] == seq[end][1] + between(seq[end][0], seq[end + 1][0]) + 1):
+            end += 1
+        if v != 1 and end == k:
+            continue
+        return {"name": name, "index": k, "page": i, "first": v, "last": seq[end][1],
+                "prev": prev_v, "prev_page": prev_i, "prev_name": section_of(prev_i),
+                "want": prev_v + between(prev_i, i) + 1}
+    return None
+
+
+def continuous_last_page(seq, restart, ignore=()):
+    """เลขหน้าสุดท้าย "ถ้านับต่อเนื่อง" จากหน้าก่อนจุดเริ่มใหม่ถึงหน้าสุดท้ายที่อ่านเลขได้ (ไม่นับหน้าว่างจริง)"""
+    ignore = set(ignore or ())
+    last_page = seq[-1][0]
+    return restart["prev"] + sum(1 for j in range(restart["prev_page"] + 1, last_page + 1) if j not in ignore)
+
+
+def back_matter_sections(pages):
+    """หน้าแรกของแต่ละส่วนท้าย [(ชื่อส่วน, ดัชนีหน้า)] หลังหน้าหัวบทสุดท้าย — ตัวหาหัวข้อเดิมของส่วนท้ายเล่ม (อัปเดต 1.34)
+
+    ใช้ตอนตรวจเลขหน้า ซึ่งมาก่อนการหาบทและส่วนท้ายเล่มใน run_check: หัวข้อดูจาก 3 บรรทัดต้นหน้าแบบลูปส่วนท้ายเล่ม
+    (รายการอ้างอิง/บรรณานุกรม รวมชื่อที่ผิด เช่น "เอกสารอ้างอิง" · is_appendix_heading · is_biography_heading)
+    หน้าหัวบทสุดท้าย = หน้าสุดท้ายที่ต้นหน้ามีบรรทัด "บทที่ N"/"CHAPTER N" — ไม่พบหัวบทเลย = ไม่รู้ว่าเนื้อหาจบที่ไหน คืน []
+    ต้นหน้าส่วนท้ายที่ดันมี "บทที่ N" ทำให้หน้าหัวบทสุดท้ายเลื่อนไปหลังส่วนนั้น = หาส่วนไม่เจอ = ไม่แจ้ง (ไม่ฟันธงแดงผิด)
+    """
+    tops = [top_lines(t, 3) for t in pages]
+    last_chapter = max((i for i, lines in enumerate(tops) if any(_chapter_match(l) is not None for l in lines)),
+                       default=None)
+    if last_chapter is None:
+        return []
+    found = {}
+    for i in range(last_chapter + 1, len(pages)):
+        for line in tops[i]:
+            nl = norm(line)
+            terms = sum(1 for group in (('REFERENCES', 'REFERENCE'), ('BIBLIOGRAPHY',),
+                                        (norm('รายการอ้างอิง'),), (norm('บรรณานุกรม'),))
+                        if any(w in nl for w in group))
+            if (terms and (nl in N_REF or terms > 1)) or is_misnamed_reference_heading(line):
+                found.setdefault("ref", (i, "บรรณานุกรม" if ("BIBLIOGRAPH" in nl or norm("บรรณานุกรม") in nl)
+                                         and terms == 1 else "รายการอ้างอิง"))
+            elif is_appendix_heading(line):
+                found.setdefault("app", (i, "ภาคผนวก"))
+            elif is_biography_heading(line, pages[i]):
+                found.setdefault("bio", (i, "ประวัติผู้วิจัย"))
+    return sorted(((name, i) for i, name in found.values()), key=lambda s: s[1])
+
+
+def _report_back_matter_restart(rep, restart):
+    """ข้อแดง PAGE.BACK_MATTER_RESTART (อัปเดต 1.34 เจ้าของเลือก "Red" 17 ธ.ค. 2569) จากผลของ back_matter_restart
+
+    เล่มจริง: บทสุดท้ายจบหน้า 41 แล้วรายการอ้างอิงพิมพ์ 1–6 — เดิมได้แค่เหลือง "เลขหน้า 1–7 ซ้ำ" ทั้งที่ผิดแน่นอน
+    อยู่ในฟังก์ชันของตัวเอง ไม่ใช่ใน run_check — รหัสกรณีของ rep.add เดิมใน run_check (ค่าที่เจ้าหน้าที่แก้ไว้) จึงไม่เลื่อน
+    """
+    if not restart:
+        return
+    page_range = f"หน้า {restart['first']}" + (f" ถึง {restart['last']}" if restart["last"] != restart["first"] else "")
+    # เริ่มใหม่ที่ภาคผนวก/ประวัติหลังส่วนท้ายที่ต่อเนื่อง = หน้าก่อนหน้าไม่ใช่หน้าของเนื้อหา
+    after = "" if restart["prev_name"] else " ซึ่งเป็นหน้าสุดท้ายของเนื้อหา"
+    rep.add("RED", "end_matter", f"{restart['name']} ({page_range})",
+            f"เลขหน้าของ{restart['name']}เริ่มที่ {restart['first']} ใหม่ หลังหน้า {restart['prev']}{after}",
+            f"เลขหน้าต้องต่อเนื่องจากเนื้อหา คือเริ่มที่หน้า {restart['want']}",
+            "แก้เลขหน้าของส่วนท้ายทั้งหมดให้ต่อจากหน้าสุดท้ายของเนื้อหา",
+            "PAGE.BACK_MATTER_RESTART")
+
+
 def sequence_found(problems):
     """ข้อความ "พบ" ของข้อเลขหน้าไม่ต่อเนื่อง — 5 จุดแรก + "และอีก N จุด\""""
     more = f" และอีก {len(problems) - 5} จุด" if len(problems) > 5 else ""
@@ -6444,7 +6547,7 @@ STAFF_CHECKS = [
                 # ใช้ "(1)" ไม่ใช่ "1." เพราะเลขข้อหลักของข้อความสรุปเป็น "5." อยู่แล้ว
                 # บรรทัดว่างก่อน "ดูตัวอย่าง..." เจ้าหน้าที่ใส่เอง ข้อความสรุปคงไว้ (_summary_sentence)
                 #
-                # จำนวนบรรทัดที่มีข้อความของสองภาษาต้องเท่ากันเสมอ (เก้าต่อเก้า) เพราะหน้ารายงานแปล
+                # จำนวนบรรทัดที่มีข้อความของสองภาษาต้องเท่ากันเสมอ (สิบต่อสิบ ตั้งแต่ 1.34) เพราะหน้ารายงานแปล
                 # ด้วยการเทียบทีละบรรทัด (ไม่นับบรรทัดว่าง) บรรทัดตำแหน่งก็อยู่ในคู่แปลด้วย
                 # ลิงก์คู่มืออยู่บรรทัดของตัวเอง อีเมล/แชทจะได้ไม่ตัดกลางลิงก์
                 #
@@ -6470,6 +6573,12 @@ STAFF_CHECKS = [
                          "(4) ลบตำแหน่งที่อยู่ใต้คุณวุฒิของกรรมการออกทั้งหมด (เช่น Co-advisor, Member)"
                          "\n"
                          "(5) คุณวุฒิของอาจารย์ทุกท่าน ให้ใส่เพียงคุณวุฒิสูงสุด เพียง 1 รายการเท่านั้น"
+                         "\n"
+                         # ข้อ (6) อัปเดต 1.34 — ที่มา: คู่มือการจัดรูปแบบ หน้า 12 (ไทย) / หน้า 88 (อังกฤษ) ที่เจ้าของชี้
+                         # ถ้อยคำเจ้าของแก้เอง ตรงตัว (17 ธ.ค. 2569) "...เพียงท่านเดียวเท่านั้น"
+                         # เข้าข้อความเฉพาะเมื่อติ๊กข้อนี้เอง (SIGNATURE_LAYOUT_OPT_IN) — เล่มที่ไม่ใช่โครงการร่วมไม่ควรเห็น
+                         "(6) สำหรับโครงการร่วม ช่องหัวหน้าส่วนงาน (คณบดี/ผู้อำนวยการ) ในหน้าลงนาม 2 "
+                         "ให้ใส่เฉพาะหัวหน้าส่วนงานที่อาจารย์ที่ปรึกษาสังกัดเพียงท่านเดียวเท่านั้น"
                          "\n\n"
                          "ดูตัวอย่างการเรียงรายชื่อได้ในคู่มือการจัดรูปแบบ (เรียงตามลูกศรสีเหลือง)"
                          "\n"
@@ -6496,6 +6605,10 @@ STAFF_CHECKS = [
                             "\n"
                             "(5) For every committee member, list only their highest degree "
                             "(one entry only)."
+                            "\n"
+                            "(6) For joint programmes, the Head of the Work Unit (Dean/Director) "
+                            "box on signature page 2 must name only one person: the head of the unit "
+                            "to which the major advisor is affiliated."
                             "\n\n"
                             "See the formatting manual for how to order the names "
                             "(follow the yellow arrows)."
@@ -6692,13 +6805,16 @@ def staff_text_for_book(text, label_style):
 
 
 # ---------- โครงสร้างหน้าลงนาม: ข้อความตามข้อที่เจ้าหน้าที่ติ้กไม่ผ่าน (อัปเดต 1.4) ----------
-# เจ้าของสั่ง (19 ต.ค. 2569): หน้าต่างตรวจหน้าลงนามก่อนตรวจเล่มมีเช็กลิสต์ (1)-(5) ข้อความที่แจ้ง
+# เจ้าของสั่ง (19 ต.ค. 2569): หน้าต่างตรวจหน้าลงนามก่อนตรวจเล่มมีเช็กลิสต์ (1)-(5) (+ (6) โครงการร่วม 1.34) ข้อความที่แจ้ง
 # นักศึกษามาจาก "ข้อที่ติ้กไม่ผ่านเท่านั้น" เรียงเลขใหม่ (1), (2), ... ประโยคนำ บรรทัดคู่มือ และลิงก์คงไว้
 # ถ้อยคำทั้งหมดยังมาจาก text/text_en ฉบับเต็มของ SIGNATURE_LAYOUT_WRONG ที่เดียว ไม่แยกเก็บซ้ำ
 SIGNATURE_LAYOUT_WRONG = "SIGNATURE_LAYOUT_WRONG"
 SIGNATURE_LAYOUT_OK = "SIGNATURE_LAYOUT_OK"
 SIGNATURE_ITEM_PREFIX = "SIGNATURE_LAYOUT_ITEM_"
 _LAYOUT_ITEM_LINE = re.compile(r"^\((\d+)\)\s*")
+# ข้อที่เข้าข้อความเฉพาะเมื่อติ๊กเอง — กด "โครงสร้างหน้าลงนามผิด" โดยไม่ติ๊กข้อใด (ทางเก่า = ทุกข้อ) ไม่ได้ข้อเหล่านี้
+# ข้อ (6) โครงการร่วม (อัปเดต 1.34): นักศึกษาที่ไม่ใช่โครงการร่วมไม่ควรเห็นข้อนี้
+SIGNATURE_LAYOUT_OPT_IN = frozenset({6})
 
 
 def signature_layout_items(text):
@@ -6725,9 +6841,11 @@ def signature_layout_text(text, failed_items):
     """ถ้อยคำโครงสร้างหน้าลงนามเฉพาะข้อที่ไม่ผ่าน เรียงเลขใหม่ — ไม่ระบุข้อเลย = ทุกข้อ
 
     "ไม่ระบุข้อ" คือหน้าเก่าหรือคำขอเก่าที่ส่งมาแค่ SIGNATURE_LAYOUT_WRONG ต้องได้ถ้อยคำเต็มแบบเดิม
+    — ยกเว้นข้อใน SIGNATURE_LAYOUT_OPT_IN ที่เข้าเฉพาะเมื่อติ๊กเอง (ข้อ (6) โครงการร่วม อัปเดต 1.34)
     """
     numbers = [n for n, _line in signature_layout_items(text)]
-    wanted = {n for n in (failed_items or ()) if n in numbers} or set(numbers)
+    wanted = ({n for n in (failed_items or ()) if n in numbers}
+              or {n for n in numbers if n not in SIGNATURE_LAYOUT_OPT_IN})
     out, k = [], 0
     for line in (text or "").split("\n"):
         match = _LAYOUT_ITEM_LINE.match(line.strip())
@@ -12196,12 +12314,23 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
         # หน้าที่คั่นอยู่แต่อ่านเลขไม่ได้ ยังนับเป็นหน้าของเล่ม — 71, (อ่านไม่ออก), 73 ต่อเนื่องแล้ว ·
         # หน้าว่างจริงไม่นับ (อัปเดต 1.7) · อัปเดต 1.8 (เจ้าของสั่ง 28 ต.ค. 2569): สีเหลือง ข้อเดียวของส่วนนี้แบบส่วนนำ
         # ตำแหน่งคือหน้าแรกที่พบ — เดิมส้มข้อละจุด เล่มจริงที่อ่านเลขหน้าแนวนอนผิดได้ 13 ข้อ ("หน้า 0" ซ้ำ 7 ข้อ)
-        problems, first_bad = _sequence_problems([(i, str(v), v) for i, v in seq], empty_pages)
+        # ส่วนท้ายเริ่มเลขหน้า 1 ใหม่ = แดงข้อของตัวเอง (อัปเดต 1.34) — จุดเดียวกันไม่แจ้งซ้ำในข้อเหลืองนี้: ตรวจสองช่วงแยกกัน
+        # จุดข้าม/ซ้ำอื่นยังเหลืองตามเดิม · rep.add ของกฎใหม่อยู่ในฟังก์ชันของตัวเอง ลำดับ rep.add ใน run_check (รหัสกรณี) ไม่เปลี่ยน
+        back_restart = back_matter_restart(seq, back_matter_sections(pages), empty_pages)
+        _report_back_matter_restart(rep, back_restart)
+        _cut = back_restart["index"] if back_restart else len(seq)
+        problems, first_bad = [], None
+        for _part in (seq[:_cut], seq[_cut:]):
+            _found, _first = _sequence_problems([(i, str(v), v) for i, v in _part], empty_pages)
+            problems += _found
+            first_bad = _first if first_bad is None else first_bad
         if problems:
             rep.add(PAGE_SEQUENCE_BODY_ZONE, "body/end", page_ref(first_bad),
                     sequence_found(problems),
                     "เลขหน้าต้องเรียงต่อเนื่องทีละหน้า ไม่ซ้ำ ไม่ข้าม", "",
                     "PAGE.NUMBERING_SEQUENCE_BODY")
+    else:
+        back_restart = None
     last_arabic = max(printed.values()) if printed else None
 
     # แผ่นสแกนตรงหน้าลงนามแจ้งไว้แล้วในข้อ "อ่านหน้าลงนามไม่ได้" — ไม่แจ้งซ้ำว่าดึงข้อความไม่ได้
@@ -12978,6 +13107,8 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
 
     # ---------- กฎหน้าบทคัดย่อ (ตรวจทั้งช่วงของบทคัดย่อ ไม่ใช่แค่หน้าแรก) ----------
     abstract_idxs = sorted(set(abs_en_pages + abs_th_pages))
+    # ส่วนท้ายเริ่มเลขหน้า 1 ใหม่ (1.34) — จำนวนหน้าในบทคัดย่อเทียบกับเลขหน้าสุดท้าย "ถ้านับต่อเนื่อง"
+    count_last = (continuous_last_page(seq, back_restart, empty_pages) if back_restart else last_arabic)
     # "จำนวนหน้ารวม" เป็นค่าเดียวของทั้งเล่ม แต่พิมพ์ไว้ทั้งบทคัดย่อไทยและอังกฤษ
     # เดิมฟ้องหน้าละข้อ = ข้อความเดียวกันสองข้อ จึงเก็บผลไว้ก่อนแล้วรวมเป็นข้อเดียว
     # (ตามที่เจ้าหน้าที่สั่ง: ยุบได้ แต่ต้องบอกว่าเป็นหน้าไหนบ้าง)
@@ -12989,7 +13120,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
         stated = abstract_page_count([raw for sp in span_pgs for raw in pages[sp].split('\n')])
         if stated is None:
             count_missing.append(lbl)
-        elif last_arabic is not None and stated != last_arabic:
+        elif count_last is not None and stated != count_last:
             count_wrong.append((lbl, stated))
         # keywords ≤5 — ค้นทุกหน้าในช่วง
         for sp in span_pgs:
@@ -13025,7 +13156,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 "ระบบไม่พบการระบุจำนวนหน้า (เช่น 123 pages / 123 หน้า)",
                 "ท้ายบทคัดย่อต้องระบุจำนวนหน้ารวมของเล่ม", "ตรวจด้วยตา", "FRONT.ABSTRACT")
     if count_wrong:
-        zone, where, found_count = _page_count_issue(count_wrong, last_arabic)
+        zone, where, found_count = _page_count_issue(count_wrong, count_last, continuous=bool(back_restart))
         rep.add(zone, "front_matter", where, found_count,
                 "จำนวนหน้าที่ระบุต้องเท่ากับเลขหน้าสุดท้ายของเล่ม",
                 "เจ้าหน้าที่ยืนยันเลขหน้าสุดท้ายจากไฟล์จริง แล้วให้แก้ตัวเลขให้ตรงทุกหน้าที่ระบุไว้",

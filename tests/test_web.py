@@ -41,7 +41,7 @@ FORM = {
 
 PRECHECK_ALL_PASS = {
     "sections_ok": ["advisory", "exam", "program_head", "faculty_head"],
-    "items": {str(n): "pass" for n in range(1, 6)},
+    "items": {str(n): "pass" for n in range(1, 7)},     # (6) โครงการร่วม ตั้งแต่ 1.34
 }
 
 
@@ -127,6 +127,9 @@ class StaffButtonsReachTheSummaryEndpoint(unittest.TestCase):
         import checker
         text = self._summary(failed=[], passed=[], staff=["SIGNATURE_LAYOUT_WRONG"])
         wording = checker.STAFF_CHOICE_BY_ID["SIGNATURE_LAYOUT_WRONG"][1]["text"]
+        # ไม่ติ๊กข้อใด = ข้อ (1)-(5) — ข้อ (6) โครงการร่วมเข้าเฉพาะเมื่อติ๊กเอง (1.34)
+        wording = checker.signature_layout_text(wording, set())
+        self.assertNotIn("โครงการร่วม", text)
         for line in wording.split(chr(10)):
             if line.strip():
                 self.assertIn(line.strip(), text)
@@ -814,6 +817,25 @@ class Update14PrecheckFlow(unittest.TestCase):
         report = main._get_job(job_id)["report"]
         reds = [i["found"] for i in report["issues_by_zone"]["RED"]]
         self.assertIn("ผลตรวจ Turnitin ที่แนบมามีค่า Overall Similarity 28% ซึ่งเกินเกณฑ์ที่กำหนด (ต้องไม่เกิน 25%)", reds)
+
+    def test_the_joint_programme_item_is_asked_and_reaches_the_report_page(self):
+        """อัปเดต 1.34: ข้อ (6) โครงการร่วม อยู่ในเช็กลิสต์ขั้นที่ 1 ต้องตอบเหมือนข้ออื่น และไปถึงหน้ารายงาน"""
+        job_id = self._post().json()["job_id"]
+        page = self.client.get(f"/precheck/{job_id}").text
+        self.assertIn('<div class="item" data-item="6">', page)
+        self.assertIn('<span class="num">(6)</span>สำหรับโครงการร่วม ช่องหัวหน้าส่วนงาน (คณบดี/ผู้อำนวยการ) ในหน้าลงนาม 2', page)
+        old = {**PRECHECK_ALL_PASS, "items": {str(n): "pass" for n in range(1, 6)}}
+        self.assertEqual(self.client.post(f"/precheck/{job_id}", json=old).status_code, 400)
+        answer = {**PRECHECK_ALL_PASS, "items": {**PRECHECK_ALL_PASS["items"], "6": "fail"}}
+        self.assertEqual(self.client.post(f"/precheck/{job_id}", json=answer).json()["failed_items"], [6])
+        for _ in range(500):
+            if main._get_job(job_id)["done"]:
+                break
+            time.sleep(0.01)
+        html = self.client.get(f"/result/{job_id}").text
+        self.assertIn('{"failed_items": [6], "name_items": []}', html)
+        self.assertIn('data-sig-item="6"', html)
+        self.assertIn('data-en="(6) For joint programmes, the Head of the Work Unit (Dean/Director) box', html)
 
     def test_name_problems_ticked_in_step_one_reach_the_report_page(self):
         """อัปเดต 1.5: ช่องติ้ก "รายชื่อไม่ถูกต้อง" / "รายชื่อไม่ครบตามที่ได้รับอนุมัติ" ใต้ บฑ.1 / บฑ.2"""

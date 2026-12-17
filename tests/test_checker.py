@@ -4841,7 +4841,7 @@ class TheStaffWordingNamesThePagesOfThisBook(unittest.TestCase):
         english = checker_module.STAFF_CHOICE_BY_ID[self.WRONG][1]["text_en"]
         self.assertEqual(sent[self.WRONG]["text_en"], english)
         for field in ("text", "text_en"):
-            self.assertEqual(len([ln for ln in sent[self.WRONG][field].split(NEWLINE) if ln.strip()]), 9)
+            self.assertEqual(len([ln for ln in sent[self.WRONG][field].split(NEWLINE) if ln.strip()]), 10)
 
     def test_the_run_stores_the_book_language(self):
         source = inspect.getsource(checker_module.run_check)
@@ -5980,7 +5980,9 @@ class StaffChecksThatAddTheirOwnWordingToTheSummary(unittest.TestCase):
         for choice_id in (self.WRONG, self.FEE_NONE, self.FEE_YES):
             text = checker_module.plain_summary(self._signature_report(),
                                                 staff=[choice_id])
-            for line in self._wording(choice_id).split(NEWLINE):
+            # ไม่ติ๊กข้อใด = ข้อ (1)-(5) — ข้อ (6) โครงการร่วมเข้าเฉพาะเมื่อติ๊กเอง (1.34) ถ้อยคำอื่นไม่มีข้อ (n) จึงเหมือนเดิม
+            wording = checker_module.signature_layout_text(self._wording(choice_id), set())
+            for line in wording.split(NEWLINE):
                 if line.strip():
                     self.assertIn(line.strip(), text, choice_id)
 
@@ -6263,7 +6265,8 @@ class StaffChecksThatAddTheirOwnWordingToTheSummary(unittest.TestCase):
 
     def test_the_signature_wording_starts_with_its_own_location_line(self):
         """เจ้าหน้าที่กำหนดรูปนี้เอง: บรรทัดตำแหน่ง แล้วตามด้วยเนื้อความ
-        (ก.ย. 2569 สามย่อหน้า · 19 ต.ค. 2569 ชุดใหม่ ประโยคนำ + ข้อ (1)-(5) + บรรทัดคู่มือ + ลิงก์ = 9 บรรทัด)
+        (ก.ย. 2569 สามย่อหน้า · 19 ต.ค. 2569 ชุดใหม่ ประโยคนำ + ข้อ (1)-(5) + บรรทัดคู่มือ + ลิงก์ = 9 บรรทัด
+        · 1.34 เพิ่มข้อ (6) โครงการร่วม = 10 บรรทัด)
 
         ของเดิมเป็นประโยคเดียวยาวเกือบ 300 ตัวอักษรที่มีคำสั่งซ้อนกันหกอย่าง และมี
         ตำแหน่งฝังอยู่กลางประโยคแรก ส่วนดอกจันหัวท้ายตั้งใจให้เป็นตัวหนา แต่ในอีเมล
@@ -6272,7 +6275,7 @@ class StaffChecksThatAddTheirOwnWordingToTheSummary(unittest.TestCase):
         choice = checker_module.STAFF_CHOICE_BY_ID["SIGNATURE_LAYOUT_WRONG"][1]
         for field in ("text", "text_en"):
             lines = [ln for ln in choice[field].split(NEWLINE) if ln.strip()]
-            self.assertEqual(len(lines), 9, field)
+            self.assertEqual(len(lines), 10, field)
             self.assertNotIn("*", choice[field], field)
             # บรรทัดตำแหน่งต้องสั้น ไม่มีคำสั่งปนมา
             self.assertLess(len(lines[0]), 60, lines[0])
@@ -6370,7 +6373,7 @@ class StaffChecksThatAddTheirOwnWordingToTheSummary(unittest.TestCase):
                       choice["text_en"])
         counts = [len([ln for ln in choice[field].split(NEWLINE) if ln.strip()])
                   for field in ("text", "text_en")]
-        self.assertEqual(counts, [9, 9])
+        self.assertEqual(counts, [10, 10])           # + ข้อ (6) โครงการร่วม ตั้งแต่ 1.34
 
     def test_the_formatting_manual_link_is_on_its_own_line(self):
         """ลิงก์ย่อของคู่มือ (เจ้าหน้าที่ส่งมา 19 ต.ค. 2569) อยู่บรรทัดของตัวเองต่อจากบรรทัดที่พูดถึงคู่มือ
@@ -9482,8 +9485,11 @@ class Update14SignatureLayoutText(unittest.TestCase):
         self.assertIn(NEWLINE + NEWLINE + "ดูตัวอย่าง", text)
 
     def test_no_item_given_means_the_full_wording(self):
-        self.assertEqual(checker_module.signature_layout_text(self.choice["text"], set()),
-                         self.choice["text"])
+        """ไม่ติ๊กข้อใด (หน้าเก่า/คำขอเก่า) = ถ้อยคำเต็มแบบเดิม คือข้อ (1)-(5) — ข้อ (6) โครงการร่วมเข้าเฉพาะเมื่อติ๊กเอง (1.34)"""
+        full = checker_module.signature_layout_text(self.choice["text"], set())
+        self.assertEqual(full, checker_module.signature_layout_text(self.choice["text"], {1, 2, 3, 4, 5}))
+        self.assertEqual(full, self.choice["text"].replace(
+            [ln for ln in self.choice["text"].split(NEWLINE) if ln.startswith("(6) ")][0] + NEWLINE, ""))
 
     def test_both_languages_keep_the_same_line_count(self):
         for failed in ({1}, {3, 4}, {1, 2, 3, 4, 5}):

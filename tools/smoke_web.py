@@ -151,7 +151,7 @@ def main():
     # อัปเดต 1.5: ติ้กว่ารายชื่อคณะกรรมการสอบ (บฑ.2) ไม่ถูกต้อง = ข้อ 3
     answer = {"sections_ok": ["advisory", "exam", "program_head", "faculty_head"],
               "name_items": [3],
-              "items": {"1": "pass", "2": "fail", "3": "pass", "4": "pass", "5": "pass"}}
+              "items": {"1": "pass", "2": "fail", "3": "pass", "4": "pass", "5": "pass", "6": "pass"}}
     saved = client.post(f"/precheck/{job}", json=answer)
     passed.append(check("บันทึกคำตอบหน้าลงนาม", saved.status_code == 200, saved.text[:120]))
 

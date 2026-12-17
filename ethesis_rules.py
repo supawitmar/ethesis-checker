@@ -146,6 +146,28 @@ RULE_CATALOG = {
         ),
         "failure_zone": "YELLOW",
     },
+    "PAGE.BACK_MATTER_RESTART": {
+        "title": "ส่วนท้ายเล่มเริ่มเลขหน้าใหม่",
+        "title_en": "End matter restarts the page numbers",
+        "checks": (
+            "เลขหน้าของส่วนท้าย (รายการอ้างอิง/บรรณานุกรม ภาคผนวก ประวัติผู้วิจัย) ต้องต่อเนื่องจากหน้าสุดท้ายของเนื้อหา "
+            "ส่วนท้ายที่กลับไปเริ่มเลขใหม่ (เลขไม่เกินหน้าสุดท้ายของเนื้อหา ปกติคือ 1) = สีแดง · "
+            "เลขที่ข้าม/ซ้ำจุดอื่นยังเป็นข้อสังเกตของความต่อเนื่องของเลขหน้าเหมือนเดิม · อ่านเลขหน้าไม่ได้ = ไม่แจ้ง"
+        ),
+        "checks_en": (
+            "The page numbers of the end matter (references/bibliography, appendix, biography) must continue from "
+            "the last page of the body. End matter that starts its numbers again (at or below the last page of the "
+            "body, usually 1) is red. Other skips or repeats stay a note under page-number continuity. Pages whose "
+            "numbers cannot be read are not reported."
+        ),
+        "basis": "ประกาศฯ คู่มือ และกติกาปฏิบัติงาน (เจ้าของเลือก \"Red\" 17 ธ.ค. 2569 อัปเดต 1.34)",
+        "references": (
+            "ประกาศฯ ข้อ 4.1.1.5 หน้า 4",
+            "คู่มือ หน้า 6, 16-21",
+            "กติกาปฏิบัติงาน (เจ้าของเลือก 17 ธ.ค. 2569): ส่วนท้ายที่เริ่มเลขหน้า 1 ใหม่หลังเนื้อหา = สีแดง "
+            "จุดเดียวกันไม่แจ้งซ้ำเป็นข้อสังเกตความต่อเนื่องของเลขหน้า",
+        ),
+    },
     "PAGE.SIGNATURE_LABEL": {
         "title": "เลขหน้าของหน้าลงนามต้องเป็น ก/ข (ไทย) หรือ i/ii (อังกฤษ)",
         "title_en": "Signature-page numbers must be ก/ข (Thai) or i/ii (English)",
