@@ -361,6 +361,17 @@ status = runGet(fakeSheet(HEADERS_NEW.map((h) => (h === 'Biography' ? '' : h)), 
                 'test-token');
 check('บอกชื่อช่องที่แท็บนี้ไม่มี', (status.missing_columns || []).join(','), 'Biography');
 
+// ---- ข้อความที่ขึ้นต้นด้วย = + - @ ต้องเป็นข้อความธรรมดา ไม่ใช่สูตร (อัปเดต 1.32.1: ข้อความที่เจ้าหน้าที่แก้เองลงชีท) ----
+{
+  const ctx = { console };
+  vm.createContext(ctx);
+  vm.runInContext(source, ctx, { filename: 'sheet_webhook.gs' });
+  ['=SUM(A1)', '+66 1', '-1', '@x'].forEach((text) => {
+    check('asText_ กันสูตร ' + text, ctx.asText_(text), "'" + text);
+  });
+  check('asText_ ข้อความธรรมดาไม่แตะ', ctx.asText_('กรุณาแก้ไข\n1. หน้า 1'), 'กรุณาแก้ไข\n1. หน้า 1');
+}
+
 if (failures) {
   console.error(`\nsheet_webhook.gs tests: ${failures} ข้อไม่ผ่าน`);
   process.exit(1);

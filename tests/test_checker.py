@@ -14660,7 +14660,7 @@ class Update118PrintedReport(unittest.TestCase):
     def test_only_the_header_and_the_summary_print(self):
         css = self._print_css()
         self.assertIn(".body > :not(.copybox) { display:none !important; }", css)
-        self.assertIn(".copy-sum > button, .copy-hint, .copy-error { display:none !important; }", css)
+        self.assertIn(".copy-actions, .copy-hint, .copy-error { display:none !important; }", css)   # ปุ่มทั้งกลุ่ม (1.32.1)
         self.assertIn(".appver { display:none !important; }", css)
         # ส่วนหัว (.hero/.result-card) อยู่นอก .body จึงพิมพ์เสมอ · ทุกส่วนที่ต้องซ่อนเป็นลูกตรงของ .body
         page = self.HTML.split('<main class="page">', 1)[1]
@@ -14683,7 +14683,18 @@ class Update118PrintedReport(unittest.TestCase):
         self.assertIn('<span data-th="สรุปจุดที่ต้องแก้ + วิธีแก้" data-en="Summary of fixes">', summary)
         self.assertIn('<span class="copy-hint" data-th="(คัดลอกได้)" data-en="(copyable)">(คัดลอกได้)</span>', summary)
         for button in ('id="req-btn"', 'id="copy-btn"', 'id="sheet-btn"'):
-            self.assertIn(button, summary)                                 # ปุ่มทุกปุ่มเป็นลูกตรงของ summary
+            self.assertIn(button, summary)                                 # ปุ่มทุกปุ่มอยู่ใน summary
+
+    def test_the_header_buttons_move_as_one_group(self):
+        """อัปเดต 1.32.1 (เจ้าของ 17 ธ.ค. 2569 "ปรับ ui ตรงนี้ได้ไหม มันตก") — ปุ่มบันทึกเคยหล่นไปบรรทัดสองชิดซ้ายคนเดียว
+        ปุ่มทั้งสี่อยู่ใน .copy-actions กลุ่มเดียว ชิดขวา · ไม่พอ = ขึ้นบรรทัดทั้งกลุ่ม · พิมพ์ = ซ่อนทั้งกลุ่ม"""
+        summary = self.HTML.split('<summary class="copy-sum">', 1)[1].split("</summary>", 1)[0]
+        group = summary.split('<span class="copy-actions">', 1)[1].rsplit("</span>", 1)[0]
+        order = [group.index(b) for b in ('id="req-btn"', 'id="copy-btn"', 'id="edit-btn"', 'id="sheet-btn"')]
+        self.assertEqual(order, sorted(order))
+        self.assertNotIn("<button", summary.split('<span class="copy-actions">', 1)[0])
+        self.assertIn(".copy-actions { display:flex; flex-wrap:wrap; justify-content:flex-end;", self.HTML)
+        self.assertIn(".copy-actions > button { margin-left:0; }", self.HTML)
 
 
 class Update119AbstractCommitteeTitlesAndQualifications(unittest.TestCase):
@@ -17844,3 +17855,81 @@ class Update129DegreeAbbrPunctuation(unittest.TestCase):
                          'missing space after "M.Sc." · extra dot after "วท.ม."')
         self.assertEqual(i18n.tr_en("แก้จุด วงเล็บ และช่องว่างในชื่อปริญญาแบบย่อให้ตรงข้อมูลอนุมัติ", pairs),
                          "Correct the dots, brackets and spaces in the abbreviated degree name to match the approved data")
+
+class Update1321ProgrammeCommitteeChair(unittest.TestCase):
+    """ช่องล่างขวาของหน้าลงนาม 1 พิมพ์ "ประธานคณะกรรมการบริหารหลักสูตร" = ตำแหน่งระดับหลักสูตร (อัปเดต 1.32.1) · เนื้อหาสมมุติ
+
+    เล่มจริงพิมพ์ตำแหน่งนี้ + ชื่อหลักสูตร + คณะ แล้วระบบแจ้งแดงผิดว่า "ไม่พบช่องลงนามของประธานหลักสูตร (มุมล่างขวา)"
+    """
+
+    CHAIR = "รองศาสตราจารย์ สมมุติ ประธาน\nประธานคณะกรรมการบริหารหลักสูตร\nหลักสูตรตัวอย่างมหาบัณฑิต\nคณะตัวอย่าง\n"
+    TOP, GRAD = Update125MissingSignatureBoxes.TH_TOP, Update125MissingSignatureBoxes.TH_GRAD
+
+    def test_the_title_is_programme_level(self):
+        self.assertEqual(checker_module.programme_head_title(self.CHAIR), ("ประธานคณะกรรมการบริหารหลักสูตร", "th"))
+        self.assertEqual(checker_module.right_box_title(self.CHAIR)[0], "programme")
+        self.assertTrue(checker_module._right_institution_box_read("advisory", self.GRAD + self.CHAIR))
+
+    def test_the_chair_box_is_not_missing(self):
+        self.assertEqual((), checker_module.missing_signature_boxes("advisory", self.TOP + self.GRAD + self.CHAIR))
+        # ควบคุมเชิงลบ — ไม่มีช่องขวาเลยยังแจ้งเหมือนเดิม
+        self.assertEqual(("programme",), checker_module.missing_signature_boxes("advisory", self.TOP + self.GRAD))
+
+    def test_no_wrong_title_item_for_the_chair_box(self):
+        rep = checker_module.Report()
+        bottom = type("Bottom", (), {"right": self.CHAIR})()
+        self.assertFalse(checker_module._check_programme_head_title(rep, bottom, "หน้าลงนาม 1 ประธานหลักสูตร (หน้า ก)"))
+        self.assertEqual(sum(len(rep.zones[z]) for z in ("RED", "ORANGE", "YELLOW")), 0)
+
+    def test_other_committee_words_are_not_programme_titles(self):
+        """ควบคุมเชิงลบ — ตำแหน่งกรรมการอื่นที่ไม่มีหลักฐานยังไม่ถูกนับ (เพิ่มเฉพาะคำที่มีเล่มจริงยืนยัน)"""
+        for text in ("ประธานกรรมการ\n", "ประธานคณะกรรมการที่ปรึกษาวิทยานิพนธ์\n", "กรรมการบริหารหลักสูตร\n"):
+            self.assertIsNone(checker_module.programme_head_title(text), text)
+
+class Update1321TocTailPage(unittest.TestCase):
+    """หน้าสารบัญหน้าสุดท้ายที่เหลือ 1–2 รายการ ไม่มีหัว "(ต่อ)" (อัปเดต 1.32.1) · เนื้อหาสมมุติ
+
+    เจ้าของ 17 ธ.ค. 2569 "เล่มนี้มีประวัติผู้วิจัยในหน้าสารบัญนะ" — หน้าสุดท้ายมีแค่เลขหน้า + 2 รายการ แล้วถูกตัดทิ้ง
+    """
+
+    DOTS = " " + "." * 40 + " "
+    FIRST = NEWLINE.join(["ฉ", "สารบัญ", "หน้า", f"กิตติกรรมประกาศ{DOTS}ค", f"บทที่ 1 บทนำสมมุติ{DOTS}1",
+                          f"1.1 หัวข้อสมมุติ{DOTS}2", f"ภาคผนวก ก ข้อมูลสมมุติ{DOTS}90"])
+    SECOND = NEWLINE.join(["ช", f"ภาคผนวก ข ข้อมูลสมมุติ{DOTS}95", f"ภาคผนวก ค ข้อมูลสมมุติ{DOTS}98",
+                           f"ภาคผนวก ง ข้อมูลสมมุติ{DOTS}100"])
+    TAIL = NEWLINE.join(["ซ", f"ภาคผนวก จ ผลสมมุติ{DOTS}103", f"ประวัติผู้วิจัย{DOTS}104"])
+    TABLES = NEWLINE.join(["ฌ", "สารบัญตาราง", "ตาราง หน้า", "2.1 ตารางสมมุติ 12", "2.2 ตารางสมมุติ 13", "2.3 ตารางสมมุติ 14"])
+
+    def _pages(self, pages, stop=None):
+        return checker_module._toc_continuation_pages(pages, 0, len(pages) if stop is None else stop)
+
+    def test_the_tail_page_is_part_of_the_contents(self):
+        self.assertEqual(self._pages([self.FIRST, self.SECOND, self.TAIL, self.TABLES], stop=3), [0, 1, 2])
+        one = NEWLINE.join(["ซ", f"ประวัติผู้วิจัย{self.DOTS}104"])
+        self.assertEqual(self._pages([self.FIRST, self.SECOND, one], stop=3), [0, 1, 2])
+        english = NEWLINE.join(["viii", "APPENDIX E MADE-UP RESULTS ........................ 103",
+                                "BIOGRAPHY ................................................ 104"])
+        self.assertEqual(self._pages([self.FIRST, english]), [0, 1])
+
+    def test_the_contents_stop_after_the_tail_page(self):
+        """รับหน้าท้ายแล้วจบ — ไม่ไล่ต่อไปหน้าถัดไปแม้หน้าถัดไปจะมีรายการ"""
+        self.assertEqual(self._pages([self.FIRST, self.TAIL, self.SECOND]), [0, 1])
+
+    def test_other_short_pages_are_still_cut(self):
+        """ควบคุมเชิงลบ — หน้าว่าง · เลขหน้าอย่างเดียว · มีบรรทัดอื่นปน · ไม่มีจุดนำ · ไม่มีเลขหน้า · 3 บรรทัดที่ไม่ผ่านเกณฑ์เดิม"""
+        dots = self.DOTS
+        for page in ("", "ซ",
+                     NEWLINE.join(["ซ", f"ประวัติผู้วิจัย{dots}104", "ข้อความอื่นที่ไม่ใช่รายการ"]),
+                     NEWLINE.join(["ซ", "ภาคผนวก จ ผลสมมุติ 103", "ประวัติผู้วิจัย 104"]),
+                     NEWLINE.join(["ซ", f"ประวัติผู้วิจัย{dots}"]),
+                     NEWLINE.join(["ซ", f"ภาคผนวก จ ผลสมมุติ{dots}103", f"ภาคผนวก ฉ ผลสมมุติ{dots}104",
+                                   "ข้อความอื่นที่ไม่ใช่รายการ"]),
+                     NEWLINE.join(["1", "บทที่ 1", "บทนำ", f"ข้อความสมมุติ{dots}2560"])):
+            with self.subTest(page=page):
+                self.assertEqual(self._pages([self.FIRST, page]), [0])
+
+    def test_a_page_with_its_own_heading_stays_outside(self):
+        """หน้าสารบัญตาราง (มีหัวของตัวเอง) เป็น hard_stop — ไม่ถูกดึงเข้าสารบัญ"""
+        self.assertEqual(self._pages([self.FIRST, self.SECOND, self.TAIL, self.TABLES], stop=3), [0, 1, 2])
+        self.assertNotIn(3, self._pages([self.FIRST, self.SECOND, self.TAIL, self.TABLES], stop=3))
+

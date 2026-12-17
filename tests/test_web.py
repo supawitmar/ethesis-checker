@@ -2519,10 +2519,9 @@ class Update16RequirementsButton(unittest.TestCase):
         html = self.client.get(f"/result/{self._seed()}").text
         head = html.split('<summary class="copy-sum"', 1)[1].split("</summary>", 1)[0]
         self.assertLess(head.index('id="req-btn"'), head.index('id="copy-btn"'))
-        for text in ('data-th="📎 แนบข้อกำหนดรูปเล่มอิเล็กทรอนิกส์"',
-                     'data-en="📎 Attach electronic file requirements"',
-                     'data-th-on="✓ แนบข้อกำหนดแล้ว (กดเพื่อเอาออก)"',
-                     'data-en-on="✓ Requirements attached (click to remove)"', 'aria-pressed="false"'):
+        # ป้ายสั้นลงใน 1.32.1 ให้ปุ่มทั้งสี่อยู่แถวเดียวกับชื่อกล่อง (เจ้าของ 17 ธ.ค. 2569 "มันตก")
+        for text in ('data-th="📎 แนบข้อกำหนดรูปเล่ม"', 'data-en="📎 Attach requirements"',
+                     'data-th-on="✓ แนบข้อกำหนดแล้ว"', 'data-en-on="✓ Requirements attached"', 'aria-pressed="false"'):
             self.assertIn(text, head)
         # คู่แปลทั้งก้อน — ฉบับอังกฤษใช้ลิงก์ -en
         data = html.split('<script id="requirements-data" type="application/json">', 1)[1].split("</script>", 1)[0]

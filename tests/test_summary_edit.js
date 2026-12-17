@@ -90,7 +90,8 @@ function load(opts) {
       calls.fetch.push({ url, body: JSON.parse((init && init.body) || '{}') });
       return Promise.resolve({ status: 200, ok: true,
         json: () => Promise.resolve(url.indexOf('/sheet/') === 0 ? { ok: true, decision: 'x' }
-                                                                  : { plain: opts.plain, verdict: 'ผ่าน' }) });
+                                                                  : { plain: opts.plain, verdict: 'ผ่าน',
+                                                                      details: opts.details || '' }) });
     },
   };
   sandbox.window = sandbox;
@@ -176,13 +177,48 @@ const PLAIN = 'รอยืนยัน 1 จุด ดังต่อไปน�
   sandbox.summaryTyped(ta);
   check('ยาวสุด 20,000 ตัว', sandbox.SUMMARY_EDITS.th.length, 20000);
 
-  // ---- ชีท: ส่งแค่เครื่องหมาย ไม่ส่งเนื้อข้อความที่แก้ ----
+  // ---- ชีท (1.32.1): ข้อความที่แก้ของภาษานี้ไปช่องรายละเอียด + เครื่องหมาย · คำตัดสินเท่าเดิม ----
   sandbox.saveToSheet(ev, el());
-  await tick(); await tick();
+  await tick(); await tick(); await tick();
   const sent = calls.fetch.filter((c) => c.url.indexOf('/sheet/') === 0)[0];
   check('ชีท: เครื่องหมายแก้ด้วยมือ', sent && sent.body.summary_edited, true);
-  check('ชีท: ไม่มีเนื้อข้อความที่แก้', JSON.stringify(sent && sent.body).indexOf('กกกก'), -1);
+  check('ชีท: ข้อความที่แก้ไปช่องรายละเอียด', sent && sent.body.summary_text, 'ก'.repeat(20000));
+  check('ชีท: ไม่ใช่ทางคำแปลเดิม', sent && sent.body.details_en, undefined);
   check('ชีท: คำตัดสินเท่าเดิม', JSON.stringify(sent && sent.body.failed), '["ORANGE:0"]');
+
+  // ---- ชีท: ตัดย่อหน้าปิดท้ายที่ไม่ได้แก้ออก · แก้ในย่อหน้าปิดท้าย = ส่งทั้งก้อน · ไม่แก้ = ไม่ส่งข้อความ ----
+  {
+    const DETAILS = 'กรุณาแก้ไขทั้งหมด 2 จุด ดังต่อไปนี้\n\nส่วนนำ\n1. หน้า 1\n2. หน้า 2';
+    const FULL = DETAILS + '\n\nนศ. ไม่มีค่าปรับ\nกรุณาส่งกลับเข้าสู่ระบบอีกครั้ง';
+    const one = [issueCard('YELLOW', 0)];
+    const p = load({ cards: one, plain: FULL, details: DETAILS });
+    p.sandbox.setPF(one[0].fail, 'fail');
+    const save = async () => {
+      p.calls.fetch.length = 0;
+      p.sandbox.saveToSheet(ev, el());
+      await tick(); await tick(); await tick();
+      return p.calls.fetch.filter((c) => c.url.indexOf('/sheet/') === 0)[0].body;
+    };
+    let body = await save();
+    check('ไม่แก้: ไม่ส่งข้อความ', body.summary_text, undefined);
+    check('ไม่แก้: ไม่มีเครื่องหมาย', body.summary_edited, false);
+    p.sandbox.toggleSummaryEdit(ev, p.ids['edit-btn']);
+    p.ta.value = FULL.replace('\n2. หน้า 2', '');            // ลบข้อ 2 ที่ระบบแจ้งผิด
+    p.sandbox.summaryTyped(p.ta);
+    body = await save();
+    check('แก้: ช่องรายละเอียดไม่มีย่อหน้าค่าปรับ', body.summary_text,
+          'กรุณาแก้ไขทั้งหมด 2 จุด ดังต่อไปนี้\n\nส่วนนำ\n1. หน้า 1');
+    p.ta.value = FULL.replace('\n2. หน้า 2', '').replace('ไม่มีค่าปรับ', 'ไม่มีค่าปรับครับ');
+    p.sandbox.summaryTyped(p.ta);
+    body = await save();
+    check('แก้ย่อหน้าปิดท้ายด้วย: ส่งทั้งก้อนตามที่เห็น', /ไม่มีค่าปรับครับ/.test(body.summary_text), true);
+    p.sandbox.LANG = 'en';
+    p.sandbox.renderSummary();
+    body = await save();
+    check('แก้ไว้ฉบับไทย หน้าเป็นอังกฤษ: ไม่ส่งข้อความที่แก้', body.summary_text, undefined);
+    check('แก้ไว้ฉบับไทย หน้าเป็นอังกฤษ: ใช้คำแปลระบบตามเดิม', body.details_en, p.sandbox.trSummary(DETAILS));
+    check('แก้ไว้ฉบับไทย หน้าเป็นอังกฤษ: ยังมีเครื่องหมาย', body.summary_edited, true);
+  }
 
   // ---- รีเฟรชหน้า: ข้อความที่แก้ + คำตัดสินชุดนั้นกลับมา ----
   const saved = { v: 1, edits: { th: 'ข้อความที่แก้ก่อนรีเฟรช', en: null },
