@@ -151,6 +151,37 @@ def case_table():
     return cases()[0]
 
 
+def _case_for(line, rule_id, kind, values):
+    """ข้อมูลกรณีของข้อความหนึ่งข้อ จากบรรทัดที่เรียก Report.add + ค่าที่ส่งมา (None = หาไม่ได้)"""
+    table, by_site, sites = cases()
+    candidates = by_site.get((sites.get(line), rule_id, kind), [])
+    if len(candidates) <= 1:
+        return candidates[0] if candidates else None
+
+    def score(info):
+        return sum(any(p.match(str(v)) for p in info["patterns"].get(field, ()))
+                   for field, v in values.items() if v is not None)
+    return max(candidates, key=score)
+
+
+def case_of_issue(issue):
+    """รหัสกรณีของการ์ดในรายงาน ("" = หาไม่ได้) — ใช้บันทึกสถิติ "ระบบตรวจผิด" (อัปเดต 1.33)
+
+    การ์ดที่มาจากกติกาที่เจ้าหน้าที่แก้มี rule_case อยู่แล้ว · การ์ดแดงอื่นหาจากบรรทัดที่เรียก (src_line ที่ Report.add ใส่ให้)
+    หาไม่ได้หรือพัง = "" ไม่ทำให้การบันทึกชีทล้ม
+    """
+    if not isinstance(issue, dict):
+        return ""
+    if issue.get("rule_case"):
+        return str(issue["rule_case"])
+    try:
+        info = _case_for(issue.get("src_line"), issue.get("rule_id"), "issue",
+                         {field: issue.get(field) for field in ("location", "found", "expected", "fix")})
+    except Exception:                                    # noqa: BLE001 — สถิติต้องไม่ทำให้งานหลักล้ม
+        return ""
+    return str(info["case"]) if info else ""
+
+
 def _validate_text(text, slots, what, required_slots=None):
     if not isinstance(text, str) or not text.strip():
         raise OverrideError(f"{what}: ต้องกรอกถ้อยคำ")
@@ -404,15 +435,7 @@ class Store:
 
     # ---- ใช้ตอนตรวจจริง (Report.add)
     def _case_for(self, line, rule_id, kind, values):
-        table, by_site, sites = cases()
-        candidates = by_site.get((sites.get(line), rule_id, kind), [])
-        if len(candidates) <= 1:
-            return candidates[0] if candidates else None
-
-        def score(info):
-            return sum(any(p.match(str(v)) for p in info["patterns"].get(field, ()))
-                       for field, v in values.items() if v is not None)
-        return max(candidates, key=score)
+        return _case_for(line, rule_id, kind, values)
 
     def active(self):
         self.refresh()

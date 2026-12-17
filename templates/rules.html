@@ -135,6 +135,9 @@
   .edited { display:inline-block; font-size:.72rem; color:var(--purple-ink); background:var(--purple-bg);
        border:1px solid #e6d6f1; border-radius:99px; padding:0 8px; }
   .now { margin-top:4px; padding:4px 8px; border-radius:8px; background:var(--purple-bg); font-size:.84rem; }
+  /* อัปเดต 1.33: จำนวนครั้งที่เจ้าหน้าที่กด "ระบบตรวจผิด" ของกรณีนี้ (.data/false_alarms.jsonl) */
+  .fa-count { display:inline-block; font-size:.72rem; color:#6b5a1e; background:#fbf6e3;
+       border:1px solid #eadfb5; border-radius:99px; padding:0 8px; }
   .now .muted { margin-right:6px; }
   .msg.off { opacity:.6; }
   .edit-btn { margin-left:auto; }
@@ -257,7 +260,9 @@
         {% else %}
         <div data-case="{{ m.case }}" data-kind="issue" class="msg {{ m.zones[0] if m.zones else '' }}" data-zones="{{ m.zones | join(' ') }}">
           <div class="msg-head">{% for z in m.zones %}{{ badge(z) }}{% endfor %}
-            {% if m.location %}<span class="where">{{ alts(m.location) }}</span>{% endif %}</div>
+            {% if m.location %}<span class="where">{{ alts(m.location) }}</span>{% endif %}
+            {% set fa = (false_alarms or {}).get(m.case, 0) %}{% if fa %}<span class="fa-count" data-th="ระบบตรวจผิด {{ fa }} ครั้ง"
+              data-en="False alarm {{ fa }} {{ 'time' if fa == 1 else 'times' }}">ระบบตรวจผิด {{ fa }} ครั้ง</span>{% endif %}</div>
           <dl>
             {% if m.found %}<dt data-th="ที่พบ" data-en="Found">ที่พบ</dt><dd data-field="found">{{ alts(m.found) }}</dd>{% endif %}
             {% if m.expected %}<dt data-th="ที่ควรเป็น" data-en="Expected">ที่ควรเป็น</dt><dd data-field="expected">{{ alts(m.expected) }}</dd>{% endif %}

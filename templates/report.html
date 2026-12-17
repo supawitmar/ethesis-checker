@@ -211,6 +211,20 @@
   .issue-decide { display:flex; align-items:center; gap:8px; margin-top:12px; flex-wrap:wrap; }
   .issue-decide .lbl { font-size:.78rem; font-weight:600; color:var(--ink-2); }
   .issue-decide .pf { border-color:#c3cede; color:#4a5a70; }
+  /* อัปเดต 1.33: ปุ่ม "ระบบตรวจผิด" บนการ์ดแดง — คลาสแยกจาก .pf (โค้ดส่วนอื่นนับ .pf เป็นผลพิจารณาผ่าน/ไม่ผ่านของการ์ด)
+     กดแล้ว: การ์ดจาง เนื้อหาขีดฆ่า มีป้าย "ระบบตรวจผิด" · ปุ่มยังชัด กดซ้ำเพื่อยกเลิก */
+  .fa-btn { border:1.5px solid #c3cede; background:#fff; color:#4a5a70; font-size:.82rem; padding:7px 16px;
+       border-radius:99px; cursor:pointer; font-weight:600; transition:background .15s, border-color .15s, box-shadow .15s; }
+  .fa-btn:hover { box-shadow:var(--shadow-sm); }
+  .fa-btn:focus-visible { outline:none; box-shadow:var(--ring); }
+  .fa-btn[aria-pressed="true"] { background:#eef1f5; border-color:#7d8796; color:#3b4350; }
+  .issue .fa-badge { display:none; font-size:.72rem; font-weight:700; color:#3b4350; background:#e6eaf0;
+       border:1px solid #c9d1dc; border-radius:99px; padding:0 8px; margin:2px 0 4px; }
+  .issue.state-false { background:#f6f7f9; border-color:#d9dee6; }
+  .issue.state-false .fa-badge { display:inline-block; }
+  .issue.state-false .bar, .cat-group .issue.state-false .bar { background:#9aa5b4; }
+  .issue.state-false .loc, .issue.state-false .found, .issue.state-false .expected, .issue.state-false .fix,
+  .issue.state-false .notice, .issue.state-false .rule-edited { opacity:.5; text-decoration:line-through; }
   .hc { background:#fff; border:1px solid #e8def0; border-left:4px solid #b28bc8; border-radius:12px;
        padding:14px 18px; margin-bottom:10px; box-shadow:var(--shadow-sm); }
   .hc .row1 { display:flex; gap:12px; align-items:flex-start; flex-wrap:wrap; }
@@ -558,8 +572,8 @@
         <button type="button" class="edit-reset" id="edit-reset" hidden onclick="restoreSystemSummary()"
                 data-th="↺ คืนข้อความจากระบบ" data-en="↺ Restore the system text">↺ คืนข้อความจากระบบ</button>
         <span class="edit-warn" id="edit-warn" hidden
-              data-th="ข้อความที่แก้จะลงชีตช่องรายละเอียดตามที่เห็น แต่ผลการพิจารณาและช่องติ๊กยังตามการกดผ่าน/ไม่ผ่าน — ถ้าจะเอาข้อใดออก ให้กด &quot;ผ่าน&quot; ที่การ์ดของข้อนั้น"
-              data-en="The sheet's details column gets this text as shown, but the result and the ticks still follow Pass / Fail — to take an item out, press &quot;Pass&quot; on its card">ข้อความที่แก้จะลงชีตช่องรายละเอียดตามที่เห็น แต่ผลการพิจารณาและช่องติ๊กยังตามการกดผ่าน/ไม่ผ่าน — ถ้าจะเอาข้อใดออก ให้กด &quot;ผ่าน&quot; ที่การ์ดของข้อนั้น</span>
+              data-th="ข้อความที่แก้จะลงชีตช่องรายละเอียดตามที่เห็น แต่ผลการพิจารณาและช่องติ๊กยังตามการกดบนการ์ด — ถ้าจะเอาข้อใดออก ให้กด &quot;ผ่าน&quot; ที่การ์ดส้ม/เหลือง หรือ &quot;ระบบตรวจผิด&quot; ที่การ์ดแดง"
+              data-en="The sheet's details column gets this text as shown, but the result and the ticks still follow the buttons on the cards — to take an item out, press &quot;Pass&quot; on an orange/yellow card or &quot;False alarm&quot; on a red card">ข้อความที่แก้จะลงชีตช่องรายละเอียดตามที่เห็น แต่ผลการพิจารณาและช่องติ๊กยังตามการกดบนการ์ด — ถ้าจะเอาข้อใดออก ให้กด &quot;ผ่าน&quot; ที่การ์ดส้ม/เหลือง หรือ &quot;ระบบตรวจผิด&quot; ที่การ์ดแดง</span>
         <span class="edit-note" id="edit-note" hidden></span>
       </div>
       <textarea class="copy-text" readonly maxlength="20000" oninput="summaryTyped(this)">{{ report.plain_summary }}</textarea>
@@ -670,6 +684,7 @@
           {# ไม่แสดงป้ายส่วนของเล่ม (ส่วนนำ/ส่วนเนื้อหา) แล้ว — การ์ดอยู่ในกลุ่มของส่วนนั้น
              อยู่แล้ว และตำแหน่งข้างล่างบอกหน้าชัดเจนกว่า บางข้อป้ายยังขัดกับชื่อกลุ่มด้วย
              (ข้อของ "บทที่ 6" ที่ต้องไปแก้ในสารบัญ ป้ายขึ้นว่า "ส่วนนำ" แต่กลุ่มคือ "สารบัญ") #}
+          {% if zone == 'RED' %}<div class="fa-badge" data-th="✕ ระบบตรวจผิด — ไม่นับข้อนี้" data-en="✕ False alarm — not counted">✕ ระบบตรวจผิด — ไม่นับข้อนี้</div>{% endif %}
           {% if it.rule_edited %}<div class="rule-edited" data-th="✎ กติกาข้อนี้แก้โดยเจ้าหน้าที่ {{ it.rule_edited.th }}"
                data-en="✎ Rule edited by staff on {{ it.rule_edited.en }}">✎ กติกาข้อนี้แก้โดยเจ้าหน้าที่ {{ it.rule_edited.th }}</div>{% endif %}
           <div class="loc">{% if it.category %}<span class="cat tr-cat">{{ it.category }}</span>{% endif %} <span class="tr-dyn">{{ it.location }}</span></div>
@@ -694,6 +709,14 @@
             <span class="lbl" data-th="ผลพิจารณาของเจ้าหน้าที่:" data-en="Staff decision:">ผลพิจารณาของเจ้าหน้าที่:</span>
             <button type="button" class="pf pass" onclick="setPF(this,'pass')" data-th="✓ ผ่าน" data-en="✓ Pass">✓ ผ่าน</button>
             <button type="button" class="pf fail" onclick="setPF(this,'fail')" data-th="✗ ไม่ผ่าน" data-en="✗ Fail">✗ ไม่ผ่าน</button>
+          </div>
+          {% elif zone == 'RED' %}
+          {# อัปเดต 1.33 (เจ้าของเลือก 17 ธ.ค. 2569 ทางเลือก ค): การ์ดแดงทุกใบที่ระบบสร้าง (รวม system_note) — กด = ระบบตรวจผิด
+             ข้อนี้หายจากตัวเลข ข้อความสรุป และชีท (คีย์ false_alarms "RED:<idx>") · กดซ้ำ = ยกเลิก #}
+          <div class="issue-decide">
+            <span class="lbl" data-th="ผลพิจารณาของเจ้าหน้าที่:" data-en="Staff decision:">ผลพิจารณาของเจ้าหน้าที่:</span>
+            <button type="button" class="fa-btn" aria-pressed="false" onclick="toggleFalseAlarm(this)"
+                    data-th="ระบบตรวจผิด" data-en="False alarm">ระบบตรวจผิด</button>
           </div>
           {% endif %}
           <button type="button" class="cmt-btn" onclick="toggleNote(this)" data-th="💬 เพิ่มความเห็น" data-en="💬 Add comment">💬 เพิ่มความเห็น</button>
@@ -2622,7 +2645,7 @@ function saveSummaryEdits(){
     if (!summaryEdited()){ store.removeItem(summaryEditKey()); return; }
     store.setItem(summaryEditKey(), JSON.stringify({
       v: 1, edits: SUMMARY_EDITS, failed: collectFailed(), passed: collectPassed(),
-      staff: collectStaff(), requirements: REQUIREMENTS_ON}));
+      false_alarms: collectFalseAlarms(), staff: collectStaff(), requirements: REQUIREMENTS_ON}));
   } catch(e){}
 }
 // ก่อนอะไรก็ตามที่ทำให้ข้อความสรุปสร้างใหม่ (กดการ์ด / ผ่านทั้งหมด / ติ๊กเช็กลิสต์ / แนบข้อกำหนด) — ถามก่อนทิ้ง
@@ -2700,6 +2723,11 @@ function restoreDecisions(saved){
     var btn = state && card.querySelector('.pf.' + state);
     if (btn){ btn.classList.add('on'); card.classList.add('state-' + state); }
   });
+  // อัปเดต 1.33: การ์ดแดงที่กด "ระบบตรวจผิด" (ที่เก็บของรุ่นก่อนไม่มีคีย์นี้ = ไม่มีการ์ดที่กด)
+  document.querySelectorAll('.issue[data-zone="RED"]').forEach(function(card){
+    card.classList.toggle('state-false', has(saved.false_alarms, 'RED:' + card.getAttribute('data-idx')));
+    renderFalseAlarm(card);
+  });
   document.querySelectorAll('.sf').forEach(function(card){
     var picked = null;
     card.querySelectorAll('.pf[data-choice]').forEach(function(b){
@@ -2769,6 +2797,39 @@ function collectPassed(){
   return Array.from(document.querySelectorAll(
       '.issue.state-pass[data-zone="ORANGE"], .issue.state-pass[data-zone="YELLOW"]'))
     .map(el => el.getAttribute('data-zone') + ':' + el.getAttribute('data-idx'));
+}
+// ---- ปุ่ม "ระบบตรวจผิด" บนการ์ดแดง (อัปเดต 1.33 เจ้าของเลือก 17 ธ.ค. 2569 ทางเลือก ค) ----
+// ส่งเป็นรายการแยก false_alarms ("RED:<idx>") ไม่ปนกับ passed — เซิร์ฟเวอร์ตัดข้อนั้นออกจากตัวเลข ข้อความสรุป ผลตรวจ และชีท
+// แล้วนับสถิติต่อกรณีตอนบันทึกชีทสำเร็จ (false_alarm_log) · กดขณะข้อความถูกแก้ด้วยมือ = ถามก่อนเหมือนกดผ่าน/ไม่ผ่าน
+function collectFalseAlarms(){
+  return Array.from(document.querySelectorAll('.issue.state-false[data-zone="RED"]'))
+    .map(el => 'RED:' + el.getAttribute('data-idx'));
+}
+function renderFalseAlarm(card){
+  var btn = card && card.querySelector('.fa-btn');
+  if (!btn) return;
+  var on = card.classList.contains('state-false');
+  btn.setAttribute('aria-pressed', String(on));
+  btn.dataset.th = on ? '↺ ยกเลิกระบบตรวจผิด' : 'ระบบตรวจผิด';
+  btn.dataset.en = on ? '↺ Undo false alarm' : 'False alarm';
+  btn.textContent = btn.dataset[LANG];
+}
+function toggleFalseAlarm(btn){
+  var card = btn.closest('.issue');
+  if (!card || card.getAttribute('data-zone') !== 'RED') return;
+  if (!confirmDropEdits()) return;
+  card.classList.toggle('state-false');
+  renderFalseAlarm(card);
+  scheduleSummaryRefresh();
+}
+// หัวข้อของเจ้าหน้าที่ที่ต้องกดก่อนบันทึก ตามคำตัดสินตอนนี้ (เซิร์ฟเวอร์คิด — checker.staff_blocks) · แดงหายหมดเพราะ
+// ระบบตรวจผิดแล้วเล่มผ่าน = คำถามค่าปรับของเล่มผ่านกลับมาบังคับตอบ
+function applyStaffBlocks(blocks){
+  if (!blocks || typeof blocks !== 'object') return;
+  document.querySelectorAll('.sf[data-staff]').forEach(function(card){
+    var id = card.getAttribute('data-staff');
+    if (Object.prototype.hasOwnProperty.call(blocks, id)) card.setAttribute('data-blocks', blocks[id] ? '1' : '0');
+  });
 }
 var _summaryTimer = null;
 // ข้อความเตือนใต้กล่องคัดลอก ใช้กับความผิดพลาดของการอัปเดตอัตโนมัติตอนกดปุ่ม
@@ -2872,6 +2933,7 @@ function refreshSummary(){
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({failed: collectFailed(), passed: collectPassed(),
+                          false_alarms: collectFalseAlarms(),
                           staff: collectStaff(), requirements: REQUIREMENTS_ON}),
   }).then(function(r){
       // เซสชันหมดอายุ (ทิ้งหน้ารายงานไว้นาน) — บอกให้ชัด ไม่ใช่ปล่อยพังเงียบ ๆ
@@ -2887,6 +2949,7 @@ function refreshSummary(){
         applyVerdictScope(data.verdict);
         renderVerdictPill(data.verdict);
       }
+      applyStaffBlocks(data.blocks);
       renderZoneCounts(data.counts);
       showCopyError('');
       renderSummary();
@@ -2977,7 +3040,8 @@ function sheetDetailsInPageLanguage(job, body){
   return fetch('/summary/' + job, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({failed: body.failed, passed: body.passed, staff: body.staff}),
+    body: JSON.stringify({failed: body.failed, passed: body.passed, false_alarms: body.false_alarms,
+                          staff: body.staff}),
   }).then(function(r){
     return r.ok ? r.json() : Promise.reject(new Error(r.status));
   }).then(function(data){
@@ -3016,6 +3080,8 @@ function saveToSheet(ev, btn){
   btn.disabled = true;
   sheetSay('', sheetWord('saving'));
   var body = {failed: collectFailed(), passed: collectPassed(),
+              // อัปเดต 1.33: การ์ดแดงที่กด "ระบบตรวจผิด" — ไม่เข้าผลการพิจารณา ช่องติ๊ก และรายละเอียด
+              false_alarms: collectFalseAlarms(),
               staff: collectStaff(), overwrite: SHEET_OVERWRITE,
               // อัปเดต 1.32: บอกชีทว่าข้อความถูกแก้ด้วยมือ (เครื่องหมายช่อง note) · 1.32.1: ข้อความที่แก้ของภาษานี้
               // ไปช่องรายละเอียด (summary_text ใน sheetDetailsInPageLanguage) · ช่องอื่นยังคิดจากคำตัดสิน

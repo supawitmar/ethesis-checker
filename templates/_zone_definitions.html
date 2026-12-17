@@ -7,7 +7,8 @@
   .zone-defs > summary:focus-visible { outline:2px solid #6b8bb3; outline-offset:2px; }
   .zone-defs dl { margin:0; padding:2px 14px 12px; display:grid; grid-template-columns:max-content 1fr; gap:8px 14px; }
   .zone-defs dt { font-weight:700; font-size:.88rem; white-space:nowrap; }
-  .zone-defs dd { margin:0; font-size:.86rem; line-height:1.55; color:#33404f; }
+  /* pre-line: ถ้อยคำที่มี \n ขึ้นบรรทัดใหม่ (สีแดง อัปเดต 1.33) ทั้งตอนเปิดหน้าและหลังสลับภาษา (textContent) */
+  .zone-defs dd { margin:0; font-size:.86rem; line-height:1.55; color:#33404f; white-space:pre-line; }
   @media (max-width:720px) { .zone-defs dl { grid-template-columns:1fr; gap:2px 0; } .zone-defs dd { margin-bottom:8px; } }
   @media print { .zone-defs { display:none !important; } }
 </style>

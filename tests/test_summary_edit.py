@@ -152,8 +152,9 @@ class ReportPage(unittest.TestCase):
         self.assertIn('readonly maxlength="20000" oninput="summaryTyped(this)"', page)
         self.assertIn("ข้อความถูกแก้ด้วยมือ", page)
         self.assertIn("คืนข้อความจากระบบ", page)
-        self.assertIn("ข้อความที่แก้จะลงชีตช่องรายละเอียดตามที่เห็น แต่ผลการพิจารณาและช่องติ๊กยังตามการกดผ่าน/ไม่ผ่าน"
-                      " — ถ้าจะเอาข้อใดออก ให้กด &quot;ผ่าน&quot; ที่การ์ดของข้อนั้น", page)
+        self.assertIn("ข้อความที่แก้จะลงชีตช่องรายละเอียดตามที่เห็น แต่ผลการพิจารณาและช่องติ๊กยังตามการกดบนการ์ด"
+                      " — ถ้าจะเอาข้อใดออก ให้กด &quot;ผ่าน&quot; ที่การ์ดส้ม/เหลือง หรือ &quot;ระบบตรวจผิด&quot; ที่การ์ดแดง",
+                      page)                                                  # อัปเดต 1.33
         self.assertIn("@media print { .edit-bar { display:none !important; } }", page)
         self.assertNotIn('onchange="scheduleSummaryRefresh()"', page)       # ช่องติ๊กเช็กลิสต์ต้องผ่านตัวถามก่อนทิ้ง
 

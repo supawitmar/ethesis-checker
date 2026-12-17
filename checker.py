@@ -7171,7 +7171,60 @@ def staff_section_issues(report, staff=None):
     return out
 
 
-def issues_to_fix(report, failed=None, passed=None, staff=None):
+# อัปเดต 1.33 (เจ้าของเลือก 17 ธ.ค. 2569 ทางเลือก ค): ปุ่ม "ระบบตรวจผิด" บนการ์ดสีแดง — แดงผิด (false alarm) ที่เจ้าหน้าที่กด
+# หายจากทุกอย่างที่คิดจากการ์ด: ตัวเลขกล่อง ข้อความสรุป ผลตรวจ และชีท (ผลการพิจารณา / Pass or not / ช่องติ๊ก / note /
+# รายละเอียด) · ส่งเป็นรายการคีย์แยก false_alarms รูปแบบ "RED:<index>" ไม่ยัดลง passed (แยกสถิติได้ — false_alarm_log)
+# คีย์ที่ไม่ใช่รูปแบบนี้ หรือ index เกินจำนวนการ์ดแดง = ถูกเมิน · รับไม่เกิน FALSE_ALARM_MAX รายการเหมือน failed/passed
+FALSE_ALARM_MAX = 200
+_FALSE_ALARM_KEY = re.compile(r"RED:(\d{1,4})")
+# รายงานที่ตัดข้อ "ระบบตรวจผิด" แล้ว — ตัดซ้ำไม่ได้ (index ของการ์ดแดงเลื่อนหลังตัด) ฟังก์ชันชั้นในจึงไม่ตัดอีก
+_FALSE_ALARMS_APPLIED = "_false_alarms_applied"
+
+
+def false_alarm_indices(report, false_alarms=None):
+    """ลำดับการ์ดแดง (ตำแหน่งจริงในโซน) ที่เจ้าหน้าที่กด "ระบบตรวจผิด" เรียงจากน้อยไปมาก ไม่ซ้ำ"""
+    # รายการเท่านั้น — สตริงเดี่ยว / dict / ตัวเลขจากคำขอแปลก ๆ ไม่นับ
+    if not isinstance(false_alarms, (list, tuple, set, frozenset)):
+        return []
+    reds = (report.get("issues_by_zone") or {}).get("RED") or []
+    picked = set()
+    for key in list(false_alarms)[:FALSE_ALARM_MAX]:
+        match = _FALSE_ALARM_KEY.fullmatch(str(key))
+        if match and int(match.group(1)) < len(reds):
+            picked.add(int(match.group(1)))
+    return sorted(picked)
+
+
+def false_alarm_issues(report, false_alarms=None):
+    """การ์ดแดงที่เจ้าหน้าที่กด "ระบบตรวจผิด" (ใช้บันทึกสถิติ)"""
+    if report.get(_FALSE_ALARMS_APPLIED):
+        return []
+    reds = (report.get("issues_by_zone") or {}).get("RED") or []
+    return [reds[index] for index in false_alarm_indices(report, false_alarms)]
+
+
+def without_false_alarms(report, false_alarms=None):
+    """รายงานชุดที่ตัดการ์ดแดงที่เจ้าหน้าที่กด "ระบบตรวจผิด" ออก — ไม่แตะรายงานตัวจริง
+
+    ผลตรวจของระบบเป็น "ไม่ผ่าน" เพราะมีแดง ถ้าแดงหายหมดเพราะระบบตรวจผิด ต้องคิดใหม่แบบ Report.verdict
+    (ยังมีส้ม = "รอยืนยัน" แล้ว summary_verdict ยกเป็น "ผ่าน" เมื่อเจ้าหน้าที่ตัดสินส้มครบ · ไม่มีส้ม = "ผ่าน")
+    ไม่งั้นเล่มที่ไม่เหลือจุดต้องแก้จะค้าง "ไม่ผ่าน" และคำถามค่าปรับของเล่มผ่านไม่ขึ้น
+    ข้อส้ม/เหลืองใช้ index เดิม (failed/passed ไม่เปลี่ยนความหมาย)
+    """
+    if report.get(_FALSE_ALARMS_APPLIED):
+        return report
+    picked = set(false_alarm_indices(report, false_alarms))
+    if not picked:
+        return report
+    zones = dict(report.get("issues_by_zone") or {})
+    zones["RED"] = [issue for index, issue in enumerate(zones.get("RED") or []) if index not in picked]
+    view = {**report, "issues_by_zone": zones, _FALSE_ALARMS_APPLIED: True}
+    if report.get("verdict") == "ไม่ผ่าน" and not zones["RED"]:
+        view["verdict"] = "รอยืนยัน" if zones.get("ORANGE") else "ผ่าน"
+    return view
+
+
+def issues_to_fix(report, failed=None, passed=None, staff=None, false_alarms=None):
     """รายการในกลุ่ม "กรุณาแก้ไข" ของข้อความสรุป — นับเท่ากับกล่อง "ต้องแก้" บนหัวรายงานเสมอ
 
     - สีแดง: เข้าเสมอ
@@ -7190,7 +7243,10 @@ def issues_to_fix(report, failed=None, passed=None, staff=None):
     staff เป็นชุด id ของ "ตัวเลือก" ใน STAFF_CHECKS ที่เจ้าหน้าที่กด (เช่น
     {"SIGNATURE_LAYOUT_WRONG"}) — เรื่องพวกนี้ระบบตรวจเองไม่ได้ จึงไม่มีใน
     issues_by_zone ตัวเลือกที่ placement เป็น closing ไม่ใช่จุดผิด จึงไม่เข้ารายการนี้
+
+    false_alarms = การ์ดแดงที่เจ้าหน้าที่กด "ระบบตรวจผิด" (อัปเดต 1.33 — ดู without_false_alarms)
     """
+    report = without_false_alarms(report, false_alarms)
     failed = set(failed or ())
     passed = set(passed or ())
     items = [it for it in (report["issues_by_zone"].get("RED") or [])
@@ -7485,7 +7541,7 @@ def _dedupe_issues(items):
     return [kept[key] for key in order]
 
 
-def zone_counts(report, failed=None, passed=None, staff=None):
+def zone_counts(report, failed=None, passed=None, staff=None, false_alarms=None):
     """ตัวเลขสามกล่องบนหัวรายงาน หลังรวมผลพิจารณาของเจ้าหน้าที่แล้ว
 
     เจ้าหน้าที่แจ้ง (ก.ย. 2569) ว่ากด "ไม่ผ่าน" ที่ข้อสีส้ม/เหลือง แล้วตัวเลขต้องขยับ
@@ -7502,7 +7558,10 @@ def zone_counts(report, failed=None, passed=None, staff=None):
     ข้อ system_note ใช้กติกาเดียวกับข้อสีส้มอื่นทุกประการ — กด "ไม่ผ่าน" แล้วเป็น
     "ต้องแก้" และเข้าข้อความสรุปด้วย (เจ้าหน้าที่สั่ง ก.ย. 2569) ต่างกันแค่ตอนยังไม่กด
     ข้อนี้ไม่อยู่ในข้อความสรุป (ดู issues_to_fix)
+
+    การ์ดแดงที่กด "ระบบตรวจผิด" (false_alarms) ไม่นับ (อัปเดต 1.33)
     """
+    report = without_false_alarms(report, false_alarms)
     failed, passed = set(failed or ()), set(passed or ())
     zones = report.get("issues_by_zone") or {}
     # จุดที่เจ้าหน้าที่กดเพิ่มเองเป็นคำตัดสินว่าเล่มผิด นับรวมกับสีแดงเหมือนใน
@@ -7524,7 +7583,7 @@ def zone_counts(report, failed=None, passed=None, staff=None):
     return {"RED": red, "ORANGE": pending, "YELLOW": notice}
 
 
-def summary_verdict(report, failed=None, passed=None, staff=None):
+def summary_verdict(report, failed=None, passed=None, staff=None, false_alarms=None):
     """ผลตรวจที่ใช้จริงในข้อความสรุป หลังรวมคำตัดสินของเจ้าหน้าที่แล้ว
 
     ผลตรวจของระบบเป็น "ผ่าน" ได้ทั้งที่มีจุดต้องแก้ เมื่อจุดนั้นมาจากคำตัดสินของ
@@ -7538,7 +7597,10 @@ def summary_verdict(report, failed=None, passed=None, staff=None):
     ซึ่งเป็นกติกาเดียวกับ Report.verdict() เมื่อยังไม่มีใครกดอะไร
 
     หน้ารายงานเรียกฟังก์ชันนี้ผ่าน /summary ด้วย เพื่อรู้ว่าควรโชว์หัวข้อค่าปรับอันไหน
+
+    การ์ดแดงที่กด "ระบบตรวจผิด" ไม่นับ — แดงหายหมด = คิดผลตรวจใหม่ (ดู without_false_alarms · อัปเดต 1.33)
     """
+    report = without_false_alarms(report, false_alarms)
     verdict = report.get("verdict", "")
     counts = zone_counts(report, failed, passed, staff)
     if counts["RED"]:
@@ -7591,7 +7653,7 @@ REQUIREMENTS_TEXT_EN = ("The electronic file requirements and template are avail
 
 
 def plain_summary(report, failed=None, passed=None, staff=None,
-                  with_verdict=True, with_closing=True, requirements=False):
+                  with_verdict=True, with_closing=True, requirements=False, false_alarms=None):
     """สรุปจุดที่ต้องแก้เป็นข้อความล้วน จัดกลุ่มตามส่วนของเล่ม (ไว้คัดลอก/ให้ AI เรียบเรียง)
 
     เขียนเป็นประโยคภาษาคน ใช้คำเชื่อม ไม่ใช้เครื่องหมาย - หรือ → และไล่เลขทุกจุด
@@ -7609,7 +7671,9 @@ def plain_summary(report, failed=None, passed=None, staff=None,
     เฉพาะ "จุดที่ต้องแก้" — ดู sheet_row()
 
     requirements = ปุ่มแนบข้อกำหนดรูปเล่มอิเล็กทรอนิกส์ (REQUIREMENTS_TEXT) ไปพร้อมถ้อยคำปิดท้าย
+    false_alarms = การ์ดแดงที่กด "ระบบตรวจผิด" — ไม่อยู่ในข้อความ ไม่นับ (อัปเดต 1.33)
     """
+    report = without_false_alarms(report, false_alarms)
     items = _dedupe_issues(issues_to_fix(report, failed, passed, staff))
     pending = _dedupe_issues(issues_pending(report, failed, passed))
     verdict = summary_verdict(report, failed, passed, staff)
@@ -7809,7 +7873,7 @@ def staff_check_blocks_save(report, check, failed=None, passed=None, staff=None)
         report, check, failed, passed, staff)
 
 
-def sheet_staff_pending(report, failed=None, passed=None, staff=None):
+def sheet_staff_pending(report, failed=None, passed=None, staff=None, false_alarms=None):
     """หัวข้อของเจ้าหน้าที่ที่ต้องกดก่อนบันทึกลงชีท แต่ยังไม่ได้กด
 
     เจ้าหน้าที่สั่ง (ก.ย. 2569): "ต้องเคลียร์ สีส้ม สีเหลือง โครงสร้างหน้าลงนาม
@@ -7821,7 +7885,9 @@ def sheet_staff_pending(report, failed=None, passed=None, staff=None):
     หัวข้อไหนต้องกดขึ้นกับผลตรวจ ณ ตอนนั้น (check_applies) — เล่มผ่านถามชุด PASS_FEE
     เล่มยังไม่ผ่านถามชุด LATE_FEE ถ้าเจ้าหน้าที่กดโครงสร้างหน้าลงนามว่าผิด ผลตรวจ
     เปลี่ยนเป็นไม่ผ่าน คำถามค่าปรับก็เปลี่ยนชุดตามไปเอง
+    แดงหายหมดเพราะ "ระบบตรวจผิด" แล้วเล่มกลายเป็นผ่าน = ถามชุด PASS_FEE ตามกติกาเดิม (อัปเดต 1.33)
     """
+    report = without_false_alarms(report, false_alarms)
     verdict = summary_verdict(report, failed, passed, staff)
     pressed = set(staff or ())
     left = []
@@ -7838,13 +7904,33 @@ def sheet_staff_pending(report, failed=None, passed=None, staff=None):
     return left
 
 
-def sheet_row(report, failed=None, passed=None, staff=None):
+def staff_blocks(report, failed=None, passed=None, staff=None, false_alarms=None):
+    """{id หัวข้อ: ต้องกดก่อนบันทึกไหม} ตามคำตัดสินตอนนี้ — หน้ารายงานอัปเดต data-blocks จากค่านี้ (อัปเดต 1.33)
+
+    ค่าตอนเปิดหน้า (check["blocks_save"]) คิดจากผลตรวจของระบบ เล่มที่ระบบว่าไม่ผ่านจึงได้ PASS_FEE = ไม่บังคับ
+    ถ้าแดงหายหมดเพราะ "ระบบตรวจผิด" เล่มกลายเป็นผ่าน คำถามค่าปรับต้องกลับมาบังคับตอบเหมือนเล่มผ่านทั่วไป
+    คิดเหมือน sheet_staff_pending (ตัดคำตอบของหัวข้อนั้นเองออกก่อน — กดอยู่หรือไม่ ค่าต้องเท่ากัน)
+    """
+    report = without_false_alarms(report, false_alarms)
+    pressed = [str(key) for key in (staff or ())]
+    out = {}
+    for check in staff_checks_for_book(report_label_style(report)):
+        own = {choice["id"] for choice in check["choices"]}
+        out[check["id"]] = staff_check_blocks_save(
+            report, check, failed, passed, [key for key in pressed if key not in own])
+    return out
+
+
+def sheet_row(report, failed=None, passed=None, staff=None, false_alarms=None):
     """ค่าที่จะเขียนลงชีท — คิดจากรายการชุดเดียวกับข้อความสรุป จะได้ไม่ขัดกันเอง
 
     คืน dict: decision (ช่องผลการพิจารณา), pass_or_not (1/0), flags (ช่องติ๊ก),
     note (ข้อความสั้นของช่อง Other), details (รายละเอียดที่ต้องแก้ไข)
     และ verdict ที่ใช้ตัดสิน
+
+    การ์ดแดงที่กด "ระบบตรวจผิด" (false_alarms) ไม่เข้าทุกช่อง (อัปเดต 1.33)
     """
+    report = without_false_alarms(report, false_alarms)
     items = _dedupe_issues(issues_to_fix(report, failed, passed, staff))
     flags = {column: False for column in SHEET_COLUMNS}
     # ช่อง Other ของชีทมีข้อความสั้นกำกับ — เล่มเดียวติ๊ก Other ได้จากหลายเรื่อง
@@ -11378,9 +11464,10 @@ class Report:
         """
         rule_id = rule_id or DEFAULT_RULE_BY_PART.get(part, "FORM.REQUIRED")
         edited = {}
+        line = _report_caller_line()
         if RULE_OVERRIDES is not None:
             # สี / เปิด-ปิด / ถ้อยคำที่เจ้าหน้าที่แก้ของกรณีนี้ (หากรณีจากบรรทัดที่เรียก — rules_page.report_call_sites)
-            adjusted = RULE_OVERRIDES.adjust_issue(rule_id, zone, loc, found, expected, fix, _report_caller_line())
+            adjusted = RULE_OVERRIDES.adjust_issue(rule_id, zone, loc, found, expected, fix, line)
             if adjusted is None:
                 return
             zone, found, expected, fix, edited = adjusted
@@ -11422,6 +11509,9 @@ class Report:
             **({"reason": reason} if reason else {}),
             # ข้อที่มาจากกติกาที่เจ้าหน้าที่แก้: วันที่แก้ (ป้ายเล็กบนการ์ด) + คำแปลของถ้อยคำใหม่ (อัปเดต 1.31)
             **edited,
+            # บรรทัดที่เรียก Report.add ของการ์ดแดง — ใช้หารหัสกรณีตอนเจ้าหน้าที่กด "ระบบตรวจผิด" (อัปเดต 1.33
+            # false_alarm_log.record → rule_overrides.case_of_issue) ไม่แสดงบนการ์ด ไม่เข้าข้อความสรุปหรือชีท
+            **({"src_line": line} if zone == "RED" else {}),
             **rule_reference(rule_id),
         })
 

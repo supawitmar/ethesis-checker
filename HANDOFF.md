@@ -193,6 +193,14 @@ merge Pull request เข้า `main` เอง push จากเครื่�
   ยังคิดจากคำตัดสิน (ลบข้อในข้อความ ≠ ช่องติ๊กหาย) · ทุกที่ที่ทำให้ข้อความสรุป
   สร้างใหม่จากการกดของเจ้าหน้าที่ต้องเรียก `confirmDropEdits()` ก่อน (setPF / passAll / sigItemChanged / toggleRequirements) —
   เพิ่มปุ่มใหม่ที่เปลี่ยนคำตัดสินแล้วลืม = ข้อความที่แก้ค้างไม่ตรงคำตัดสิน · `renderSummary` ไม่เขียนทับข้อความที่แก้
+  (1.33 `toggleFalseAlarm` ก็เรียกแล้ว)
+- ปุ่ม "ระบบตรวจผิด" บนการ์ดแดง (1.33): หน้าเว็บส่ง `false_alarms` ("RED:<idx>" แยกจาก failed/passed) ไป `/summary` `/sheet`
+  และเก็บใน sessionStorage ชุดเดียวกับข้อความที่แก้ · ฝั่งเซิร์ฟเวอร์ทุกฟังก์ชันที่คิดจากการ์ด (issues_to_fix / zone_counts /
+  summary_verdict / plain_summary / sheet_row / sheet_staff_pending / staff_blocks) รับ `false_alarms=` แล้วตัดข้อด้วย
+  `without_false_alarms` (รายงานชุดใหม่ ติดธง `_false_alarms_applied` กันตัดซ้ำ — index แดงเลื่อนหลังตัด ห้ามส่ง false_alarms
+  ต่อให้ฟังก์ชันชั้นใน) · แดงหายหมด = คิดผลตรวจใหม่แบบ Report.verdict · `/summary` คืน `blocks` → `data-blocks` ของหัวข้อเจ้าหน้าที่
+  (ค่าปรับของเล่มผ่านกลับมาบังคับ) · สถิติ `false_alarm_log.py` → `.data/false_alarms.jsonl` (FALSE_ALARMS_PATH /
+  โฟลเดอร์ของ RULE_OVERRIDES_PATH) หาเคสด้วย `rule_overrides.case_of_issue` จาก `src_line` ที่ Report.add ใส่ให้การ์ดแดง
 - กติกาที่เจ้าหน้าที่แก้ (1.31) ผูกกับรหัสกรณี `<rule_id>#<ฟังก์ชัน>.<ลำดับ rep.add ในฟังก์ชัน>` — ย้าย/เพิ่ม/ลบ `rep.add`
   ในฟังก์ชันเดิม หรือเปลี่ยนชื่อฟังก์ชัน ทำให้ค่าที่เจ้าหน้าที่แก้ไว้ไปผูกกับกรณีอื่นหรือหลุด (หลุด = หน้ากฎเตือน "ไม่ใช้ค่าที่แก้ของกรณีนี้")
   ถ้อยคำที่แก้ผูกกับถ้อยคำตั้งต้น — แก้ถ้อยคำในโค้ดแล้วค่าที่แก้ของถ้อยคำนั้นหลุดเช่นกัน · บอกเจ้าของใน release note เมื่อเกิด
@@ -208,6 +216,7 @@ merge Pull request เข้า `main` เอง push จากเครื่�
 | `ethesis_rules.py` | กฎกลาง: วิธีเทียบข้อความ เกณฑ์ typo ขอบเขตการตรวจ |
 | `templates/_zone_definitions.html` | หัวข้อพับ "ความหมายของสี" (1.31.1) ใช้ทั้ง rules.html และ report.html · ถ้อยคำอยู่ที่ `ethesis_rules.ZONE_DEFINITIONS` ที่เดียว (เจ้าของยืนยัน — ห้ามแต่งเพิ่ม) · เปลี่ยนพฤติกรรมสี/ปุ่มผ่าน-ไม่ผ่านเมื่อไหร่ เทสต์ `tests/test_zone_definitions.py` จะตก → แก้ถ้อยคำผ่านเจ้าของ |
 | `rule_overrides.py` | โหมดแก้กติกา (1.31): `.data/rule_overrides.json` ลงลายเซ็นด้วย `ADMIN_PASSWORD` · ผูกค่าด้วยรหัสกรณี (`case` ของ rules_page) · `main.py` เปิดใช้ตอน startup → `checker.RULE_OVERRIDES` → `Report.add`/`add_human` · route `/rules/admin/*` |
+| `false_alarm_log.py` | สถิติปุ่ม "ระบบตรวจผิด" (1.33): บันทึกตอนบันทึกชีทสำเร็จ วันที่/rule_id/case/รุ่นระบบ ลง `.data/false_alarms.jsonl` · `counts()` ให้หน้า /rules ("ระบบตรวจผิด N ครั้ง") · ไฟล์ไม่มี/เสีย = ข้าม · เทสต์ `tests/test_false_alarms.py` `tests/test_false_alarm.js` |
 | `rules_page.py` | หน้า "กฎและกติกาการตรวจ" (`/rules` 1.30): อ่าน `checker.py` ด้วย ast ทุก `rep.add`/`rep.add_human` → แม่แบบข้อความ + สี ต่อกับ `RULE_CATALOG` (`title_en`, `checks`, `checks_en`) · EN ใช้ `TR` ของ `report.html` (ตัดบล็อกมาใส่ `templates/rules.html`) · เทสต์ `tests/test_rules_page.py` |
 | `ethesis_import.py` | อ่านหน้า eThesis (บฑ.1/บฑ.2) มาเติมฟอร์ม |
 | `thai_text.py` | ข้อความไทยที่ใช้ร่วมกัน: รวมสระอำทุกแบบเป็น `ำ` (`fold_sara_am`) — ทั้ง `checker.py` และ `ethesis_import.py` ใช้ |

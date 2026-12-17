@@ -67,11 +67,15 @@ from checker import (
     SHEET_NOTE_EDITED,
     sheet_staff_pending,
     sheet_undecided,
+    staff_blocks,
+    false_alarm_issues,
     summary_verdict,
     zone_counts,
+    FALSE_ALARM_MAX,
 )
 from ethesis_import import parse_ethesis_pdf, parse_mis_profile
 from ethesis_rules import FORM_FIELD_LABELS, FRONT_MATTER_RULES, ZONE_DEFINITIONS
+import false_alarm_log
 import release_check
 import rule_overrides
 import rules_page
@@ -737,7 +741,9 @@ def rules_view(request: Request):
     data = rules_page.rules_page_data()   # สร้างครั้งแรกที่เปิด แล้วเก็บไว้ทั้งโปรเซส
     return templates.TemplateResponse(request=request, name="rules.html", context={
         "data": data, "counts": rules_page.counts(data), "translator_js": _report_translator_js(),
-        "admin": _rules_admin_view(request)})
+        "admin": _rules_admin_view(request),
+        # อัปเดต 1.33: "ระบบตรวจผิด N ครั้ง" ต่อกรณี — อ่านใหม่ทุกครั้งที่เปิด ไฟล์ไม่มี/เสีย = {}
+        "false_alarms": false_alarm_log.counts()})
 
 
 # ---- โหมดแก้กติกา (อัปเดต 1.31) — รหัสผู้ดูแล ADMIN_PASSWORD แยกจาก APP_PASSWORD ตั้งที่เครื่องเท่านั้น ----
@@ -1441,20 +1447,33 @@ async def rebuild_summary(job_id: str, request: Request):
     staff = [str(k) for k in (payload.get("staff") or [])][:50]
     # ปุ่มแนบข้อกำหนดรูปเล่มอิเล็กทรอนิกส์ (อัปเดต 1.6) — เข้าเฉพาะข้อความสรุป ไม่แตะชีท ผลตรวจ และตัวเลข
     requirements = payload.get("requirements") is True
+    # การ์ดแดงที่เจ้าหน้าที่กด "ระบบตรวจผิด" (อัปเดต 1.33) — หายจากข้อความ ตัวเลข และผลตรวจ
+    false_alarms = _false_alarm_keys(payload)
     report = job["report"]
     # ส่งผลตรวจที่ปรับแล้วกลับไปด้วย หน้ารายงานใช้เลือกว่าจะโชว์หัวข้อค่าปรับอันไหน
     # (เล่มผ่านกับเล่มที่ต้องแก้ใช้ถ้อยคำคนละชุด) คำนวณฝั่งเดียวกับข้อความสรุปเสมอ
     # ตัวเลขสามกล่องบนหัวรายงานต้องตามคำตัดสินด้วย ไม่ใช่ค้างที่ผลของระบบ —
     # คิดฝั่งเซิร์ฟเวอร์ที่เดียวกับข้อความสรุป ไม่ให้หน้าเว็บนับเอง (นับคนละทางเมื่อไหร่
     # เจ้าหน้าที่จะเห็นตัวเลขที่ขัดกับข้อความสรุปโดยไม่มีอะไรบอกว่าอันไหนถูก)
-    return {"plain": plain_summary(report, failed, passed, staff, requirements=requirements),
+    return {"plain": plain_summary(report, failed, passed, staff, requirements=requirements,
+                                   false_alarms=false_alarms),
             # ข้อความชุดที่จะลงช่องรายละเอียดในชีท (ไม่มีหัวเรื่องกับค่าปรับ) — หน้ารายงาน
             # ที่เปิดเป็นภาษาอังกฤษเอาไปแปลแล้วส่งกลับมาตอนกดบันทึก (ดู _sheet_details)
-            "details": sheet_row(report, failed, passed, staff)["details"],
+            "details": sheet_row(report, failed, passed, staff, false_alarms)["details"],
             "verdict": summary_verdict(report, failed=failed, passed=passed,
-                                       staff=staff),
+                                       staff=staff, false_alarms=false_alarms),
             "counts": zone_counts(report, failed=failed, passed=passed,
-                                  staff=staff)}
+                                  staff=staff, false_alarms=false_alarms),
+            # หัวข้อของเจ้าหน้าที่ที่ต้องกดก่อนบันทึก ตามคำตัดสินตอนนี้ (data-blocks · อัปเดต 1.33)
+            "blocks": staff_blocks(report, failed, passed, staff, false_alarms)}
+
+
+def _false_alarm_keys(payload):
+    """คีย์ "RED:<index>" ของปุ่ม "ระบบตรวจผิด" จากหน้าเว็บ — ค่าที่ไม่ใช่รายการถูกเมิน (คีย์แปลกถูกกรองใน checker)"""
+    value = payload.get("false_alarms")
+    if not isinstance(value, list):
+        return []
+    return [str(k) for k in value][:FALSE_ALARM_MAX]
 
 
 def _post_to_sheet(payload):
@@ -1612,6 +1631,7 @@ async def save_to_sheet(job_id: str, request: Request):
     failed = [str(k) for k in (payload.get("failed") or [])][:200]
     passed = [str(k) for k in (payload.get("passed") or [])][:200]
     staff = [str(k) for k in (payload.get("staff") or [])][:50]
+    false_alarms = _false_alarm_keys(payload)
     report = job["report"]
 
     # เจ้าหน้าที่สั่ง (ก.ย. 2569) ให้ตัดสินข้อสีส้ม/เหลืองให้ครบก่อน แล้วค่อยกดปุ่มนี้
@@ -1622,7 +1642,7 @@ async def save_to_sheet(job_id: str, request: Request):
                              "code": "undecided", "undecided": len(left)}, status_code=400)
     # หัวข้อที่ระบบตรวจเองไม่ได้ (โครงสร้างหน้าลงนาม และค่าปรับ) ต้องกดให้ครบเช่นกัน
     # ไม่งั้นช่องผลการพิจารณาจะได้ "เสร็จสิ้น" ทั้งที่อาจต้องเป็น "แจ้งค่าปรับ"
-    pending = sheet_staff_pending(report, failed, passed, staff)
+    pending = sheet_staff_pending(report, failed, passed, staff, false_alarms)
     if pending:
         names = ", ".join(str(check.get("item") or "") for check in pending)
         return JSONResponse({"error": f"ยังไม่ได้เลือกหัวข้อของเจ้าหน้าที่: {names} "
@@ -1635,7 +1655,8 @@ async def save_to_sheet(job_id: str, request: Request):
     if not student_id:
         return JSONResponse({"error": "ไม่มีรหัสนักศึกษาในข้อมูลอนุมัติ จึงหาแถวในชีทไม่ได้",
                              "code": "no_student_id"}, status_code=400)
-    row = sheet_row(report, failed, passed, staff)
+    # การ์ดแดงที่กด "ระบบตรวจผิด" ไม่เข้าผลการพิจารณา / Pass or not / ช่องติ๊ก / note / รายละเอียด (อัปเดต 1.33)
+    row = sheet_row(report, failed, passed, staff, false_alarms)
     # อัปเดต 1.32: ข้อความถึงนักศึกษาถูกแก้ด้วยมือบนหน้ารายงาน — เครื่องหมายในช่องข้อความสั้นถัดจาก Other
     # (ช่องเดิม ไม่ต้องแก้สคริปต์ในชีท) · ผลการพิจารณา / Pass or not / ช่องติ๊ก ยังคิดจากคำตัดสิน (row เดิม)
     # ช่องรายละเอียดได้ข้อความที่แก้ตั้งแต่ 1.32.1 (ดู _sheet_details ข้างล่าง)
@@ -1674,6 +1695,8 @@ async def save_to_sheet(job_id: str, request: Request):
                             if answer.get("needs_overwrite") else 400)
     # สคริปต์ในชีทเป็นคนละเวอร์ชันกับที่ repo มี = ยังไม่ได้ deploy ตัวล่าสุด
     # (หรือ deploy เป็น URL ใหม่แล้วลืมแก้ค่าในระบบ) ต้องบอกตอนที่กด ไม่ใช่ให้ไปเจอเอง
+    # สถิติ "ระบบตรวจผิด" (อัปเดต 1.33) — บันทึกเมื่อชีทบันทึกสำเร็จเท่านั้น · แค่วันที่ rule_id case รุ่นระบบ (false_alarm_log)
+    false_alarm_log.record(false_alarm_issues(report, false_alarms), APP_RELEASE or APP_VERSION)
     live = str(answer.get("script_version") or "")
     stale = bool(live and SHEET_SCRIPT_VERSION and live != SHEET_SCRIPT_VERSION)
     return {"ok": True, "tab": str(answer.get("tab") or ""), "row": answer.get("row"),

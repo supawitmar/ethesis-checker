@@ -46,15 +46,18 @@ SOURCE_DOCUMENTS = {
 }
 
 # ความหมายของแต่ละสี (อัปเดต 1.31.1 · เจ้าของยืนยันถ้อยคำไทย 15 ธ.ค. 2569 "Use these" — ห้ามแต่งเพิ่ม)
+# อัปเดต 1.33: ถ้อยคำสีแดงชุดใหม่ (ปุ่ม "ระบบตรวจผิด") เจ้าของอนุมัติ 17 ธ.ค. 2569 — สองบรรทัด (\n) หน้าเว็บแสดงการขึ้นบรรทัด
 # แสดงส่วนบนหน้ากฎ (/rules) และส่วนบนรายงานฝั่งเจ้าหน้าที่ ผ่าน templates/_zone_definitions.html ที่เดียว
 # ไม่เข้าการพิมพ์รายงาน ไม่เข้าข้อความสรุปถึงนักศึกษา และไม่เข้าชีท · ถ้อยคำต้องตรงพฤติกรรมของ Report.verdict /
 # summary_verdict / zone_counts / issues_to_fix / issues_pending — แก้พฤติกรรมเมื่อไหร่ต้องแก้ถ้อยคำนี้ด้วย
 ZONE_DEFINITIONS = (
     {"zone": "RED", "icon": "🔴", "label_th": "ไม่ผ่าน", "label_en": "Must fix",
-     "th": "ผิดชัดเจนตามประกาศ คู่มือ หรือข้อมูลอนุมัติ และระบบมั่นใจว่าผิด · "
-           "ผลรวมเป็น \"ไม่ผ่าน\" และอยู่ในข้อความสรุปถึงนักศึกษาเสมอ",
-     "en": "Clearly wrong under the announcement, the manual or the approved data, and the system is sure "
-           "it is wrong · The overall result is \"Not passed\" and the item is always in the summary to the student"},
+     "th": "ผิดชัดเจนตามประกาศ คู่มือ หรือข้อมูลอนุมัติ ผลรวมเป็น \"ไม่ผ่าน\" และเข้าข้อความสรุปถึงนักศึกษา\n"
+           "ถ้าเจ้าหน้าที่ตรวจแล้วว่าระบบเข้าใจผิด ให้กด \"ระบบตรวจผิด\" ข้อนั้นจะไม่ถูกนับและไม่ลงชีต",
+     "en": "Clearly wrong under the announcement, the manual or the approved data. The overall result is "
+           "\"Not passed\" and the item goes into the summary to the student.\n"
+           "If staff check and find the system got it wrong, press \"False alarm\": the item is not counted "
+           "and does not go to the sheet."},
     {"zone": "ORANGE", "icon": "🟠", "label_th": "รอยืนยัน", "label_en": "Pending confirmation",
      "th": "อาจผิด แต่ระบบตัดสินเองไม่ได้ (เช่น อ่านตัวอักษรจากฟอนต์ไม่ออก) หรือผิดรูปแบบเล็กน้อยที่ให้เจ้าหน้าที่ตัดสิน · "
            "ผลรวมเป็น \"รอยืนยัน\" จนกว่าเจ้าหน้าที่จะกด และอยู่ในข้อความสรุปในกลุ่ม \"รอยืนยัน\" · "

@@ -13,9 +13,10 @@ import main
 from ethesis_rules import ZONE_DEFINITIONS
 
 # ถ้อยคำไทยตามที่เจ้าของยืนยัน — ห้ามแต่งเพิ่ม (แก้ต้องผ่านเจ้าของ)
+# สีแดงชุดใหม่ (ปุ่ม "ระบบตรวจผิด" อัปเดต 1.33) เจ้าของอนุมัติ 17 ธ.ค. 2569 — สองบรรทัด
 OWNER_TH = {
-    "RED": 'ผิดชัดเจนตามประกาศ คู่มือ หรือข้อมูลอนุมัติ และระบบมั่นใจว่าผิด · '
-           'ผลรวมเป็น "ไม่ผ่าน" และอยู่ในข้อความสรุปถึงนักศึกษาเสมอ',
+    "RED": 'ผิดชัดเจนตามประกาศ คู่มือ หรือข้อมูลอนุมัติ ผลรวมเป็น "ไม่ผ่าน" และเข้าข้อความสรุปถึงนักศึกษา\n'
+           'ถ้าเจ้าหน้าที่ตรวจแล้วว่าระบบเข้าใจผิด ให้กด "ระบบตรวจผิด" ข้อนั้นจะไม่ถูกนับและไม่ลงชีต',
     "ORANGE": 'อาจผิด แต่ระบบตัดสินเองไม่ได้ (เช่น อ่านตัวอักษรจากฟอนต์ไม่ออก) หรือผิดรูปแบบเล็กน้อยที่ให้เจ้าหน้าที่ตัดสิน · '
               'ผลรวมเป็น "รอยืนยัน" จนกว่าเจ้าหน้าที่จะกด และอยู่ในข้อความสรุปในกลุ่ม "รอยืนยัน" · '
               'กด "ไม่ผ่าน" = นับเป็นแดงและย้ายไปกลุ่ม "กรุณาแก้ไข" · กด "ผ่าน" = ข้อนั้นหายจากข้อความสรุปและผลรวม',
@@ -51,6 +52,11 @@ class Wording(unittest.TestCase):
         self.assertEqual(report["verdict"], "ไม่ผ่าน")                                # แดง = ไม่ผ่าน
         self.assertIn("ตัวอย่างสอง", checker.plain_summary(report))                   # แดงอยู่ในสรุปเสมอ
         self.assertNotIn("ตัวอย่างสี่", checker.plain_summary(report))                # เหลืองไม่เข้าสรุป
+        # กด "ระบบตรวจผิด" = ไม่ถูกนับและไม่ลงชีต (อัปเดต 1.33)
+        self.assertEqual(checker.zone_counts(report, false_alarms=["RED:0"])["RED"], 0)
+        self.assertNotIn("ตัวอย่างสอง", checker.plain_summary(report, false_alarms=["RED:0"]))
+        row = checker.sheet_row(report, false_alarms=["RED:0"])
+        self.assertEqual((row["pass_or_not"], row["details"], any(row["flags"].values())), (0, "", False))
         rep = checker.Report()
         rep.add("YELLOW", "front_matter", "หน้า 2", "พบตัวอย่างสาม", "ควรเป็นตัวอย่างสี่", "แก้", "FRONT.STRUCTURE")
         yellow = checker.check_result(rep)
@@ -87,6 +93,9 @@ class Pages(unittest.TestCase):
             self.assertIn(d["label_en"], block)
             self.assertIn(d["icon"], block)
         self.assertIn("@media print { .zone-defs { display:none !important; } }", page)
+        self.assertIn("white-space:pre-line", page)                                # \n ของสีแดงขึ้นบรรทัดใหม่
+        red = next(d for d in ZONE_DEFINITIONS if d["zone"] == "RED")
+        self.assertEqual((red["th"].count("\n"), red["en"].count("\n")), (1, 1))
 
     def test_rules_page(self):
         self.assert_definitions(self.client.get("/rules").text)
