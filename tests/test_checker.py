@@ -12341,38 +12341,43 @@ class Book4SummaryTitleAndEditTopic(unittest.TestCase):
                 f'ต้องตรงข้อมูลอนุมัติทุกตัวอักษร: "{self.TITLE}"', "แก้ชื่อเรื่องให้ตรงข้อมูลในระบบ", "FORM.APPROVED_MATCH")
 
     def test_one_wrong_point_is_named_on_the_first_line(self):
+        """อัปเดต 2.1 (เจ้าของ "ใช้แบบใหม่" 18 ธ.ค. 2569): ยกชื่อที่พิมพ์ในเล่ม แล้วจุดแก้บรรทัดละจุด"""
         rep = Report()
         self._add(rep, "RED", "หน้าลงนาม 1 (หน้า i)", self.ONE_POINT)
         text = checker_module.plain_summary(checker_module.check_result(rep))
-        self.assertIn('   ชื่อเรื่องไม่ตรงกันกับในระบบ ต้องแก้ "FOR" เป็น "OF"\n'
+        self.assertIn(f'   ชื่อเรื่องไม่ตรงกันกับในระบบ ในเล่มเขียนว่า: "{self.ONE_POINT["actual"]}"\n'
+                      '   - ต้องแก้ "FOR" เป็น "OF"\n'
                       f'   ต้องแก้ไขเป็น: "{self.TITLE}"', text)
         self.assertNotIn("ชื่อเรื่องที่ถูกต้อง", text)
-        self.assertNotIn(f'"{self.ONE_POINT["actual"]}"', text)      # ไม่ยกชื่อเรื่องเต็มที่ผิดกลับมา
 
-    def test_several_wrong_points_keep_the_plain_two_lines(self):
-        """เจ้าของ 11 พ.ย. 2569: "ถ้ามันผิดหลายจุดในชื่อเรื่องก็ไม่ต้องบอก ใช้แบบเดิม" — มากกว่า 2 จุด"""
+    def test_three_wrong_points_are_one_line_each(self):
+        """เจ้าของ 11 พ.ย. 2569 บอกไม่เกิน 2 จุด · อัปเดต 2.1 ไม่เกิน 3 จุด บรรทัดละจุด"""
         rep = Report()
         self._add(rep, "RED", "หน้าลงนาม 1 (หน้า i)", self.WRONG)
-        self.assertGreater(len(rep.zones["RED"][0]["fix_steps"]), checker_module.TITLE_FIX_POINTS_MAX)
+        self.assertEqual(len(rep.zones["RED"][0]["fix_steps"]), checker_module.TITLE_FIX_POINTS_MAX)
         text = checker_module.plain_summary(checker_module.check_result(rep))
-        self.assertIn(f'   ชื่อเรื่องไม่ตรงกันกับในระบบ\n   ต้องแก้ไขเป็น: "{self.TITLE}"', text)
-        self.assertNotIn('"FOR"', text)
+        self.assertIn(f'   ชื่อเรื่องไม่ตรงกันกับในระบบ ในเล่มเขียนว่า: "{self.WRONG["actual"]}"\n'
+                      '   - ต้องแก้ "FOR" เป็น "OF"\n'
+                      '   - ต้องแก้ "PLASMODIUM" เป็น "Plasmodium"\n'
+                      '   - ต้องแก้ "ANOPHELES" เป็น "Anopheles"\n'
+                      f'   ต้องแก้ไขเป็น: "{self.TITLE}"', text)
 
     def test_a_title_that_cannot_be_pointed_at_is_the_lead_alone(self):
-        """ควบคุมเชิงลบ — ไม่มีจุดให้ชี้ บรรทัดแรกไม่มีท่อน "ต้อง..." ห้อยท้าย"""
-        issue = {"title_differs": True, "title_lead": "x"}
+        """ควบคุมเชิงลบ — ไม่มีจุดให้ชี้ = บรรทัด "ต่างกันหลายจุด" (อัปเดต 2.1) · ยกชื่อในเล่มไม่ได้ = ประโยคนำอย่างเดียว"""
+        found = 'ชื่อเรื่องไม่ตรงกับข้อมูลในระบบ: "ก ค"'
+        issue = {"title_differs": True, "title_lead": "x", "found": found}
+        many = checker_module.TITLE_MANY_POINTS_LINE
         self.assertEqual(checker_module._title_summary_lines(issue, [], "ก ข"),
-                         ["ชื่อเรื่องไม่ตรงกันกับในระบบ", 'ต้องแก้ไขเป็น: "ก ข"'])
-        self.assertEqual(checker_module._title_summary_lines(issue, ['ให้แก้ "ก" เป็น "ข"'], "ข ค")[0],
-                         'ชื่อเรื่องไม่ตรงกันกับในระบบ ต้องแก้ "ก" เป็น "ข"')
-        # ไม่เกิน 2 จุดบอก (เจ้าของ "ตามที่แนะนำ" 11 พ.ย. 2569) · 3 จุดไม่บอก
-        self.assertEqual(checker_module._title_summary_lines(issue, ['ให้แก้ "ก" เป็น "ข"', 'ให้ลบ "ง" ออก'], "ข ค")[0],
-                         'ชื่อเรื่องไม่ตรงกันกับในระบบ ต้องแก้ "ก" เป็น "ข" และลบ "ง" ออก')
-        self.assertEqual(checker_module._title_summary_lines(issue, ['ให้แก้ "ก" เป็น "ข"', 'ให้แก้ "ค" เป็น "ง"'], "ข ง")[0],
-                         'ชื่อเรื่องไม่ตรงกันกับในระบบ ต้องแก้ "ก" เป็น "ข" และ "ค" เป็น "ง"')
-        self.assertEqual(checker_module._title_summary_lines(
-            issue, ['ให้แก้ "ก" เป็น "ข"', 'ให้แก้ "ค" เป็น "ง"', 'ให้ลบ "จ" ออก'], "ข ง")[0],
-            "ชื่อเรื่องไม่ตรงกันกับในระบบ")
+                         ['ชื่อเรื่องไม่ตรงกันกับในระบบ ในเล่มเขียนว่า: "ก ค"', many, 'ต้องแก้ไขเป็น: "ก ข"'])
+        self.assertEqual(checker_module._title_summary_lines({"title_differs": True, "title_lead": "x"}, [], "ก ข"),
+                         ["ชื่อเรื่องไม่ตรงกันกับในระบบ", many, 'ต้องแก้ไขเป็น: "ก ข"'])
+        steps = ['ให้แก้ "ก" เป็น "ข"', 'ให้แก้ "ค" เป็น "ง"', 'ให้ลบ "จ" ออก', 'ให้เติม "ฉ" หลัง "ช"']
+        title = "ขงซฌญฎฏฐฑฒณดตถทธนบปผฝ"
+        for count in (1, 2, 3):
+            with self.subTest(points=count):
+                lines = checker_module._title_summary_lines(issue, steps[:count], title)
+                self.assertEqual(lines[1:-1], ["- ต้อง" + step[len("ให้"):] for step in steps[:count]])
+        self.assertEqual(checker_module._title_summary_lines(issue, steps, title)[1], many)
 
     def test_the_card_still_shows_the_fix_points(self):
         rep = Report()
@@ -12942,7 +12947,8 @@ class SpacingOnlyIsNotATitlePoint(unittest.TestCase):
 
     def test_summary_and_card_name_only_the_real_point(self):
         card, text = self._summary(self.BOOK)
-        self.assertIn('ชื่อเรื่องไม่ตรงกันกับในระบบ ต้องแก้ "SEA" เป็น "ASEAN"' + NEWLINE, text)
+        self.assertIn(f'ชื่อเรื่องไม่ตรงกันกับในระบบ ในเล่มเขียนว่า: "{self.BOOK}"' + NEWLINE
+                      + '   - ต้องแก้ "SEA" เป็น "ASEAN"' + NEWLINE, text)
         self.assertIn(f'ต้องแก้ไขเป็น: "{self.SYSTEM}"', text)        # ค่าจากระบบตามเดิม
         self.assertNotIn("เว้นวรรค", text)
         self.assertNotIn('ต่างที่ "CLIENT', card)
@@ -12951,7 +12957,7 @@ class SpacingOnlyIsNotATitlePoint(unittest.TestCase):
     def test_the_space_does_not_use_up_the_two_points(self):
         book = self.BOOK.replace("SAMPLE", "SAMPEL")
         _card, text = self._summary(book)
-        self.assertIn('ต้องแก้ "SAMPEL" เป็น "SAMPLE" และ "SEA" เป็น "ASEAN"', text)
+        self.assertIn('   - ต้องแก้ "SAMPEL" เป็น "SAMPLE"' + NEWLINE + '   - ต้องแก้ "SEA" เป็น "ASEAN"', text)
     # ช่องว่างเกินระหว่างไทย-ไทยยังบอกเหมือนเดิม: test_diff_steps.ARealExtraSpaceIsNamed
 
 
@@ -17023,7 +17029,8 @@ class Update1254TitleExtraSpacesAreNotReported(unittest.TestCase):
         self.assertEqual('มี "สนุก" เกินมา', card["diff_tail"])
         self.assertNotIn("ช่องว่าง", str(card["found"]))
         text = checker_module.plain_summary(checker_module.check_result(rep))
-        self.assertIn('   ชื่อเรื่องไม่ตรงกันกับในระบบ ต้องลบ "สนุก" ออก\n'
+        self.assertIn(f'   ชื่อเรื่องไม่ตรงกันกับในระบบ ในเล่มเขียนว่า: "{printed}"\n'
+                      '   - ต้องลบ "สนุก" ออก\n'
                       f'   ต้องแก้ไขเป็น: "{self.TITLE}"', text)
         self.assertNotIn("ช่องว่าง", text)
 
@@ -18124,4 +18131,147 @@ class Update203HeaderPageLettersFromGlyphCodes(unittest.TestCase):
         with mock.patch.object(checker_module, "_sig_words", side_effect=AssertionError("read again")):
             self.assertEqual(self._extra(("ก",)), (["ก"], ""))
             self.assertEqual(self._extra(("1", "2")), (["12"], "12"))
+
+
+class Update21TitleSummaryQuotesTheBookAndListsPoints(unittest.TestCase):
+    """อัปเดต 2.1 (เจ้าของเลือก "ใช้แบบใหม่" 18 ธ.ค. 2569 ทั้งชื่อไทยและอังกฤษ): ข้อชื่อเรื่องไม่ตรงในข้อความสรุปยกชื่อที่พิมพ์
+    ในเล่ม แล้วไล่จุดแก้บรรทัดละจุด (ไม่เกิน 3) หรือบอก "ต่างกันหลายจุด" · การ์ดใช้การตัดสินเดียวกัน · ชื่อเรื่องสมมุติทั้งหมด"""
+
+    EN = "EFFECTS OF MUSIC ON SLEEP QUALITY OF NURSING STUDENTS AT A HOSPITAL"
+    TH = "ผลของดนตรีบำบัดต่อคุณภาพการนอนของนักศึกษาพยาบาลชั้นปีที่สองในโรงพยาบาลรัฐแห่งหนึ่ง"
+    MANY = checker_module.TITLE_MANY_POINTS_LINE
+
+    def _run(self, printed, expected, label="ชื่อเรื่อง", where="หน้าปก"):
+        compared = checker_module.compare_values(printed, expected, "title")
+        found = checker_module.title_mismatch_detail(label, compared, expected)
+        rep = Report()
+        rep.add("RED", "front_matter", where, found, f'ต้องตรงข้อมูลอนุมัติทุกตัวอักษร: "{expected}"',
+                "แก้ชื่อเรื่องให้ตรงข้อมูลในระบบ", "FORM.APPROVED_MATCH")
+        issue = rep.zones["RED"][0]
+        lines = [line.strip() for line in checker_module._summary_sentence(issue, skip_location=True).split("\n")]
+        return issue, lines, compared
+
+    def _points(self, lines):
+        return [line for line in lines if line.startswith("- ")]
+
+    def test_english_one_point(self):
+        printed = self.EN.replace("EFFECTS", "EFFECT")
+        issue, lines, _ = self._run(printed, self.EN)
+        self.assertEqual(lines, [f'ชื่อเรื่องไม่ตรงกันกับในระบบ ในเล่มเขียนว่า: "{printed}"',
+                                 '- ต้องแก้ "EFFECT" เป็น "EFFECTS"', f'ต้องแก้ไขเป็น: "{self.EN}"'])
+        self.assertTrue(issue["found"].endswith('ต่างที่ "EFFECT" ต้องเป็น "EFFECTS"'))
+
+    def test_english_three_points(self):
+        printed = "EFFECT OF MUSIC IN SLEEP QUALITY OF THE NURSING STUDENTS AT A HOSPITAL"
+        issue, lines, _ = self._run(printed, self.EN)
+        self.assertEqual(self._points(lines), ['- ต้องแก้ "EFFECT" เป็น "EFFECTS"', '- ต้องแก้ "IN" เป็น "ON"',
+                                               '- ต้องลบ "THE" ออก'])
+        self.assertEqual(checker_module._diff_part_count(issue["diff_tail"]), 3)
+
+    def test_english_four_or_more_points_say_many(self):
+        for printed in ("EFFECT OF MUSIC IN SLEEP QUALITY OF THE NURSING STUDENT AT A HOSPITAL",
+                        "EFFECT OF THE MUSIC IN SLEEP QUALITIES OF THE NURSE STUDENT AT HOSPITAL"):
+            with self.subTest(printed=printed):
+                issue, lines, _ = self._run(printed, self.EN)
+                self.assertEqual(lines, [f'ชื่อเรื่องไม่ตรงกันกับในระบบ ในเล่มเขียนว่า: "{printed}"', self.MANY,
+                                         f'ต้องแก้ไขเป็น: "{self.EN}"'])
+                self.assertEqual(issue["found"], f'ชื่อเรื่องไม่ตรงกับข้อมูลในระบบ: "{printed}" ต่างกันหลายจุด')
+                self.assertEqual((issue["diff_tail"], issue["fix_steps"]), ("", []))
+
+    def test_a_fix_that_covers_the_whole_title_is_not_a_point(self):
+        # คำต่างกันมากจนเทียบระดับคำไม่ได้ → เทียบระดับตัวอักษร ได้คำสั่งแก้ก้อนเดียวทั้งเรื่อง
+        printed = "EFFECT OF THE MUSIC IN SLEEP QUALITIES OF THE NURSE STUDENT"
+        expected = "EFFECTS OF MUSIC ON SLEEP QUALITY OF NURSING STUDENTS"
+        analysis = checker_module.analyze_diff(printed, expected, case=True, words=True)
+        self.assertEqual(analysis.steps, (f'ให้แก้ "{printed}" เป็น "{expected}"',))
+        self.assertFalse(checker_module.title_fix_points(analysis.text, analysis.steps, printed, expected))
+        issue, lines, _ = self._run(printed, expected)
+        self.assertEqual(lines[1], self.MANY)
+        self.assertTrue(issue["found"].endswith(" ต่างกันหลายจุด"))
+        self.assertNotIn('ขาด "S"', issue["found"])
+
+    def test_thai_one_and_three_points(self):
+        printed = self.TH.replace("การนอน", "การนอนหลับ")
+        _issue, lines, _ = self._run(printed, self.TH)
+        self.assertEqual(lines, [f'ชื่อเรื่องไม่ตรงกันกับในระบบ ในเล่มเขียนว่า: "{printed}"',
+                                 '- ต้องลบ "หลับ" ออก', f'ต้องแก้ไขเป็น: "{self.TH}"'])
+        printed = "ผลของดนตรีบำบัดต่อคุณภาพการนอนหลับของนักศึกษาพยาบาลชั้นปีที่หนึ่งในโรงพยาบาลรัฐ"
+        issue, lines, _ = self._run(printed, self.TH)
+        self.assertEqual(len(self._points(lines)), 3)
+        self.assertEqual(self._points(lines)[0], '- ต้องลบ "หลับ" ออก')
+        self.assertIn('มี "หลับ" เกินมา', issue["found"])
+
+    def test_thai_far_apart_but_still_found_says_many_on_both(self):
+        # คล้าย 0.4–0.8: เดิมการ์ดยกชื่อมาแต่ไม่บอกอะไร ข้อความสรุปเหลือแค่ประโยคนำ
+        printed = "ผลของเพลงไทยต่อคุณภาพการพักผ่อนของนิสิตพยาบาลชายในโรงพยาบาลเอกชน"
+        issue, lines, compared = self._run(printed, self.TH)
+        self.assertTrue(0.4 <= compared["score"] < 0.8, compared["score"])
+        self.assertEqual(issue["found"], f'ชื่อเรื่องไม่ตรงกับข้อมูลในระบบ: "{printed}" ต่างกันหลายจุด')
+        self.assertEqual(lines[1], self.MANY)
+
+    def test_thai_four_points_say_many(self):
+        printed = "ผลของเพลงบำบัดต่อคุณภาพการนอนหลับของนักศึกษาพยาบาลชั้นปีที่หนึ่งในโรงพยาบาลรัฐ"
+        issue, lines, compared = self._run(printed, self.TH)
+        self.assertGreaterEqual(compared["score"], 0.8)
+        self.assertEqual(lines[1], self.MANY)
+        self.assertTrue(issue["found"].endswith(" ต่างกันหลายจุด"))
+
+    def test_not_found_is_unchanged(self):
+        issue, lines, _ = self._run("ภาควิชาตัวอย่าง คณะตัวอย่าง มหาวิทยาลัยตัวอย่าง พ.ศ. 2569", self.TH)
+        self.assertEqual(issue["found"], "ไม่พบชื่อเรื่องที่ตรงกับข้อมูลในระบบบนหน้านี้")
+        self.assertEqual(lines, ["ชื่อเรื่องไม่ตรงกับข้อมูลในระบบ", f'ชื่อเรื่องที่ถูกต้อง: "{self.TH}"'])
+
+    def test_the_second_language_title_uses_the_same_layout(self):
+        printed = self.EN.replace("EFFECTS", "EFFECT")
+        issue, lines, _ = self._run(printed, self.EN, label="ชื่อเรื่องภาษาอังกฤษในรูปเล่ม ",
+                                    where="บทคัดย่อภาษาอังกฤษ (หน้า ง)")
+        self.assertEqual(lines[0], f'ชื่อเรื่องไม่ตรงกันกับในระบบ ในเล่มเขียนว่า: "{printed}"')
+        printed = "EFFECT OF MUSIC IN SLEEP QUALITY OF THE NURSING STUDENT AT A HOSPITAL"
+        issue, lines, _ = self._run(printed, self.EN, label="ชื่อเรื่องภาษาอังกฤษในรูปเล่ม ")
+        self.assertEqual(issue["found"],
+                         f'ชื่อเรื่องภาษาอังกฤษในรูปเล่ม ไม่ตรงกับข้อมูลในระบบ: "{printed}" ต่างกันหลายจุด')
+        self.assertEqual(lines[1], self.MANY)
+
+    def test_colour_and_rule_do_not_change(self):
+        for printed in (self.EN.replace("EFFECTS", "EFFECT"),
+                        "EFFECT OF MUSIC IN SLEEP QUALITY OF THE NURSING STUDENT AT A HOSPITAL"):
+            with self.subTest(printed=printed):
+                issue, _lines, _ = self._run(printed, self.EN)
+                self.assertEqual((issue["rule_id"], issue["title_differs"]), ("FORM.APPROVED_MATCH", True))
+        # ต่างเฉพาะวรรณยุกต์ (marks_only) ยังคงค่าเดิมเมื่อกลายเป็น "ต่างกันหลายจุด"
+        compared = {"status": "mismatch", "actual": "ก ข ค", "score": 0.6, "marks_only": True}
+        found = checker_module.title_mismatch_detail("ชื่อเรื่อง", compared, "ก ข ง")
+        self.assertTrue(found.endswith(" ต่างกันหลายจุด"))
+        self.assertTrue(found.marks_only)        # ค่าเดิมของกิ่งนี้ (คล้ายไม่ถึง 0.8 = ใช้ค่าของการเทียบ) — สีจึงเหมือนเดิม
+
+    def test_the_edit_topic_paragraph_still_follows(self):
+        rep = Report()
+        printed = "EFFECT OF MUSIC IN SLEEP QUALITY OF THE NURSING STUDENT AT A HOSPITAL"
+        compared = checker_module.compare_values(printed, self.EN, "title")
+        rep.add("RED", "front_matter", "หน้าปก", checker_module.title_mismatch_detail("ชื่อเรื่อง", compared, self.EN),
+                f'ต้องตรงข้อมูลอนุมัติทุกตัวอักษร: "{self.EN}"', "แก้ชื่อเรื่องให้ตรงข้อมูลในระบบ", "FORM.APPROVED_MATCH")
+        text = checker_module.plain_summary(checker_module.check_result(rep))
+        self.assertIn("\n\n" + checker_module.TITLE_EDIT_TOPIC_LINE, text)
+        self.assertIn("1. ชื่อเรื่องไม่ตรงกันกับในระบบ ในเล่มเขียนว่า:", text)
+
+    def test_every_new_line_has_an_english_translation(self):
+        import tools.check_i18n as i18n
+        _block, pairs = i18n.load_tr()
+        cases = {
+            'ชื่อเรื่องไม่ตรงกันกับในระบบ ในเล่มเขียนว่า: "A B"': 'The title does not match the system record. The document reads: "A B"',
+            '- ต้องแก้ "A" เป็น "B"': '- Must change "A" to "B"',
+            '- ต้องลบ "ก" ออก': '- Must delete "ก"',
+            '- ต้องเติม "ก" หลัง "ข"': '- Must add "ก" after "ข"',
+            '- ต้องแก้ "ก" ที่อยู่หลัง "ข" เป็น "ค"': '- Must change "ก" that follows "ข" to "ค"',
+            self.MANY: 'It differs in several places; please correct the whole title to match the one below',
+            'ชื่อเรื่องไม่ตรงกับข้อมูลในระบบ: "ก ข" ต่างกันหลายจุด':
+                'The thesis title does not match the approved data: "ก ข" (differs in several places)',
+            'ชื่อเรื่องภาษาอังกฤษในรูปเล่ม ไม่ตรงกับข้อมูลในระบบ: "A" ต่างกันหลายจุด':
+                'The English title in the document does not match the system record: "A" (differs in several places)',
+            'ชื่อเรื่องภาษาไทยในรูปเล่ม ไม่ตรงกับข้อมูลในระบบ: "ก" ต่างกันหลายจุด':
+                'The Thai title in the document does not match the system record: "ก" (differs in several places)',
+        }
+        for thai, english in cases.items():
+            with self.subTest(thai=thai):
+                self.assertEqual(i18n.tr_en(thai, pairs), english)
 

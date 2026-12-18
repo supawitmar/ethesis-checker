@@ -653,19 +653,23 @@ class TheSummaryLayout(unittest.TestCase):
     def test_a_title_is_the_fix_points_then_the_correct_title(self):
         lines = _summary_of(self._title_issue()).splitlines()
         at = next(i for i, line in enumerate(lines) if line.startswith("1. "))
-        self.assertEqual(lines[at:at + 3], [
+        wrong = self._title_issue()[3].split('"')[1]
+        # อัปเดต 2.1 (เจ้าของ "ใช้แบบใหม่" 18 ธ.ค. 2569): ยกชื่อที่พิมพ์ในเล่ม · จุดแก้บรรทัดละจุด · ชื่อที่ถูกต้อง
+        self.assertEqual(lines[at:at + 4], [
             "1. บทคัดย่อภาษาไทย (หน้า vi)",
-            '   ชื่อเรื่องไม่ตรงกันกับในระบบ ต้องลบ "การ" ที่อยู่หลัง "' + TECH + '" ออก',
+            f'   ชื่อเรื่องไม่ตรงกันกับในระบบ ในเล่มเขียนว่า: "{wrong}"',
+            '   - ต้องลบ "การ" ที่อยู่หลัง "' + TECH + '" ออก',
             f'   ต้องแก้ไขเป็น: "{APPROVED_TITLE}"'])
-        # 11 พ.ย. 2569: จุดที่ต้องแก้กลับมาต่อท้ายบรรทัดแรก · บรรทัด "หากประสงค์ ... edit topic" เป็นย่อหน้าแยกท้ายรายการ
-        self.assertTrue(at + 3 == len(lines) or not lines[at + 3].startswith("   "), lines[at + 3:])
+        # บรรทัด "หากประสงค์ ... edit topic" เป็นย่อหน้าแยกท้ายรายการ
+        self.assertTrue(at + 4 == len(lines) or not lines[at + 4].startswith("   "), lines[at + 4:])
         self.assertIn("\n\n" + checker_module.TITLE_EDIT_TOPIC_LINE, "\n".join(lines))
 
-    def test_a_title_does_not_quote_the_wrong_title_back(self):
+    def test_a_title_quotes_the_title_as_printed(self):
+        """เดิม (1.7) ไม่ยกชื่อเรื่องที่ผิดกลับมา · อัปเดต 2.1 เจ้าของเลือกแบบการ์ด (ยกชื่อที่พิมพ์ในเล่มให้ดู)"""
         issue = self._title_issue()
-        wrong = issue[3].split('"')[1]                     # ชื่อเรื่องตามที่เล่มพิมพ์ (บนการ์ดยังมีครบ)
+        wrong = issue[3].split('"')[1]                     # ชื่อเรื่องตามที่เล่มพิมพ์
         self.assertNotEqual(wrong, APPROVED_TITLE)
-        self.assertNotIn(f'"{wrong}"', _summary_of(issue))
+        self.assertIn(f'ในเล่มเขียนว่า: "{wrong}"', _summary_of(issue))
 
     def test_a_title_that_cannot_be_pointed_at_is_the_lead_alone(self):
         compared = {"status": "mismatch", "score": 0.3, "actual": "ชื่อเรื่องอื่นที่ไม่ใกล้เคียงเลย"}
@@ -732,7 +736,7 @@ class TheSummaryLayout(unittest.TestCase):
         text = _summary_of(issue)
         # ช่องว่างเกินในชื่อเรื่องไม่ใช่จุดที่ต้องแก้แล้ว (อัปเดต 1.25.4 เจ้าของ 4 ธ.ค. 2569) — เดิมสองจุด
         # 'ต้องลบ "การ" ... และลบช่องว่างระหว่าง "ในระบบ" กับ "บริหาร"' ตอนนี้เหลือจุดคำเกินจุดเดียว
-        self.assertIn('   ชื่อเรื่องไม่ตรงกันกับในระบบ ต้องลบ "การ" ที่อยู่หลัง "' + TECH + '" ออก\n'
+        self.assertIn('   - ต้องลบ "การ" ที่อยู่หลัง "' + TECH + '" ออก\n'
                       f'   ต้องแก้ไขเป็น: "{APPROVED_TITLE}"', text)
         self.assertNotIn("ช่องว่าง", text)
 

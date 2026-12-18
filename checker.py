@@ -7606,8 +7606,49 @@ TITLE_EDIT_TOPIC_LINE = ('หากประสงค์ใช้ชื่อห
 
 TITLE_DIFFERS_LINE = "ชื่อเรื่องไม่ตรงกันกับในระบบ"
 # 1.8.10 บอกเฉพาะผิดจุดเดียว · เล่มที่ 5 ผิด 2 จุดเลยไม่บอก เจ้าของถาม "ควรบอกไหม" หัวหน้าทีมแนะนำไม่เกิน 2 จุด
-# เจ้าของตอบ "ตามที่แนะนำ" (11 พ.ย. 2569)
-TITLE_FIX_POINTS_MAX = 2
+# เจ้าของตอบ "ตามที่แนะนำ" (11 พ.ย. 2569) · อัปเดต 2.1 (เจ้าของเลือก "ใช้แบบใหม่" 18 ธ.ค. 2569) ไล่ได้ถึง 3 จุด บรรทัดละจุด
+TITLE_FIX_POINTS_MAX = 3
+# ผิดเกิน 3 จุด ชี้จุดไม่ได้ หรือจุดแก้คลุมเกือบทั้งชื่อ (อัปเดต 2.1) — ข้อความสรุปใช้บรรทัดนี้แทนจุดแก้ · การ์ดต่อท้ายคำสั้น
+TITLE_MANY_POINTS_LINE = "ต่างกันหลายจุด กรุณาแก้ทั้งชื่อเรื่องให้ตรงกับด้านล่าง"
+TITLE_MANY_POINTS_CARD = "ต่างกันหลายจุด"
+# จุดแก้ที่ยกข้อความยาวตั้งแต่สัดส่วนนี้ของชื่อเรื่อง = แก้ทั้งเรื่อง ไม่ใช่ "จุด" (เดิมได้ 'ต้องแก้ "<ทั้งชื่อ>" เป็น "<ทั้งชื่อ>"')
+_TITLE_WHOLE_FIX = 0.6
+_QUOTED = re.compile(r'"([^"]*)"')
+
+
+def _diff_part_count(text):
+    """จำนวนท่อนจุดต่างบนการ์ด ("ต่างที่ … และ มี … เกินมา") — นับ " และ " ที่อยู่นอกเครื่องหมายคำพูด (ชื่อเรื่องมีคำว่า "และ" ได้)"""
+    if not text:
+        return 0
+    outside = _QUOTED.sub('""', text)
+    return outside.count(" และ ") + 1
+
+
+def title_fix_points(diff_tail, steps, printed, expected):
+    """ข้อชื่อเรื่องที่ไม่ตรง ไล่จุดแก้ทีละจุดได้ไหม (อัปเดต 2.1 เจ้าของเลือก "ใช้แบบใหม่" 18 ธ.ค. 2569 ทั้งชื่อไทยและอังกฤษ)
+
+    ได้เมื่อ: มีจุดแก้ 1 ถึง TITLE_FIX_POINTS_MAX จุด · ท่อนจุดต่างบนการ์ดไม่เกินเท่านั้น · ไม่มีจุดไหนยกข้อความยาวจนเกือบทั้งชื่อ
+    การ์ด (title_mismatch_detail) กับข้อความสรุป (_title_summary_lines) ใช้การตัดสินเดียวกันนี้ — ไม่ได้ = "ต่างกันหลายจุด"
+    """
+    steps = [step for step in (steps or ()) if step]
+    if not 0 < len(steps) <= TITLE_FIX_POINTS_MAX or _diff_part_count(diff_tail) > TITLE_FIX_POINTS_MAX:
+        return False
+    whole = _TITLE_WHOLE_FIX * max(len(printed or ""), len(expected or ""), 1)
+    return not any(len(quoted) >= whole for step in steps for quoted in _QUOTED.findall(step))
+
+
+_PRINTED_TITLE = re.compile(r'ไม่ตรงกับข้อมูลในระบบ: "(.*)"$', re.S)
+
+
+def _title_printed(issue):
+    """ชื่อเรื่องตามที่พิมพ์ในเล่มของข้อชื่อเรื่องไม่ตรง — ยกจากบรรทัด "ที่พบ" ของการ์ด ("" = ยกไม่ได้ เช่นเจ้าหน้าที่แก้ถ้อยคำ)"""
+    found = summary_tidy(issue.get("found"))
+    for tail in (summary_tidy(issue.get("diff_tail")), TITLE_MANY_POINTS_CARD):
+        if tail and found.endswith(" " + tail):
+            found = found[:-len(tail) - 1]
+            break
+    match = _PRINTED_TITLE.search(found)
+    return match.group(1) if match else ""
 
 
 def _title_summary_lines(issue, steps, value):
@@ -7627,10 +7668,19 @@ def _title_summary_lines(issue, steps, value):
     #   ต้องแก้ไขเป็น: "<ชื่อเรื่องเต็ม>"
     # บอกเมื่อผิดไม่เกิน TITLE_FIX_POINTS_MAX จุด — ผิดมากกว่านั้น (เจ้าของ 11 พ.ย. 2569 "ก็ไม่ต้องบอก ใช้แบบเดิม") หรือชี้จุดไม่ได้
     # (ต่างกันมาก) = บรรทัดแรกเหลือแค่ประโยคนำ · ข้อ "ไม่พบชื่อเรื่อง..." คงแบบเดิม
+    # อัปเดต 2.1 (เจ้าของเลือก "ใช้แบบใหม่" 18 ธ.ค. 2569 — การ์ดอ่านง่ายกว่าเพราะยกชื่อที่พิมพ์ในเล่มมาให้ดู):
+    #   ชื่อเรื่องไม่ตรงกันกับในระบบ ในเล่มเขียนว่า: "<ชื่อตามที่พิมพ์ในเล่ม>"
+    #   - ต้องแก้ "EFFECT" เป็น "EFFECTS"          (บรรทัดละจุด ไม่เกิน TITLE_FIX_POINTS_MAX จุด)
+    #   ต้องแก้ไขเป็น: "<ชื่อตามข้อมูลอนุมัติ>"
+    # ไล่จุดไม่ได้ (title_fix_points) = บรรทัด TITLE_MANY_POINTS_LINE แทนจุดแก้ · ต้นบรรทัดแรกคงเดิม (แดชบอร์ดแยกหมวดตามถ้อยคำนี้)
     if issue.get("title_differs"):
-        return [f"{TITLE_DIFFERS_LINE} {_joined_fix(steps)}" if 0 < len(steps) <= TITLE_FIX_POINTS_MAX
-                else TITLE_DIFFERS_LINE,
-                f'ต้องแก้ไขเป็น: "{value}"']
+        printed = _title_printed(issue)
+        lines = [f'{TITLE_DIFFERS_LINE} ในเล่มเขียนว่า: "{printed}"' if printed else TITLE_DIFFERS_LINE]
+        if title_fix_points(issue.get("diff_tail"), steps, printed, value):
+            lines += [f"- {_joined_fix([step])}" for step in steps if step]
+        else:
+            lines.append(TITLE_MANY_POINTS_LINE)
+        return lines + [f'ต้องแก้ไขเป็น: "{value}"']
     lead = issue["title_lead"]
     return [f"{lead} {_joined_fix(steps)}" if steps else lead,
             f'ชื่อเรื่องที่ถูกต้อง: "{value}"']
@@ -10343,6 +10393,12 @@ def title_mismatch_detail(label, compared, expected=''):
         found = found_with_diff(detail, analysis)
     else:
         found = DetailText(detail, marks_only=compared.get('marks_only', False))
+    # ไล่จุดไม่ได้ (ผิดเกิน 3 จุด / คล้ายไม่ถึง _TITLE_DIFF_SCORE / จุดแก้คลุมเกือบทั้งชื่อ) — บอก "ต่างกันหลายจุด" แทนเศษตัวอักษร
+    # ใช้การตัดสินเดียวกับข้อความสรุป (title_fix_points อัปเดต 2.1) · สีไม่เปลี่ยน: marks_only คงค่าเดิม · "ไม่พบชื่อเรื่อง" คงเดิม
+    if not detail.startswith('ไม่พบ') and not title_fix_points(
+            found.diff_tail, found.fix_steps, compared['actual'], expected):
+        found = DetailText(f'{label}ไม่ตรงกับข้อมูลในระบบ: "{compared["actual"]}" {TITLE_MANY_POINTS_CARD}',
+                           marks_only=found.marks_only)
     # ข้อความสรุปไม่ยกชื่อเรื่องเต็มที่ผิด (นักศึกษามีอยู่ในเล่มแล้ว) — ขึ้นด้วยประโยคนี้ต่อด้วยจุดที่ต้องแก้
     # แล้วตามด้วยชื่อเรื่องที่ถูกต้อง (อัปเดต 1.7 เจ้าของยืนยัน 27 ต.ค. 2569 ดู _title_summary_lines)
     found.title_lead = f'{label}ไม่ตรงกับข้อมูลในระบบ'

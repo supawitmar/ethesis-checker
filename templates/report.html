@@ -1936,6 +1936,15 @@ var TR = [
   // จุดที่ต้องแก้ต่อท้าย (เจ้าของ 11 พ.ย. 2569) — ท่อนหลัง "ต้อง" แปลต่อด้วยกฎรายการคำสั่งเหมือนประโยคนำแบบเดิม
   [/^ชื่อเรื่องไม่ตรงกันกับในระบบ ต้อง(.+)$/g, 'The title does not match the system record: $1'],
   [/^ต้องแก้ไขเป็น: ("[^"]*")$/g, 'Change it to: $1'],
+  // อัปเดต 2.1 (เจ้าของเลือก "ใช้แบบใหม่" 18 ธ.ค. 2569): ยกชื่อที่พิมพ์ในเล่ม + จุดแก้บรรทัดละจุด "- ต้อง…" หรือ "ต่างกันหลายจุด"
+  // ท่อนหลัง "- ต้อง" แปลต่อด้วยกฎคำสั่งเดี่ยว (แก้/ลบ/เติม) ข้างบน · การ์ดต่อท้าย "ต่างกันหลายจุด" แทนเศษตัวอักษร
+  [/^ชื่อเรื่องไม่ตรงกันกับในระบบ ในเล่มเขียนว่า: ("[^"]*")$/g, 'The title does not match the system record. The document reads: $1'],
+  [/^- ต้อง((?:แก้|ลบ|เติม).+)$/g, '- Must $1'],
+  [/^ต่างกันหลายจุด กรุณาแก้ทั้งชื่อเรื่องให้ตรงกับด้านล่าง$/g, 'It differs in several places; please correct the whole title to match the one below'],
+  [/^ชื่อเรื่องไม่ตรงกับข้อมูลในระบบ: ("[^"]*") ต่างกันหลายจุด$/g, 'The thesis title does not match the approved data: $1 (differs in several places)'],
+  [/^ชื่อเรื่องภาษาไทยในรูปเล่ม ไม่ตรงกับข้อมูลในระบบ: ("[^"]*") ต่างกันหลายจุด$/g, 'The Thai title in the document does not match the system record: $1 (differs in several places)'],
+  [/^ชื่อเรื่องภาษาอังกฤษในรูปเล่ม ไม่ตรงกับข้อมูลในระบบ: ("[^"]*") ต่างกันหลายจุด$/g, 'The English title in the document does not match the system record: $1 (differs in several places)'],
+  [/^ต่างกันหลายจุด$/g, 'differs in several places'],
   [/^(\d+) หน้าไม่ได้พิมพ์เลขหน้าไว้ คือแผ่นที่ (.+?) ของไฟล์ และอีก (\d+) ช่วง$/g,
    '$1 page(s) carry no page number: sheet(s) $2 of the file and $3 more range(s)'],
   [/ และอีก (\d+) ช่วง/g, ' and $1 more range(s)'],
