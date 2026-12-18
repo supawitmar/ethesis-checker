@@ -17959,3 +17959,169 @@ class Update1321TocTailPage(unittest.TestCase):
         self.assertEqual(self._pages([self.FIRST, self.SECOND, self.TAIL, self.TABLES], stop=3), [0, 1, 2])
         self.assertNotIn(3, self._pages([self.FIRST, self.SECOND, self.TAIL, self.TABLES], stop=3))
 
+
+class Update202SarabunLowGlyphLabels(unittest.TestCase):
+    """อัปเดต 2.0.2 (เจ้าของ "ให้ทีมแก้" 18 ธ.ค. 2569): ฟอนต์ย่อย Type0 TH Sarabun New ที่ ToUnicode ใส่ป้ายผิดให้ glyph เลขต่ำ
+    (วงเล็บ จุด ตัวเลข) เป็นอักษรไทย — ถอดจากเลข glyph แทน · ข้อมูลสมมุติทั้งหมด ไม่ใช้ข้อความหรือฟอนต์จากเล่มจริง"""
+
+    FONT = "ABCDEF+THSarabunNew"
+
+    def setUp(self):
+        checker_module._OUTLINE_CODES_CACHE.clear()
+        self.addCleanup(checker_module._OUTLINE_CODES_CACHE.clear)
+
+    @staticmethod
+    def _spec(name, tag, subtype="Type0"):
+        from pdfminer.pdftypes import PDFStream
+        from pdfminer.psparser import LIT
+        return {"BaseFont": LIT(name), "Subtype": LIT(subtype), "ToUnicode": PDFStream({}, b"cmap" + tag)}
+
+    @staticmethod
+    def _manager(pairs_by_tag):
+        from types import SimpleNamespace
+
+        def get_font(_objid, spec):
+            tag = spec["ToUnicode"].get_data()[4:]
+            return SimpleNamespace(unicode_map=SimpleNamespace(cid2unichr=dict(pairs_by_tag.get(tag, {}))))
+        return SimpleNamespace(get_font=get_font)
+
+    def _codes(self, pairs, tag=b"1"):
+        return checker_module._sarabun_label_codes(self._spec(self.FONT, tag), self._manager({tag: pairs}))
+
+    def test_low_glyphs_follow_the_ascii_order_of_the_font(self):
+        glyph = checker_module._sarabun_low_glyph
+        self.assertEqual([glyph(n) for n in (1, 2, 9, 10, 14, 15, 16, 27, 95)], [" ", "!", "(", ")", "-", ".", "/", ":", "~"])
+        self.assertEqual("".join(glyph(n) for n in range(17, 27)), "0123456789")
+        self.assertEqual(glyph(34) + glyph(66), "Aa")
+        self.assertEqual(glyph(96), "\u0e33")
+        self.assertIsNone(glyph(0))
+        self.assertIsNone(glyph(97))
+
+    def test_thai_labels_on_low_glyphs_are_replaced_by_the_glyph(self):
+        codes = self._codes({9: "ธ", 10: "\u0e4c", 15: "อ", 17: "ไ", 18: "ด", 21: "บ"})
+        self.assertEqual(codes, {"ธ": "(", "\u0e4c": ")", "อ": ".", "ไ": "0", "ด": "1", "บ": "4"})
+
+    def test_mixed_labels_are_all_read_from_the_glyph(self):
+        # ป้ายผิดเป็นตัวเลข/ละตินปนไทยในตารางเดียวกัน — ป้ายที่บังเอิญตรงกับ glyph อยู่แล้วไม่ต้องแทน
+        self.assertEqual(self._codes({9: "ก", 24: "1", 25: ".", 26: "9", 36: "x"}), {"ก": "(", "1": "7", ".": "8", "x": "C"})
+
+    def test_a_label_used_by_two_glyphs_is_left_alone(self):
+        self.assertEqual(self._codes({9: "ก", 14: "\u0e48", 22: "\u0e48"}), {"ก": "("})
+
+    def test_tables_without_proof_are_left_alone(self):
+        self.assertEqual(self._codes({17: "0", 18: "1", 15: "."}), {})                # ป้ายถูก ไม่มีป้ายไทย
+        self.assertEqual(self._codes({15: "i"}, b"2"), {})                            # ป้ายผิดแต่ไม่ใช่อักษรไทย
+        self.assertEqual(self._codes({9: "ก", 214: "ก", 215: "ข"}, b"3"), {})        # มีรหัสอักษรไทยจริง (>= 100)
+        self.assertEqual(self._codes({96: "\u0e33", 99: "\u0e4e"}, b"4"), {})          # รูปสำรองของ ำ ๎ เป็นไทยจริง
+        self.assertEqual(self._codes({}, b"5"), {})
+
+    def _page(self, fonts, chars):
+        from types import SimpleNamespace
+        return SimpleNamespace(chars=chars, page_obj=SimpleNamespace(resources={"Font": fonts}), width=595, height=842,
+                               extract_text=lambda: "")
+
+    @staticmethod
+    def _chars(items, font, top=100):
+        out, x = [], 50.0
+        for text in items:
+            text = text if isinstance(text, str) else f"(cid:{text})"
+            out.append({"text": text, "fontname": font, "x0": x, "x1": x + 8, "top": top, "bottom": top + 14,
+                        "size": 16, "upright": True})
+            x += 8
+        return out
+
+    # "(กด) 14" — ( ) 1 4 มาจากป้ายผิด · ก ด ช่องว่าง เป็นรหัส glyph ไทยที่ไม่มี ToUnicode
+    LINE = ("ธ", 214, 233, "\u0e4c", 496, "ด", "บ")
+    WRONG = {9: "ธ", 10: "\u0e4c", 18: "ด", 21: "บ"}
+
+    def test_the_page_reads_brackets_and_digits(self):
+        from unittest import mock
+        fonts = {"F1": self._spec(self.FONT, b"a")}
+        page = self._page(fonts, self._chars(self.LINE, self.FONT))
+        with mock.patch("pdfminer.pdfinterp.PDFResourceManager", lambda: self._manager({b"a": self.WRONG})):
+            self.assertEqual(checker_module._page_text(page).strip(), "(กด) 14")
+            self.assertEqual(checker_module.font_damage_score(page, ""), 0)
+
+    def test_other_fonts_and_unproven_pages_are_untouched(self):
+        from unittest import mock
+        manager = lambda: self._manager({b"a": self.WRONG, b"b": self.WRONG, b"c": self.WRONG})
+        cases = (
+            ("ABCDEF+CordiaNew", "Type0"),             # ไม่ใช่ TH Sarabun New
+            ("ABCDEF+THSarabunNew", "TrueType"),       # ไม่ใช่ Type0
+        )
+        for name, subtype in cases:
+            with self.subTest(font=name, subtype=subtype):
+                checker_module._OUTLINE_CODES_CACHE.clear()
+                page = self._page({"F1": self._spec(name, b"b", subtype)}, self._chars(self.LINE, name))
+                with mock.patch("pdfminer.pdfinterp.PDFResourceManager", manager):
+                    self.assertEqual(checker_module._outline_glyph_codes(page), {})
+        # หน้าที่ไม่มีรหัส glyph ไทยของฟอนต์นี้เลย = พิสูจน์ไม่ได้ว่าใช้เลข glyph เดิม ไม่แตะ
+        page = self._page({"F1": self._spec(self.FONT, b"c")}, self._chars(("ธ", "ด", "บ", "\u0e4c"), self.FONT))
+        with mock.patch("pdfminer.pdfinterp.PDFResourceManager", manager):
+            self.assertEqual(checker_module._outline_glyph_codes(page), {})
+        # ชื่อฟอนต์ซ้ำสองตัวบนหน้าเดียว = แยกไม่ได้ ไม่แตะทั้งคู่
+        page = self._page({"F1": self._spec(self.FONT, b"a"), "F2": self._spec(self.FONT, b"b")},
+                          self._chars(self.LINE, self.FONT))
+        with mock.patch("pdfminer.pdfinterp.PDFResourceManager", manager):
+            self.assertEqual(checker_module._outline_glyph_codes(page), {})
+
+
+class Update203HeaderPageLettersFromGlyphCodes(unittest.TestCase):
+    """อัปเดต 2.0.3 (ต่อจาก 2.0.2 เจ้าของสั่ง "ให้ทีมแก้" 18 ธ.ค. 2569): เลขหน้าส่วนนำ ก ข ค ที่เป็นรหัส glyph ของ TH Sarabun New
+    ("(cid:214)") ต้องอ่านเป็นเลขหน้า ไม่ใช่ "ข้อความอื่นในหัวกระดาษ" · ข้อมูลสมมุติทั้งหมด"""
+
+    FONT = "ABCDEF+THSarabunNew"
+    BODY = (214, 233, 263, 496, 215, 252)                  # ก ด า ช่องว่าง ข ว — เนื้อความสมมุติ (รหัส glyph เดิม)
+    APPENDIX = (245, 263, 217, 241, 238, 252, 214)         # ภ า ค ผ น ว ก
+
+    @classmethod
+    def _page(cls, header, font=None):
+        import pdfplumber
+
+        def line(codes, top, font):
+            out, x = [], 300.0 if top < 100 else 72.0
+            for code in codes:
+                text = code if isinstance(code, str) else f"(cid:{code})"
+                out.append({"text": text, "fontname": font, "x0": x, "x1": x + 8, "top": top, "bottom": top + 14,
+                            "size": 16, "upright": True, "doctop": top, "non_stroking_color": (0,)})
+                x += 8 if code != 496 else 12
+            return out
+
+        chars = line(header, 50, font or cls.FONT) + line(cls.BODY, 300, cls.FONT) + line(cls.BODY, 330, cls.FONT)
+
+        class _Page:
+            width, height = 595, 842
+
+            def __init__(self):
+                self.chars = chars
+
+            def extract_words(self, **kwargs):
+                return pdfplumber.utils.extract_words(self.chars)
+        return _Page()
+
+    def _extra(self, header, font=None):
+        tokens = checker_module.header_tokens(self._page(header, font))
+        return tokens, checker_module.header_extra_text(None, front=True, tokens=tokens, front_style="thai")
+
+    def test_a_glyph_coded_page_letter_is_only_a_page_number(self):
+        for code, letter in ((214, "ก"), (215, "ข"), (217, "ค")):
+            with self.subTest(letter=letter):
+                self.assertEqual(self._extra((code,)), ([letter], ""))
+
+    def test_glyph_coded_running_heads_are_still_other_text(self):
+        tokens, extra = self._extra(self.APPENDIX + (496, 215))
+        self.assertEqual(tokens, ["ภาคผนวก", "ข"])
+        self.assertEqual(extra, "ภาคผนวก")
+
+    def test_codes_that_cannot_be_decoded_stay_other_text(self):
+        # ฟอนต์อื่นที่ไม่ใช่ TH Sarabun New — ถอดไม่ได้ ยังเป็นข้อความอื่นเหมือนเดิม
+        tokens, extra = self._extra((214,), font="ABCDEF+SomeOtherFont")
+        self.assertTrue(extra)
+        self.assertNotEqual(tokens, ["ก"])
+
+    def test_a_readable_header_is_not_read_again(self):
+        from unittest import mock
+        with mock.patch.object(checker_module, "_sig_words", side_effect=AssertionError("read again")):
+            self.assertEqual(self._extra(("ก",)), (["ก"], ""))
+            self.assertEqual(self._extra(("1", "2")), (["12"], "12"))
+

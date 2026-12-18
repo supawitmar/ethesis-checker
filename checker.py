@@ -481,16 +481,21 @@ _SARABUN_MIN_GLYPHS = 3
 _SARABUN_IN_TABLE = 0.9
 
 
-def _decode_sarabun_cids(chars):
-    """ถอดรหัส (cid:N) ของฟอนต์ย่อย TH Sarabun New ที่ไม่มี ToUnicode กลับเป็นอักษรไทย (อัปเดต 1.12.1)"""
+def _sarabun_glyph_fonts(chars):
+    """ชื่อฟอนต์ย่อย TH Sarabun New ที่ใช้เลข glyph เดิมของฟอนต์ต้นฉบับ — ตัดสินจากรหัส (cid:N) บนหน้า (เกณฑ์ของอัปเดต 1.12.1)"""
     ids_by_font = {}
     for c in chars:
         m = _CID_NUMBER.fullmatch(c.get('text') or '')
         if m:
             ids_by_font.setdefault(c.get('fontname') or '', []).append(int(m.group(1)))
-    fonts = {font for font, ids in ids_by_font.items()
-             if _SARABUN_NEW_FONT.search(font) and len(ids) >= _SARABUN_MIN_GLYPHS
-             and sum(i in _SARABUN_NEW_GLYPHS for i in ids) >= _SARABUN_IN_TABLE * len(ids)}
+    return {font for font, ids in ids_by_font.items()
+            if _SARABUN_NEW_FONT.search(font) and len(ids) >= _SARABUN_MIN_GLYPHS
+            and sum(i in _SARABUN_NEW_GLYPHS for i in ids) >= _SARABUN_IN_TABLE * len(ids)}
+
+
+def _decode_sarabun_cids(chars):
+    """ถอดรหัส (cid:N) ของฟอนต์ย่อย TH Sarabun New ที่ไม่มี ToUnicode กลับเป็นอักษรไทย (อัปเดต 1.12.1)"""
+    fonts = _sarabun_glyph_fonts(chars)
     if not fonts:
         return chars
     out = []
@@ -903,6 +908,55 @@ _UNMAPPED_CODE = re.compile(r'[^\s\u0e00-\u0e7f]|\(cid:\d+\)')
 _OUTLINE_CODES_CACHE = {}   # (sha1 ฟอนต์, sha1 ToUnicode, Encoding) -> รหัสที่ถอดได้ ดู _outline_glyph_codes
 
 
+# ---- ตัวเลขและเครื่องหมายของ TH Sarabun New ที่ ToUnicode บอกเป็นอักษรไทย (อัปเดต 2.0.2 เจ้าของสั่ง "ให้ทีมแก้" 18 ธ.ค. 2569) ----
+# เล่มจริง: ฟอนต์ย่อย Type0 ของ TH Sarabun New (อักษรไทยไม่มี ToUnicode = รหัส (cid:N) ที่ _decode_sarabun_cids ถอดอยู่แล้ว) มีตาราง
+# ToUnicode เล็ก ๆ เฉพาะ glyph เลขต่ำ ซึ่งโปรแกรมที่สร้างไฟล์ใส่ค่าผิดเป็นอักษรไทย/ละตินอื่น ต่างกันทุกฟอนต์ย่อย
+# วงเล็บรอบชื่อสาขาจึงอ่านได้ "ม...ค" · ตัวเลขของวันที่/ปีกลายเป็นอักษรไทย · "ปร.ด." ได้ "ปรอดอ" แล้วแดงผิดหลายข้อ
+# glyph 1-95 ของ TH Sarabun New ทั้ง 4 แบบ (ปกติ หนา เอียง หนาเอียง) เรียงตามรหัส ASCII: glyph = รหัส − 31 (1 = ช่องว่างไม่ตัดคำ
+# 2 = "!" ... 9 = "(" 17-26 = "0"-"9" ... 95 = "~") · 96 / 99 = รูปสำรองของ ำ / ๎ (อยู่ใน _SARABUN_NEW_GLYPHS)
+# ยืนยันกับเล่มจริงแล้ว: รูปร่าง glyph ที่ฝังมาตรงกับ glyph เลขเดียวกันของฟอนต์ต้นฉบับครบทุกตัวที่มีป้าย (200/200)
+# ถอดเฉพาะเมื่อ (ก) ชื่อฟอนต์ TH Sarabun New และเป็น Type0 (ข) ใช้เลข glyph เดิม (_sarabun_glyph_fonts) (ค) ToUnicode มีเฉพาะรหัส
+# ต่ำกว่า 100 และมีอย่างน้อยหนึ่งตัวในช่วง 1-95 ที่บอกเป็นอักษรไทย (glyph ช่วงนี้ไม่มีอักษรไทยเลย = ป้ายผิดแน่นอน)
+# pdfminer ไม่บอกรหัสของอักขระที่มีป้ายแล้ว จึงย้อนจากป้ายในตารางของฟอนต์นั้น — ป้ายเดียวกันมาจากหลายรหัส = ไม่แตะ
+_SARABUN_LOW_GLYPH_END = 100
+
+
+def _sarabun_low_glyph(cid):
+    """อักขระจริงของ glyph เลขต่ำของ TH Sarabun New (None = ไม่ใช่ตัวอักษร เช่น .notdef / .null)"""
+    if cid == 1:
+        return ' '
+    if 2 <= cid <= 95:
+        return chr(cid + 31)
+    return _SARABUN_NEW_GLYPHS.get(cid)
+
+
+def _sarabun_label_codes(spec, manager):
+    """{ป้ายใน ToUnicode: อักขระจริง} ของฟอนต์ Type0 TH Sarabun New ที่ป้ายเลขต่ำผิด (ดูหัวข้อข้างบน) — ไม่เข้าเกณฑ์ = {}"""
+    from pdfminer.pdftypes import resolve1, stream_value
+    to_unicode = resolve1(spec.get('ToUnicode'))
+    if to_unicode is None:
+        return {}
+    cache_key = ('sarabun-low', hashlib.sha1(stream_value(to_unicode).get_data()).digest())
+    cached = _OUTLINE_CODES_CACHE.get(cache_key)
+    if cached is not None:
+        return dict(cached)
+    pairs = dict(getattr(getattr(manager.get_font(None, spec), 'unicode_map', None), 'cid2unichr', None) or {})
+    codes = {}
+    if (pairs and all(cid < _SARABUN_LOW_GLYPH_END for cid in pairs)
+            and any(1 <= cid <= 95 and _THAI_IN_FONT_TABLE.search(text or '') for cid, text in pairs.items())):
+        cids_of = {}
+        for cid, text in pairs.items():
+            cids_of.setdefault(text, []).append(cid)
+        for text, cids in cids_of.items():
+            char = _sarabun_low_glyph(cids[0]) if len(cids) == 1 else None
+            if char and char != text:
+                codes[text] = char
+    if len(_OUTLINE_CODES_CACHE) >= 512:
+        _OUTLINE_CODES_CACHE.clear()
+    _OUTLINE_CODES_CACHE[cache_key] = dict(codes)
+    return codes
+
+
 def _outline_glyph_codes(page):
     """{ชื่อฟอนต์: {ข้อความที่ pdfminer ส่งออก ("%" / "(cid:150)"): อักขระจริง}} ของหน้านี้ — ดูหัวข้อข้างบน
 
@@ -922,7 +976,9 @@ def _outline_glyph_codes(page):
     for c in chars:
         if _TYPE0_OUTLINE_FONT.search(c.get('fontname') or ''):
             type0_texts.setdefault(c.get('fontname'), set()).add(c.get('text') or '')
-    if not wanted and not type0_texts:
+    # TH Sarabun New ที่ป้ายเลขต่ำผิด (อัปเดต 2.0.2) — เฉพาะฟอนต์ที่ใช้เลข glyph เดิม และมีตัวที่ไม่ใช่รหัส (cid:N) บนหน้า
+    sarabun = {c.get('fontname') for c in chars if not _CID_GLYPH.fullmatch(c.get('text') or '')} & _sarabun_glyph_fonts(chars)
+    if not wanted and not type0_texts and not sarabun:
         return {}
     try:
         from pdfminer.pdfinterp import PDFResourceManager
@@ -939,6 +995,11 @@ def _outline_glyph_codes(page):
             name = getattr(resolve1(spec.get('BaseFont')), 'name', None)
             seen[name] = seen.get(name, 0) + 1
             subtype = getattr(resolve1(spec.get('Subtype')), 'name', None)
+            if name in sarabun and subtype == 'Type0':
+                codes = _sarabun_label_codes(spec, manager)
+                if codes:
+                    found[name] = _Type0Codes(codes)
+                continue
             if name in type0_texts and subtype == 'Type0':
                 codes = _type0_glyph_codes(spec, manager, type0_texts[name])
                 if codes:
@@ -1350,10 +1411,20 @@ def header_tokens(pdf_page, words=None, widen=True):
         return []
     words = (pdf_page.extract_words() if words is None else words) or []
     cutoff = header_band_bottom(words, height) if widen else height * _HEADER_BAND
+    band = [word for word in words if float(word.get('top', height)) < cutoff]
+    # เลขหน้าที่เป็นรหัส glyph (อัปเดต 2.0.3 ต่อจาก 2.0.2 เจ้าของสั่ง "ให้ทีมแก้" 18 ธ.ค. 2569): เลขหน้าส่วนนำ ก ข ค ของฟอนต์
+    # TH Sarabun New ที่ไม่มี ToUnicode extract_words อ่านได้ "(cid:214)" แล้วนับเป็น "ข้อความอื่นในหัวกระดาษ" ทุกหน้า
+    # อ่านแถบนี้ใหม่ผ่านตัวถอดรหัส glyph (แบบ _sig_words) เฉพาะเมื่อแถบมีรหัส (cid:N) — หัวกระดาษที่อ่านได้อยู่แล้วไม่แตะ
+    # แถบยังตัดที่เดิม (คำนวณจากคำของ extract_words) · ถอดไม่ได้ = ใช้คำเดิม
+    if pdf_page is not None and any(_CID_GLYPH.search(word.get('text') or '') for word in band):
+        try:
+            decoded = [word for word in _sig_words(pdf_page) if float(word.get('top', height)) < cutoff]
+        except Exception:
+            decoded = []
+        if decoded:
+            band = decoded
     tokens = []
-    for word in words:
-        if float(word.get('top', height)) >= cutoff:
-            continue
+    for word in band:
         # รหัส PUA ของฟอนต์ไทยที่ดึงมาเป็นกล่อง แปลงกลับเป็นอักษรจริงก่อน (thai_text.fix_thai_pua)
         token = fix_thai_pua(word.get('text', '') or '').strip()
         # สัญลักษณ์เดี่ยวไม่ใช่ "ข้อความอื่น" ในหัวกระดาษ และเลขหน้าที่ติดสัญลักษณ์ก็ยังเป็นเลขหน้า (อัปเดต 1.8.3)
