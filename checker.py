@@ -77,6 +77,8 @@ TOC_HEADING_SPELLING_ZONE = rule_zone("FRONT.TOC_HEADING_SPELLING", "ORANGE")
 # ชื่อบทในสารบัญกับในเนื้อหาไม่ตรงกัน: โหมด free = ส้มรอยืนยัน ให้เจ้าหน้าที่ดูด้วยตา · strict = แดง (กฎ FRONT.TOC)
 TOC_TITLE_FREE_ZONE = "ORANGE"
 CHAPTER_NEW_PAGE_ZONE = rule_zone("BODY.CHAPTER_NEW_PAGE", "RED")
+# อัปเดต 2.2 (เจ้าของอนุมัติ 18 ธ.ค. 2569): บทคัดย่ออีกภาษาเริ่มต่อในหน้าเดียวกับท้ายบทคัดย่อแรก = แดง
+ABSTRACT_NEW_PAGE_ZONE = rule_zone("FRONT.ABSTRACT_NEW_PAGE", "RED")
 # keyword เกิน 5 คำ = ข้อสังเกต ผ่านได้ (เจ้าหน้าที่สั่ง ก.ย. 2569) กฎอื่นของ
 # FRONT.ABSTRACT (ภาษาครบ จำนวนหน้า ชื่อเรื่อง รายชื่อกรรมการ) ยังเป็นแดงเหมือนเดิม
 KEYWORD_COUNT_ZONE = rule_zone("FRONT.KEYWORD_COUNT", "YELLOW")
@@ -6178,6 +6180,7 @@ def closest_text_line(page_text, expected):
 
 # ---------- ข้อความสรุปสำหรับคัดลอก ----------
 # ส่วนประกอบของเล่มเรียงตามลำดับที่ปรากฏจริง เพื่อให้เจ้าหน้าที่ไล่แก้จากหน้าแรกไปหน้าสุดท้าย
+SECTION_TOC_AND_BODY = "สารบัญและเนื้อหา (บท)"
 SUMMARY_SECTIONS = [
     # ภาษาของเล่มมาก่อนทุกอย่าง — ถ้าเล่มทำผิดภาษา ข้ออื่นไม่มีความหมาย
     # ไม่มีตำแหน่งไหนเขียนคำนี้ กลุ่มนี้จึงถูกเติมจาก "รหัสกฎ" ใน summary_section
@@ -6197,10 +6200,18 @@ SUMMARY_SECTIONS = [
     # ข้อที่พูดถึงส่วนนำทั้งก้อน (เช่น ลำดับเลขหน้า ก ข ค) ไม่ได้เจาะจงหน้าใดหน้าหนึ่ง
     # จึงมาท้ายกลุ่มส่วนนำ หลังหน้าที่เจาะจงได้ทั้งหมด
     ("ส่วนนำ", "ส่วนนำ"),
+    # ข้อของบทที่ผิดทั้งในสารบัญและในเนื้อหา (อัปเดต 2.2 เจ้าของอนุมัติ 18 ธ.ค. 2569) — ไม่จับจากคำ
+    # summary_section เลือกเองเมื่อตำแหน่งบอกทั้ง "ในสารบัญ (…)" และ "ในเนื้อหา (…)" (_TOC_AND_BODY)
+    (SECTION_TOC_AND_BODY, r"(?!)"),
     ("เนื้อหา (บท)", r"บทที่|เนื้อหา|ทั้งเล่ม|โครงบท"),
-    ("ส่วนท้ายเล่ม", r"บรรณานุกรม|อ้างอิง|ภาคผนวก|ประวัติ"),
+    # "ส่วนท้ายเล่ม" ต้นตำแหน่ง (อัปเดต 2.2) — ข้อลำดับส่วนท้ายที่ผิดในสารบัญด้วย ("ส่วนท้ายเล่ม ในสารบัญ (…)") คงหมวดนี้
+    # ไม่ตกหมวดสารบัญ (หัวหน้าทีม Q1 18 ธ.ค. 2569) · เดิมตำแหน่ง "ส่วนท้ายเล่ม" เฉย ๆ ได้หมวดนี้จาก part อยู่แล้ว
+    ("ส่วนท้ายเล่ม", r"ส่วนท้ายเล่ม|บรรณานุกรม|อ้างอิง|ภาคผนวก|ประวัติ"),
 ]
 SUMMARY_SECTION_ORDER = [name for name, _ in SUMMARY_SECTIONS] + ["อื่น ๆ"]
+# ตำแหน่งที่บอกทั้งสองที่ เช่น "บทที่ 2 ในสารบัญ (หน้า ฉ) และในเนื้อหา (หน้า 6)" (อัปเดต 2.2) และข้อจำนวนบท
+# "ทั้งเล่ม (สารบัญและเนื้อหา)" (หัวหน้าทีม QA 2.2 — แก้สองที่เหมือนกัน)
+_TOC_AND_BODY = re.compile(r"ในสารบัญ \(.*ในเนื้อหา \(|สารบัญและเนื้อหา")
 SUMMARY_SECTION_INDEX = {name: i for i, name in enumerate(SUMMARY_SECTION_ORDER)}
 
 # ถ้าตำแหน่งไม่ได้เอ่ยชื่อส่วนใดเลย ยังรู้จาก part ได้ว่าอยู่ช่วงไหนของเล่ม
@@ -6292,6 +6303,11 @@ def summary_section(issue):
         if found and found.start() < best_at:
             best, best_at = name, found.start()
     if best:
+        # ข้อของบทที่บอกทั้ง "ในสารบัญ (…)" และ "ในเนื้อหา (…)" ต้องแก้สองที่ จึงเป็นหมวดของตัวเอง (อัปเดต 2.2)
+        # ผิดแค่สารบัญ ("สารบัญ (…) บทที่ N") อยู่หมวดสารบัญ ผิดแค่เนื้อหาอยู่หมวดเนื้อหา (บท) ตามเดิม
+        # ข้อส่วนท้ายเล่มที่บอกทั้งสองที่ ("รายการอ้างอิง ในสารบัญ (…) และในเนื้อหา (…)") คงหมวดส่วนท้ายเล่ม (หัวหน้าทีม Q1)
+        if best == "เนื้อหา (บท)" and _TOC_AND_BODY.search(text):
+            return SECTION_TOC_AND_BODY
         return best
     by_part = _PART_SECTION.get(issue.get('part') or '')
     if by_part:
@@ -7495,6 +7511,9 @@ def _corrected_value(issue):
     # สรุปจะบอกแค่ให้แก้ปก แล้วหน้าลงนามกับบทคัดย่อที่เขียนผิดอยู่ด้วยหายไปจากข้อความ
     if issue.get("rule_id") in ("FORM.BOOK_LANGUAGE", "PAGE.SIGNATURE_LABEL", "FORM.DOC_TYPE"):
         return ""
+    # เลขบทรวมข้อเดียว (อัปเดต 2.2) มีหลายค่า ('ต้องแก้เป็น "CHAPTER 1", "CHAPTER 3"') — ถ้าดึงค่าท้ายไป สรุปจะเหลือบทสุดท้ายบทเดียว
+    if issue.get("rule_id") == "BODY.CHAPTER_NUMBER":
+        return ""
     # ไม่พบชื่อผู้เขียนท้ายกิตติกรรมประกาศ ไม่มีอะไรให้ "แก้เป็น" — ใช้ประโยคเต็มของข้อ (อัปเดต 1.8.3)
     if issue.get("rule_id") == "FRONT.ACK_AUTHOR" and (issue.get("found") or "").startswith("ไม่พบชื่อผู้เขียน"):
         return ""
@@ -7734,7 +7753,11 @@ def _summary_sentence(issue, skip_location=False):
     else:
         # วิธีแก้ทีละคำสั่ง (ให้ลบ ... ออก) ต่อจากบรรทัดที่พบ — แต่ละคำสั่งเป็นบรรทัดเดี่ยว ตัวแปลอังกฤษจึงมี
         # กฎเต็มประโยครองรับ (ดูหัวข้อของฟังก์ชันนี้ว่าทำไมต้องแยกบรรทัด)
-        lines += [found] + steps
+        # ลำดับส่วนท้ายที่ผิดทั้งสารบัญและเนื้อหา (อัปเดต 2.2) — ลำดับของแต่ละที่คนละบรรทัด (การ์ดคั่นด้วย " · ")
+        if issue.get("rule_id") == "END.STRUCTURE" and found.startswith("ลำดับที่พบในสารบัญ: ") and " · " in found:
+            lines += found.split(" · ") + steps
+        else:
+            lines += [found] + steps
         # ไม่มีค่าเดี่ยวให้ดึง (เช่น มี 2 ตัวเลือก "ก/i") — ใช้ประโยค expected/fix เต็ม ๆ
         # ซึ่งเขียนไว้ในรูป "ต้องเป็น ..." อยู่แล้ว จึงไม่ต้องเติมคำนำอะไรอีก
         directive = next(
@@ -7985,6 +8008,8 @@ SHEET_SECTION_COLUMN = {
     "สารบัญ": "LoC",
     "ส่วนนำ": "Cover",
     "เนื้อหา (บท)": "Main Content",
+    # ชีทเหมือนเดิม (อัปเดต 2.2): Main Content จากหมวด + LoC จากคำ "สารบัญ" ในตำแหน่ง (_SHEET_LOCATION_COLUMNS)
+    "สารบัญและเนื้อหา (บท)": "Main Content",
     # "ส่วนท้ายเล่ม" แยกเป็นสามช่องด้วย _SHEET_END_COLUMNS ข้างล่าง
     "อื่น ๆ": "Other",
 }
@@ -11114,6 +11139,52 @@ def _toc_section_kind(text):
     return ""
 
 
+def abstract_overflow_count(page_text):
+    """จำนวนบรรทัดต้นหน้า (นับแบบ page_text.split("\\n")) ที่เป็นท้ายบทคัดย่ออีกภาษาซึ่งล้นมา — 0 ถ้าไม่มี (อัปเดต 2.2)
+
+    เล่มจริง (18 ธ.ค. 2569): บทคัดย่ออังกฤษอยู่หน้า iv แต่ KEYWORDS กับ "64 pages" ล้นไปหน้า v แล้วบทคัดย่อไทยเริ่มต่อใต้
+    บรรทัดนั้นในหน้าเดียวกัน — ระบบแดงว่าบทคัดย่ออังกฤษ "ไม่พบการระบุจำนวนหน้า" และบทคัดย่อไทยนับ KEYWORDS ของอังกฤษเป็นของตัวเอง
+    หน้าแรกของบทคัดย่อเริ่มด้วยชื่อเรื่อง (หัว "บทคัดย่อ/ABSTRACT" อยู่ใต้ชื่อเรื่องและรายชื่อ) จึงดูเฉพาะบรรทัดก่อนหัวบทคัดย่อ
+    สิ่งที่บอกว่าล้นมา = บรรทัด KEYWORDS/คำสำคัญ หรือบรรทัดจำนวนหน้า "N pages / N หน้า" ซึ่งปิดท้ายบทคัดย่อเสมอ
+    ส่วนที่ล้น = ตั้งแต่ต้นหน้าถึงบรรทัดจำนวนหน้าตัวสุดท้าย (ไม่มีบรรทัดจำนวนหน้า = ถึงบรรทัด KEYWORDS)
+    """
+    kind, heading = front_section_kind(page_text or "")
+    if kind not in ("abstract_en", "abstract_th"):
+        return 0
+    raws = (page_text or "").split('\n')
+    head_at = next((k for k, raw in enumerate(raws) if soft(raw) == heading), None)
+    if head_at is None:
+        return 0
+    last_count = last_keyword = None
+    for k, raw in enumerate(raws[:head_at]):
+        nl = norm(raw)
+        if is_page_count_line(raw):
+            last_count = k
+        elif nl.startswith('KEYWORD') or nl.startswith(norm('คำสำคัญ')):
+            last_keyword = k
+    end = last_count if last_count is not None else last_keyword
+    return 0 if end is None else end + 1
+
+
+def _report_abstract_new_page(rep, thai_second, where):
+    """บทคัดย่อที่เริ่มต่อใต้ท้ายบทคัดย่ออีกภาษาในหน้าเดียวกัน — แดง FRONT.ABSTRACT_NEW_PAGE (อัปเดต 2.2)
+
+    ตรวจทั้งสองทาง (อังกฤษก่อนไทย และไทยก่อนอังกฤษ) · ป้ายใช้ "บทคัดย่อไทย/บทคัดย่ออังกฤษ" แบบ abstract_page_label
+    ไม่ใช่ "บทคัดย่อภาษาไทย" — คำว่า "ภาษาไทย" ทำให้ classify() จัดข้อเข้าหมวดภาษาไม่ครบตามหลักสูตร
+    เขียนถ้อยคำเต็มทั้งสองทาง ตัวอ่านโค้ดของหน้า /rules จะได้ไม่ประกอบคู่ที่เป็นไปไม่ได้ (ป้ายเดียวกันทั้งสองฝั่ง)
+    """
+    if thai_second:
+        rep.add(ABSTRACT_NEW_PAGE_ZONE, "front_matter", f"บทคัดย่อไทย ({where})",
+                "ไม่ได้ขึ้นหน้าใหม่ เริ่มต่อจากบทคัดย่ออังกฤษในหน้าเดียวกัน",
+                "ต้องขึ้นหน้าใหม่ก่อนบทคัดย่อไทย",
+                "แทรกตัวแบ่งหน้า (Page Break) ก่อนบทคัดย่อไทย", "FRONT.ABSTRACT_NEW_PAGE")
+    else:
+        rep.add(ABSTRACT_NEW_PAGE_ZONE, "front_matter", f"บทคัดย่ออังกฤษ ({where})",
+                "ไม่ได้ขึ้นหน้าใหม่ เริ่มต่อจากบทคัดย่อไทยในหน้าเดียวกัน",
+                "ต้องขึ้นหน้าใหม่ก่อนบทคัดย่ออังกฤษ",
+                "แทรกตัวแบ่งหน้า (Page Break) ก่อนบทคัดย่ออังกฤษ", "FRONT.ABSTRACT_NEW_PAGE")
+
+
 def abstract_page_label(start_idx, abs_en_pages, abs_th_pages):
     """ชื่อหน้าบทคัดย่อพร้อมภาษา เช่น "บทคัดย่อภาษาไทย"
 
@@ -11340,6 +11411,30 @@ N_REF_OTHER_NAMES = {norm(name) for name in (
     'CITED REFERENCES', 'CITED LITERATURE')}
 
 
+def toc_end_order(toc_lines, names):
+    """[(ชื่อส่วน, ดัชนีหน้าสารบัญ)] ของส่วนท้ายเล่มตามลำดับบรรทัดในสารบัญ (อัปเดต 2.2) — เฉพาะชื่อใน names ครั้งแรกที่พบ
+
+    ชื่อส่วนเป็นชื่อเดียวกับกฎลำดับส่วนท้ายในเนื้อหา ("รายการอ้างอิง/บรรณานุกรม" "ภาคผนวก" "ประวัติผู้วิจัย")
+    อ่านหัวบรรทัด (ตัดเลขหน้าและ "(ต่อ)") ไม่ใช่คำที่ปนอยู่กลางบรรทัด — ชื่อบทหรือหัวข้อย่อยที่มีคำเหล่านี้อยู่ข้างในไม่นับ
+    """
+    found = {}
+    for page_idx, line in toc_lines:
+        key = norm(without_continuation(_strip_toc_page_number(line or "")))
+        if not key:
+            continue
+        if any(key.startswith(w) for w in N_REF) or key in N_REF_OTHER_NAMES:
+            name = "รายการอ้างอิง/บรรณานุกรม"
+        elif any(key.startswith(w) for w in N_APPENDIX):
+            name = "ภาคผนวก"
+        elif any(key.startswith(w) for w in N_BIO) or key == N_BIO_SHORT:
+            name = "ประวัติผู้วิจัย"
+        else:
+            continue
+        if name in names and name not in found:
+            found[name] = page_idx
+    return list(found.items())
+
+
 def is_misnamed_reference_heading(line):
     """หัวเรื่องที่ใช้ชื่ออื่นแทน "รายการอ้างอิง/บรรณานุกรม" (REFERENCES/BIBLIOGRAPHY) ไหม (อัปเดต 1.17.2)"""
     return norm(without_continuation(_strip_toc_page_number(line or ""))) in N_REF_OTHER_NAMES
@@ -11503,6 +11598,56 @@ def is_appendix_heading(line):
     if not text or not text[0].isalpha():
         return False
     return any(norm(text).startswith(term) for term in N_APPENDIX)
+
+
+_PAGE_LABEL_LINE = re.compile(r'(?:\d{1,3}|[ivxlcdm]{1,7}|[ก-ฮ])', re.I)
+
+
+def appendix_header_headings(pages, chapters, first_idx, bands=None):
+    """ชื่อภาคผนวกที่หน้านั้นอยู่ ที่ยอมให้อยู่ในแถบหัวกระดาษได้ (อัปเดต 2.2 ข้อ 5 เจ้าของ "ไม่ผิด ไม่ต้องแจ้ง")
+
+    คืน dict ดัชนีหน้า -> set ของ norm ข้อความ · เล่มจริงพิมพ์ "APPENDIX A" ซ้ำในแถบหัวกระดาษทุกหน้าของภาคผนวก ก
+    แล้วถูกแจ้งส้ม PAGE.HEADER · เฉพาะภาคผนวก (หัวหน้าทีมแก้ 20 ธ.ค. 2569): ชื่อบท / REFERENCES / BIOGRAPHY ในแถบหัวกระดาษ
+    คือ running head ที่กฎนี้จับ ยังแจ้งเหมือนเดิม — ส่วนเหล่านั้นใช้แค่บอกว่าภาคผนวกจบที่ไหน (ยอม = ว่าง)
+    ส่วนท้ายเริ่มหลังหน้าแรกของบทสุดท้าย (chapters = body_ch) · หัวข้อหนึ่งเริ่มส่วนได้ครั้งเดียว ที่หน้าแรกที่พิมพ์ใต้แถบ
+    หัวกระดาษ (bands = ข้อความในแถบต่อหน้า) — พิมพ์ในแถบอย่างเดียวทั้งเล่ม (เล่มจริง) ใช้หน้าแรกที่พบ ชื่อภาคผนวกอื่น
+    (ก่อนหน้าหรือถัดไป) จึงยังถูกแจ้ง · ที่ยอม = "APPENDIX A" / "ภาคผนวก ก" ชื่อภาคผนวก (บรรทัดถัดไป) หรือทั้งสองต่อกัน
+    """
+    bands = bands or {}
+    last_chapter = max((c[2] for c in chapters), default=first_idx)
+    starts = [(last_chapter, set())]      # (ดัชนีหน้า, set ที่ยอม)
+    found = {}                  # หัวข้อ -> (หน้าแรกใต้แถบ, หน้าแรกในแถบ, ที่ยอม)
+    for i in range(last_chapter + 1, len(pages)):
+        lines = [line for line in top_lines(pages[i], 4) if not _PAGE_LABEL_LINE.fullmatch(line)]
+        for k, line in enumerate(lines[:3]):
+            key = norm(line)
+            appendix = is_appendix_heading(line)
+            if not key or not (appendix or key in N_REF or is_biography_heading(line, pages[i])):
+                continue
+            in_band = key in norm(bands.get(i, ""))
+            below, band, allowed = found.get(key, (None, None, None))
+            if allowed is None or (below is None and not in_band):
+                allowed = set()
+                if appendix:
+                    allowed = {key}
+                    if k + 1 < len(lines):
+                        allowed |= {norm(lines[k + 1]), key + norm(lines[k + 1])}
+            if in_band:
+                band = i if band is None else band
+            else:
+                below = i if below is None else below
+            found[key] = (below, band, allowed)
+    starts += [(below if below is not None else band, allowed) for below, band, allowed in found.values()]
+    # ตัวอ่านหัวกระดาษตัดเลขอารบิกทุกตัวในแถบทิ้ง (นับเป็นเลขหน้า) "APPENDIX 2" จึงเหลือ "APPENDIX"
+    starts = [(idx, allowed | {re.sub(r'[0-9]', '', a) for a in allowed} - {""}) for idx, allowed in starts]
+    starts.sort(key=lambda s: s[0])
+    out, current, s = {}, set(), 0
+    for i in range(first_idx, len(pages)):
+        while s < len(starts) and starts[s][0] <= i:
+            current = starts[s][1]
+            s += 1
+        out[i] = current
+    return out
 
 # ขั้นตอนที่นักศึกษาต้องทำ ถ้าอยากคงโครงบทที่ไม่เป็นไปตามประกาศไว้ (เจ้าหน้าที่กำหนด
 # ถ้อยคำเอง ก.ย. 2569) — ไม่ใช่ "วิธีแก้เล่ม" แต่เป็นเรื่องที่ต้องไปยื่นขออนุมัติต่างหาก
@@ -11963,6 +12108,77 @@ def _chapter_list(numbers):
     if len(numbers) > 2 and numbers == list(range(numbers[0], numbers[-1] + 1)):
         return f"{numbers[0]}–{numbers[-1]}"
     return ", ".join(str(number) for number in numbers)
+
+
+# "CHAPTER I" / "บทที่ ๒" ต้นบรรทัดสารบัญ — เลขบทตามที่พิมพ์ (อารบิก เลขไทย หรือโรมัน) ไม่กินตัวอักษรของชื่อบทที่ตามมา
+_CHAPTER_HEAD_TOKEN = re.compile(r'^\s*((?:CHAPTER|บทที่|บทท[ั-๎]*)\s*([0-9๐-๙]{1,2}|[IVXL]+))(?![A-Za-z0-9๐-๙])', re.I)
+
+
+def toc_non_arabic_heads(toc_ch):
+    """[(เลขบท, หัวบทตามที่พิมพ์ในสารบัญ, ดัชนีหน้าสารบัญ)] ของรายการบทในสารบัญที่ไม่ใช้เลขอารบิก (อัปเดต 2.2)
+
+    เดิมตรวจเลขบทเฉพาะหัวบทในเนื้อหา สารบัญที่พิมพ์ "CHAPTER I" จึงไม่ถูกแจ้ง ทั้งที่ต้องแก้เหมือนกัน
+    """
+    out = []
+    for chap_no, _title, _page, raw, source_page_idx, _next in toc_ch:
+        head = _CHAPTER_HEAD_TOKEN.match(raw or "")
+        if head and not chapter_number_is_arabic(head.group(1)):
+            out.append((chap_no, soft(head.group(1)), source_page_idx))
+    return out
+
+
+def _pages_list(refs):
+    """ตำแหน่งหลายหน้าในวงเล็บเดียว: "หน้า 1, 3, 6" — หน้าที่ไม่พิมพ์เลขยกตำแหน่งเต็ม"""
+    refs = list(dict.fromkeys(refs))
+    if not refs:
+        return ""
+    if all(ref.startswith("หน้า ") and not ref.startswith("หน้าไม่") for ref in refs):
+        return "หน้า " + ", ".join(ref[len("หน้า "):] for ref in refs)
+    return ", ".join(refs)
+
+
+def chapter_number_issue(body_wrong, toc_wrong, body_numbers, toc_numbers, page_ref):
+    """หัวบทที่ไม่ใช้เลขอารบิก ทั้งในสารบัญและในเนื้อหา = ข้อเดียวทั้งเล่ม (อัปเดต 2.2 เจ้าของอนุมัติ 18 ธ.ค. 2569)
+
+    กลับคำสั่งเจ้าหน้าที่ ก.ย. 2569 ที่ให้แจ้งรายบท — เล่มที่พิมพ์ CHAPTER I ถึง VII ได้ 7 ข้อที่บอกเรื่องเดียวกัน
+    body_wrong / toc_wrong = [(เลขบท, หัวบทตามที่พิมพ์, ดัชนีหน้า)] · body_numbers / toc_numbers = เลขของทุกบทที่พบ
+    คืน (แบบตำแหน่ง, part, บทในสารบัญ, บทในเนื้อหา, หน้าสารบัญ, หน้าเนื้อหา, แบบเลข, หัวบท, ที่ต้องเป็น, หัวแรก, หัวท้าย,
+    ที่ต้องเป็นแรก, ที่ต้องเป็นท้าย) หรือ None — run_check ประกอบถ้อยคำเองเป็นข้อความเต็มทุกแบบ หน้า /rules จะได้อ่านถ้อยคำได้
+    แบบตำแหน่ง: "both" (ชุดบทเดียวกัน) / "both_apart" / "toc" / "body" · แบบเลข: "roman" / "thai" (ทุกบท เป็นช่วง) / "list"
+    - ผิดทุกบท เลขโรมัน (หรือเลขไทย) ล้วน ต่อเนื่องตั้งแต่ 3 บท = 'หัวบทใช้เลขโรมัน "CHAPTER I" ถึง "CHAPTER VII"'
+    - นอกนั้นไล่ครบทุกบท 'หัวบทเขียนว่า "CHAPTER I", "CHAPTER III"' (เล่มจริงปนกันได้ เช่น I, II, III, IV, 5, VI)
+    - ผิดทั้งสองที่คนละชุดบท บอกบทของแต่ละที่ในตำแหน่ง (หัวหน้าทีม 18 ธ.ค. 2569)
+    """
+    if not body_wrong and not toc_wrong:
+        return None
+    heads = {}
+    for number, head, _idx in sorted(toc_wrong) + sorted(body_wrong):   # หัวบทในเนื้อหาทับของสารบัญ
+        heads[number] = head
+    numbers = sorted(heads)
+    want = {number: (f"CHAPTER {number}" if norm(head).startswith("CHAPTER") else f"บทที่ {number}")
+            for number, head in heads.items()}
+    body_set = sorted({number for number, _head, _idx in body_wrong})
+    toc_set = sorted({number for number, _head, _idx in toc_wrong})
+    body_where = _pages_list([page_ref(idx) for idx in sorted({idx for _n, _h, idx in body_wrong})])
+    toc_idxs = sorted({idx for _n, _h, idx in toc_wrong})
+    toc_where = page_span_text(page_ref(toc_idxs[0]), page_ref(toc_idxs[-1])) if toc_idxs else ""
+    if body_wrong and toc_wrong:
+        place, part = ("both" if body_set == toc_set else "both_apart"), "body"
+    elif toc_wrong:
+        place, part = "toc", "front_matter"
+    else:
+        place, part = "body", "body"
+    tokens = [_CHAPTER_HEAD_TOKEN.match(heads[number]).group(2) for number in numbers]
+    script = ("roman" if all(re.fullmatch(r'[IVXL]+', t, re.I) for t in tokens)
+              else "thai" if all(re.fullmatch(r'[๐-๙]+', t) for t in tokens) else "")
+    every = ((not body_wrong or body_set == sorted(set(body_numbers)))
+             and (not toc_wrong or toc_set == sorted(set(toc_numbers))))
+    ranged = bool(script and every and len(numbers) > 2 and numbers == list(range(numbers[0], numbers[-1] + 1)))
+    first, last = numbers[0], numbers[-1]
+    return (place, part, _chapter_list(toc_set), _chapter_list(body_set), toc_where, body_where,
+            script if ranged else "list",
+            ", ".join(f'"{heads[number]}"' for number in numbers), ", ".join(f'"{want[number]}"' for number in numbers),
+            heads[first], heads[last], want[first], want[last])
 
 
 def _report_one_line_headings(rep, heads):
@@ -13084,19 +13300,41 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 f'หน้าแรกของบทต้องมีบรรทัด "{_line}" อยู่เหนือชื่อบท ตาม template',
                 f'เพิ่มบรรทัด "{_line}" เหนือชื่อบท', "BODY.CHAPTER_NUMBER")
     body_ch.sort(key=lambda c: c[2])
-    # ฟ้อง "รายบท" ตามที่เจ้าหน้าที่สั่ง (ก.ย. 2569) ไม่รวมเป็นข้อเดียว — แต่ละบท
-    # ต้องไปแก้คนละหน้า และเล่มจริงปนกันเองได้ (I, II, III, IV, 5, VI)
+    # เลขบทไม่ใช่อารบิก = ข้อเดียวทั้งเล่ม รวมสารบัญกับเนื้อหา (อัปเดต 2.2 เจ้าของอนุมัติ 18 ธ.ค. 2569 — กลับคำสั่ง ก.ย. 2569
+    # ที่ให้ฟ้องรายบท ดู chapter_number_issue) · เล่มจริงปนกันเองได้ (I, II, III, IV, 5, VI) จึงไล่ทุกบทที่ผิดในข้อเดียว
     # พิมพ์เลขบทผิดตัวเดียว (1, 2, 3, VI, 5, 6) บอกเลขตามลำดับจริง ไม่ใช่เลขที่พิมพ์ผิด (เล่มจริง 31 ต.ค. 2569 — เดิมสั่งให้แก้เป็น
     # "CHAPTER 6" นักศึกษาจะได้บทที่ 6 สองบท ไม่มีบทที่ 4)
     _position_fix = chapter_number_by_position([c[0] for c in body_ch])
     _position_of = {c[2]: k for k, c in enumerate(body_ch)}
-    for _cn, _head, _idx in non_arabic_heads:
-        _cn = _position_fix.get(_position_of.get(_idx), _cn)
-        _want = f"CHAPTER {_cn}" if norm(_head).startswith("CHAPTER") else f"บทที่ {_cn}"
-        rep.add("RED", "body", f"บทที่ {_cn} ({page_ref(_idx)})",
-                f'หัวบทเขียนว่า "{_head}"',
-                f'หัวบทต้องใช้เลขอารบิก คือ "{_want}"',
-                "แก้เลขบทให้เป็นเลขอารบิก", "BODY.CHAPTER_NUMBER")
+    _numbering = chapter_number_issue(
+        [(_position_fix.get(_position_of.get(_idx), _cn), _head, _idx) for _cn, _head, _idx in non_arabic_heads],
+        toc_non_arabic_heads(toc_ch), [c[0] for c in body_ch], [c[0] for c in toc_ch], page_ref)
+    if _numbering:
+        (_cnum_place, _cnum_part, _cnum_toc_set, _cnum_body_set, _cnum_toc_at, _cnum_body_at, _cnum_form,
+         _cnum_heads, _cnum_wants, _cnum_first, _cnum_last, _cnum_first_want, _cnum_last_want) = _numbering
+        if _cnum_place == "both":
+            _cnum_where = f"บทที่ {_cnum_body_set} ในสารบัญ ({_cnum_toc_at}) และในเนื้อหา ({_cnum_body_at})"
+            _cnum_fix = "แก้เลขบทให้เป็นเลขอารบิก ทั้งในสารบัญและในเนื้อหา"
+        elif _cnum_place == "both_apart":
+            _cnum_where = (f"บทที่ {_cnum_toc_set} ในสารบัญ ({_cnum_toc_at}) "
+                           f"และบทที่ {_cnum_body_set} ในเนื้อหา ({_cnum_body_at})")
+            _cnum_fix = "แก้เลขบทให้เป็นเลขอารบิก ทั้งในสารบัญและในเนื้อหา"
+        elif _cnum_place == "toc":
+            _cnum_where = f"สารบัญ ({_cnum_toc_at}) บทที่ {_cnum_toc_set}"
+            _cnum_fix = "แก้เลขบทในสารบัญให้เป็นเลขอารบิก"
+        else:
+            _cnum_where = f"บทที่ {_cnum_body_set} ({_cnum_body_at})"
+            _cnum_fix = "แก้เลขบทให้เป็นเลขอารบิก"
+        if _cnum_form == "roman":
+            _cnum_found = f'หัวบทใช้เลขโรมัน "{_cnum_first}" ถึง "{_cnum_last}"'
+            _cnum_expected = f'ต้องแก้เป็นเลขอารบิก "{_cnum_first_want}" ถึง "{_cnum_last_want}"'
+        elif _cnum_form == "thai":
+            _cnum_found = f'หัวบทใช้เลขไทย "{_cnum_first}" ถึง "{_cnum_last}"'
+            _cnum_expected = f'ต้องแก้เป็นเลขอารบิก "{_cnum_first_want}" ถึง "{_cnum_last_want}"'
+        else:
+            _cnum_found = f"หัวบทเขียนว่า {_cnum_heads}"
+            _cnum_expected = f"ต้องแก้เป็น {_cnum_wants}"
+        rep.add("RED", _cnum_part, _cnum_where, _cnum_found, _cnum_expected, _cnum_fix, "BODY.CHAPTER_NUMBER")
     rep.add_info("body", "บทที่พบในเนื้อหา",
                  [f"บทที่ {c[0]}: {c[1]} ({page_ref(c[2])})" for c in body_ch])
     # บทต้องขึ้นหน้าใหม่ (อัปเดต 1.17) — แจ้งรายบท ทุกโหมด · หาแถวหัวบทไม่เจอ (เช่นบทที่ไม่มีบรรทัด "บทที่ N") ไม่ตัดสิน
@@ -13432,7 +13670,17 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     #   ส่วนเนื้อหา/ส่วนท้าย         เลขอารบิกเท่านั้น (iv หรือ ก ในหัวกระดาษของบทก็นับเป็นข้อความอื่น)
     # รวมทุกหน้าที่พบข้อความอื่นของแต่ละช่วงเป็นรายการเดียว ให้เจ้าหน้าที่ยืนยัน (ส้ม)
     if body_ch:
+        # ชื่อภาคผนวกที่หน้านั้นอยู่ในแถบหัวกระดาษ ไม่นับเป็นข้อความอื่น (อัปเดต 2.2 ข้อ 5 เฉพาะภาคผนวก) — ส่วนนำไม่เปลี่ยน
+        section_headings = appendix_header_headings(
+            pages, body_ch, end_scan_start, {i: " ".join(w) for i, w in enumerate(header_words)})
+
         def header_extra_at(i, front):
+            extra = _header_extra_plain(i, front)
+            if not front and extra and norm(extra) in section_headings.get(i, ()):
+                return ""
+            return extra
+
+        def _header_extra_plain(i, front):
             words = header_words[i] if i < len(header_words) else []
             # หน้าปกไม่ขยายแถบหัวกระดาษ (อัปเดต 1.15): ชื่อเรื่องบนปกเล่มจริงขึ้นที่ 91 จุดจากขอบบน (11% ของหน้า A4 = 92.6)
             # ตัวอักษรเท่าบรรทัดอื่น และห่างบรรทัดถัดไปมาก จึงเข้าเกณฑ์ "หัวกระดาษที่อยู่ต่ำ" แล้วถูกแจ้งว่ามีข้อความอื่นในหัวกระดาษ
@@ -13560,16 +13808,36 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
             end_sections.append(("ภาคผนวก", appendix_page))
         end_sections.append(("ประวัติผู้วิจัย", bio_page))
         actual_end = sorted(end_sections, key=lambda item: item[1])
-        if [n for n, _i in actual_end] != [n for n, _i in end_sections]:
-            # ส้ม (รอยืนยัน) ไม่ใช่แดง — เจ้าของ 3 ธ.ค. 2569 "ให้เจ้าหน้าที่ตัดสินดีกว่า (ส้ม) แต่ทั้งนี้ ก็ไม่ควรอ่านผิด" (อัปเดต 1.25)
+        # ลำดับในสารบัญด้วย (อัปเดต 2.2 เจ้าของอนุมัติ 18 ธ.ค. 2569) — เดิมดูแค่เนื้อหา สารบัญที่เรียงผิดแบบเดียวกันไม่ถูกแจ้ง
+        _end_names = [n for n, _i in end_sections]
+        _toc_end = toc_end_order(toc_lines, set(_end_names))
+        _toc_end_names = [n for n, _i in _toc_end]
+        _end_body_wrong = [n for n, _i in actual_end] != _end_names
+        _end_toc_wrong = len(_toc_end) > 1 and _toc_end_names != [n for n in _end_names if n in _toc_end_names]
+        if _end_body_wrong or _end_toc_wrong:
+            # ผิดฝั่งเดียว = ส้ม (รอยืนยัน) — เจ้าของ 3 ธ.ค. 2569 "ให้เจ้าหน้าที่ตัดสินดีกว่า (ส้ม) แต่ทั้งนี้ ก็ไม่ควรอ่านผิด" (อัปเดต 1.25)
+            # ผิดทั้งสารบัญและเนื้อหา = ยืนยันแล้ว แดง แม้เรียงผิดคนละแบบ (อัปเดต 2.2 · หัวหน้าทีม Q2) — ข้อเดียว บอกลำดับของแต่ละที่
             # ข้ออื่นของ END.STRUCTURE (ไม่พบรายการอ้างอิง/ประวัติ หัวข้อผิด) และ FRONT.ORDER ยังแดงเหมือนเดิม
-            rep.add("ORANGE", "end_matter", "ส่วนท้ายเล่ม",
-                    "ลำดับที่พบ: " + _ORDER_JOIN.join(
-                        f"{name} ({order_ref(idx)})" for name, idx in actual_end),
-                    "ลำดับที่ต้องเป็น: " + _ORDER_JOIN.join(
-                        name for name, _i in end_sections),
-                    "ย้ายแต่ละส่วนของส่วนท้ายเล่มให้เรียงตามลำดับที่กำหนด",
-                    "END.STRUCTURE")
+            _end_zone = "RED" if _end_body_wrong and _end_toc_wrong else "ORANGE"
+            _toc_at = page_ref(_toc_end[0][1]) if _toc_end else ""     # หน้าสารบัญที่มีรายการส่วนท้ายรายการแรก
+            _toc_text = "ลำดับที่พบในสารบัญ: " + _ORDER_JOIN.join(_toc_end_names)
+            _body_text = "ลำดับที่พบในเนื้อหา: " + _ORDER_JOIN.join(
+                f"{name} ({order_ref(idx)})" for name, idx in actual_end)
+            if _end_body_wrong and _end_toc_wrong:
+                _end_where = f"ส่วนท้ายเล่ม ในสารบัญ ({_toc_at}) และในเนื้อหา"
+                _end_found = f"{_toc_text} · {_body_text}"
+                _end_fix = "ย้ายแต่ละส่วนของส่วนท้ายเล่มให้เรียงตามลำดับที่กำหนด ทั้งในสารบัญและในเนื้อหา"
+            elif _end_toc_wrong:
+                _end_where = f"ส่วนท้ายเล่ม ในสารบัญ ({_toc_at})"
+                _end_found = f"{_toc_text} (ในเนื้อหาเรียงถูกแล้ว)"
+                _end_fix = "เรียงรายการส่วนท้ายเล่มในสารบัญตามลำดับที่กำหนด"
+            else:
+                _end_where = "ส่วนท้ายเล่ม"
+                _end_found = _body_text + (" (ในสารบัญเรียงถูกแล้ว)" if len(_toc_end) > 1 else "")
+                _end_fix = "ย้ายแต่ละส่วนของส่วนท้ายเล่มให้เรียงตามลำดับที่กำหนด"
+            rep.add(_end_zone, "end_matter", _end_where, _end_found,
+                    "ลำดับที่ต้องเป็น: " + _ORDER_JOIN.join(_end_names),
+                    _end_fix, "END.STRUCTURE")
 
     appendix_toc_idx = next(
         (page_idx for page_idx, line in toc_lines if any(w in norm(line) for w in N_APPENDIX)),
@@ -13666,19 +13934,33 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     # เดิมฟ้องหน้าละข้อ = ข้อความเดียวกันสองข้อ จึงเก็บผลไว้ก่อนแล้วรวมเป็นข้อเดียว
     # (ตามที่เจ้าหน้าที่สั่ง: ยุบได้ แต่ต้องบอกว่าเป็นหน้าไหนบ้าง)
     count_missing, count_wrong = [], []
+    # บทคัดย่ออีกภาษาเริ่มต่อในหน้าเดียวกับท้ายบทคัดย่อแรก (อัปเดต 2.2) — แดงข้อเดียว แล้วอ่านบรรทัดที่ล้นไป (KEYWORDS
+    # และจำนวนหน้า) เป็นของบทคัดย่อแรก ตัดออกจากบทคัดย่อที่สอง · ตรวจทั้งสองทาง เฉพาะสองส่วนที่อยู่ติดกัน
+    _abs_spill, _abs_cut = {}, {}
+    _abs_starts = sorted(s for s in (abs_en_idx, abs_th_idx) if s is not None)
+    if len(_abs_starts) == 2 and _abs_starts[0] + span_of(_abs_starts[0]) == _abs_starts[1]:
+        _abs_first, _abs_second = _abs_starts
+        _abs_overflow = abstract_overflow_count(pages[_abs_second])
+        if _abs_overflow:
+            _abs_spill[_abs_first] = (_abs_second, pages[_abs_second].split('\n')[:_abs_overflow])
+            _abs_cut[_abs_second] = _abs_overflow
+            _report_abstract_new_page(rep, _abs_second == abs_th_idx, page_ref(_abs_second))
     for ai in abstract_idxs:
         span_pgs = list(range(ai, min(ai + span_of(ai), n)))
         lbl = f"{abstract_page_label(ai, abs_en_pages, abs_th_pages)} ({page_ref(ai)})"
+        # บรรทัดของแต่ละหน้าในช่วง — ส่วนที่ล้นมาจากบทคัดย่ออื่นตัดออก ส่วนที่ล้นไปหน้าถัดไปนับรวม (อัปเดต 2.2)
+        span_lines = [(sp, pages[sp].split('\n')[_abs_cut.get(sp, 0):]) for sp in span_pgs]
+        if ai in _abs_spill:
+            span_lines.append(_abs_spill[ai])
         # จำนวนหน้า "xxx pages / xxx หน้า" — ค้นทุกหน้าในช่วง (มักอยู่หน้าสุดท้ายของบทคัดย่อ)
-        stated = abstract_page_count([raw for sp in span_pgs for raw in pages[sp].split('\n')])
+        stated = abstract_page_count([raw for _sp, raws in span_lines for raw in raws])
         if stated is None:
             count_missing.append(lbl)
         elif count_last is not None and stated != count_last:
             count_wrong.append((lbl, stated))
         # keywords ≤5 — ค้นทุกหน้าในช่วง
-        for sp in span_pgs:
+        for sp, raws in span_lines:
             done_kw = False
-            raws = pages[sp].split('\n')
             for kw_idx, raw in enumerate(raws):
                 nl = norm(raw)
                 if nl.startswith('KEYWORD') or nl.startswith(norm('คำสำคัญ')):

@@ -897,6 +897,7 @@ var CATMAP = {
   // ชื่อกลุ่มการ์ดในรายงาน = ส่วนของเล่มที่ต้องไปแก้ (เรียงตามลำดับที่อยู่ในเล่มจริง)
   'ไฟล์ Turnitin':'Turnitin report', 'หน้าปก':'Cover page', 'หน้าลงนาม':'Signature pages', 'กิตติกรรมประกาศ':'Acknowledgements',
   'บทคัดย่อ':'Abstract', 'สารบัญ':'Table of contents', 'เนื้อหา (บท)':'Body chapters',
+  'สารบัญและเนื้อหา (บท)':'Table of Contents and Main Content (Chapters)',
   'อื่น ๆ':'Other'
 };
 
@@ -979,6 +980,44 @@ var TR = [
   [/^แก้หัวข้อเป็น ("[^"]*") หรือ ("[^"]*") ในสารบัญ$/g, 'Change the heading to $1 or $2 in the table of contents'],
   [/^แก้หัวข้อเป็น ("[^"]*") หรือ ("[^"]*") ในเนื้อหา$/g, 'Change the heading to $1 or $2 in the body'],
   [/^แก้หัวข้อเป็น ("[^"]*") หรือ ("[^"]*")$/g, 'Change the heading to $1 or $2'],
+  // อัปเดต 2.2: หมวดสารบัญและเนื้อหา · เลขบทรวมข้อเดียว (BODY.CHAPTER_NUMBER) · บทคัดย่อขึ้นหน้าใหม่ (FRONT.ABSTRACT_NEW_PAGE)
+  // · ลำดับส่วนท้ายในสารบัญ (END.STRUCTURE)
+  [/^สารบัญและเนื้อหา \(บท\)$/g, 'Table of Contents and Main Content (Chapters)'],
+  [/^บทที่ ([\d,–\s]+) ในสารบัญ \((?:หน้า )?([^()]+)\) และในเนื้อหา \((?:หน้า )?([^()]+)\)$/g,
+   'Chapter $1 in the table of contents (page $2) and in the body (page $3)'],
+  [/^บทที่ ([\d,–\s]+) ในสารบัญ \((?:หน้า )?([^()]+)\) และบทที่ ([\d,–\s]+) ในเนื้อหา \((?:หน้า )?([^()]+)\)$/g,
+   'Chapter $1 in the table of contents (page $2) and chapter $3 in the body (page $4)'],
+  [/^สารบัญ \((?:หน้า )?([^()]+)\) บทที่ ([\d,–\s]+)$/g, 'Table of contents (page $1), chapter $2'],
+  [/^บทที่ ([\d,–\s]+) \((?:หน้า )?([^()]+)\)$/g, 'Chapter $1 (page $2)'],
+  [/^หัวบทใช้เลขโรมัน ("[^"]*") ถึง ("[^"]*")$/g, 'The chapter headings use Roman numerals, $1 to $2'],
+  [/^หัวบทใช้เลขไทย ("[^"]*") ถึง ("[^"]*")$/g, 'The chapter headings use Thai digits, $1 to $2'],
+  [/^ต้องแก้เป็นเลขอารบิก ("[^"]*") ถึง ("[^"]*")$/g, 'Change them to Arabic numerals, $1 to $2'],
+  [/^หัวบทเขียนว่า ((?:"[^"]*", )+"[^"]*")$/g, 'The chapter headings read $1'],
+  [/^ต้องแก้เป็น ((?:"[^"]*", )+"[^"]*")$/g, 'Change them to $1'],
+  [/^แก้เลขบทให้เป็นเลขอารบิก ทั้งในสารบัญและในเนื้อหา$/g,
+   'Change the chapter numbers to Arabic numerals in both the table of contents and the body'],
+  [/^แก้เลขบทในสารบัญให้เป็นเลขอารบิก$/g, 'Change the chapter numbers in the table of contents to Arabic numerals'],
+  [/^ไม่ได้ขึ้นหน้าใหม่ เริ่มต่อจากบทคัดย่ออังกฤษในหน้าเดียวกัน$/g,
+   'It does not start on a new page; it continues after the English abstract on the same page'],
+  [/^ไม่ได้ขึ้นหน้าใหม่ เริ่มต่อจากบทคัดย่อไทยในหน้าเดียวกัน$/g,
+   'It does not start on a new page; it continues after the Thai abstract on the same page'],
+  [/^ต้องขึ้นหน้าใหม่ก่อนบทคัดย่อไทย$/g, 'The Thai abstract must start on a new page'],
+  [/^ต้องขึ้นหน้าใหม่ก่อนบทคัดย่ออังกฤษ$/g, 'The English abstract must start on a new page'],
+  [/^แทรกตัวแบ่งหน้า \(Page Break\) ก่อนบทคัดย่อไทย$/g, 'Insert a page break before the Thai abstract'],
+  [/^แทรกตัวแบ่งหน้า \(Page Break\) ก่อนบทคัดย่ออังกฤษ$/g, 'Insert a page break before the English abstract'],
+  [/^ส่วนท้ายเล่ม ในสารบัญ \((?:หน้า )?([^()]+)\) และในเนื้อหา$/g, 'End matter in the table of contents (page $1) and in the body'],
+  [/^ส่วนท้ายเล่ม ในสารบัญ \((?:หน้า )?([^()]+)\)$/g, 'End matter in the table of contents (page $1)'],
+  [/^ลำดับที่พบในสารบัญ: (.+) · ลำดับที่พบในเนื้อหา: (.+)$/g, 'Order in the table of contents: $1 · Order in the body: $2'],
+  [/^ลำดับที่พบในสารบัญ: (.+) \(ในเนื้อหาเรียงถูกแล้ว\)$/g,
+   'Order in the table of contents: $1 (the body is in the correct order)'],
+  [/^ลำดับที่พบในสารบัญ: (.+)$/g, 'Order in the table of contents: $1'],
+  [/^ลำดับที่พบในเนื้อหา: (.+) \(ในสารบัญเรียงถูกแล้ว\)$/g,
+   'Order in the body: $1 (the table of contents is in the correct order)'],
+  [/^ลำดับที่พบในเนื้อหา: (.+)$/g, 'Order in the body: $1'],
+  [/^ย้ายแต่ละส่วนของส่วนท้ายเล่มให้เรียงตามลำดับที่กำหนด ทั้งในสารบัญและในเนื้อหา$/g,
+   'Move each end-matter section into the required order in both the table of contents and the body'],
+  [/^เรียงรายการส่วนท้ายเล่มในสารบัญตามลำดับที่กำหนด$/g,
+   'Put the end-matter entries in the table of contents into the required order'],
   // อัปเดต 1.17: บทต้องขึ้นหน้าใหม่ (BODY.CHAPTER_NEW_PAGE)
   [/^บทที่ (\d+) ขึ้นต่อจากเนื้อหาของบทก่อนในหน้าเดียวกัน ไม่ได้ขึ้นหน้าใหม่$/g,
    'Chapter $1 continues on the same page after the previous chapter\'s text instead of starting on a new page'],
@@ -2456,7 +2495,8 @@ function trWhole(s){
       if (v === undefined) return '';
       // ค่าที่คร่อมด้วยเครื่องหมายคำพูดทั้งก้อน = "ค่าที่อ่านได้จากเล่ม"
       // (ชื่อเรื่อง ชื่อคน ข้อความบนหน้าปก) ต้องคงเป็นไทยเสมอ ห้ามแปลทับ
-      if (/^"[^"]*"$/.test(v.trim())) return v;
+      // รายการค่าจากเล่มคั่นด้วยจุลภาค ('"CHAPTER I", "CHAPTER III"' อัปเดต 2.2) ก็คงไว้ทั้งก้อนเช่นกัน
+      if (/^"[^"]*"(?:, "[^"]*")*$/.test(v.trim())) return v;
       // เลขข้อย่อย "(1) " ที่จับมาทั้งช่องว่าง (ข้อ Turnitin อัปเดต 1.4) คงไว้ตามเดิม — ส่งเข้า trEN แล้วช่องว่างถูกตัด
       if (/^\(\d+\)\s*$/.test(v)) return v;
       return trEN(v);

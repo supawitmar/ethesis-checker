@@ -2145,13 +2145,16 @@ class ChapterHeadingsMustUseArabicNumerals(unittest.TestCase):
         for line in ("CHAPTER II", "CHAPTER IV", "บทที่ ๒", "บทที่ ๑๐"):
             self.assertFalse(checker_module.chapter_number_is_arabic(line), line)
 
-    def test_the_rule_is_wired_in_per_chapter(self):
-        """ฟ้องรายบท ไม่รวมเป็นข้อเดียว — แต่ละบทไปแก้คนละหน้า"""
+    def test_the_rule_is_wired_in_as_one_item(self):
+        """ข้อเดียวทั้งเล่ม รวมสารบัญกับเนื้อหา (อัปเดต 2.2 เจ้าของอนุมัติ 18 ธ.ค. 2569 — กลับคำสั่ง ก.ย. 2569 ที่ให้ฟ้องรายบท)"""
         source = inspect.getsource(checker_module.run_check)
         self.assertIn("if not chapter_number_is_arabic(l):", source)
-        block = source.split("for _cn, _head, _idx in non_arabic_heads:", 1)[1][:420]
-        self.assertIn('rep.add("RED", "body", f"บทที่ {_cn} ({page_ref(_idx)})"', block)
-        self.assertIn("BODY.CHAPTER_NUMBER", block)
+        self.assertNotIn("for _cn, _head, _idx in non_arabic_heads:", source)
+        block = source.split("_numbering = chapter_number_issue(", 1)[1][:600]
+        self.assertIn("toc_non_arabic_heads(toc_ch)", block)
+        block = source.split("_numbering = chapter_number_issue(", 1)[1][:3000]
+        self.assertIn('rep.add("RED", _cnum_part, _cnum_where, _cnum_found, _cnum_expected, _cnum_fix, "BODY.CHAPTER_NUMBER")',
+                      block)
 
     def test_the_rule_is_in_the_catalog(self):
         self.assertIn("BODY.CHAPTER_NUMBER", RULE_CATALOG)
@@ -16417,13 +16420,14 @@ class Update125AppendixHeadings(unittest.TestCase):
                      "- ภาคผนวก ก", "“ภาคผนวก ข”", "ดูภาคผนวก ก", "See Appendix A", "", None):
             self.assertFalse(heading(line), line)
 
-    def _run(self, order, toc_appendix=True, body_line=None):
-        """เล่มอังกฤษสองบท · order = ลำดับส่วนท้ายเล่ม ("ref", "app", "bio") · body_line = บรรทัดที่ 2 ของหน้าเนื้อหาบทที่ 1"""
+    def _run(self, order, toc_appendix=True, body_line=None, toc_order=None):
+        """เล่มอังกฤษสองบท · order = ลำดับส่วนท้ายเล่ม ("ref", "app", "bio") · body_line = บรรทัดที่ 2 ของหน้าเนื้อหาบทที่ 1
+        toc_order = ลำดับรายการส่วนท้ายในสารบัญ (ไม่ระบุ = ตามเนื้อหา · อัปเดต 2.2)"""
         import tempfile
         toc = [(300, 800, "iii"), (230, 730, "TABLE OF CONTENTS"), (72, 700, "CHAPTER 1 INTRODUCTION 1"),
                (72, 684, "CHAPTER 2 RESULTS 3")]
         names = {"ref": "REFERENCES", "app": "APPENDIX", "bio": "BIOGRAPHY"}
-        entries = [kind for kind in order if kind != "app" or toc_appendix]
+        entries = [kind for kind in (toc_order or order) if kind != "app" or toc_appendix]
         toc += [(72, 668 - 16 * k, f"{names[kind]} {5 + order.index(kind)}") for k, kind in enumerate(entries)]
         chapter1 = [(300, 800, "1"), (270, 730, "CHAPTER 1"), (255, 714, "INTRODUCTION"), (72, 690, self.BODY)]
         body = [(300, 800, "2"), (72, 730, self.BODY)] + ([(72, 714, body_line)] if body_line else []) + [
@@ -16443,7 +16447,7 @@ class Update125AppendixHeadings(unittest.TestCase):
 
     @staticmethod
     def _order(issues):
-        return [(zone, i) for zone, i in issues if i["found"].startswith("ลำดับที่พบ:") and i["rule_id"] == "END.STRUCTURE"]
+        return [(zone, i) for zone, i in issues if i["found"].startswith("ลำดับที่พบ") and i["rule_id"] == "END.STRUCTURE"]
 
     def test_a_bracketed_body_line_is_not_the_appendix(self):
         issues = self._run(("ref", "app", "bio"), body_line=r"\(APPENDIX A\) shows the price of the example activity")
@@ -16465,13 +16469,25 @@ class Update125AppendixHeadings(unittest.TestCase):
         issues = self._run(("ref", "app", "bio"), toc_appendix=False)
         self.assertTrue([i for _z, i in issues if i["found"] == "เล่มมีภาคผนวก (APPENDIX) แต่ไม่ปรากฏในสารบัญ"], issues)
 
-    def test_a_real_wrong_order_is_orange(self):
-        [(zone, item)] = self._order(self._run(("app", "ref", "bio")))
+    def test_a_wrong_order_in_the_body_only_is_orange(self):
+        """ผิดฝั่งเดียว = ส้มเหมือนเดิม และบอกว่าผิดในเนื้อหา (อัปเดต 2.2)"""
+        [(zone, item)] = self._order(self._run(("app", "ref", "bio"), toc_order=("ref", "app", "bio")))
         self.assertEqual("ORANGE", zone)
-        self.assertTrue(item["found"].startswith("ลำดับที่พบ: ภาคผนวก (แผ่นที่ 6 ของไฟล์) แล้ว รายการอ้างอิง/บรรณานุกรม"),
+        self.assertTrue(item["found"].startswith("ลำดับที่พบในเนื้อหา: ภาคผนวก (แผ่นที่ 6 ของไฟล์) แล้ว รายการอ้างอิง/บรรณานุกรม"),
                         item["found"])
+        self.assertTrue(item["found"].endswith(" (ในสารบัญเรียงถูกแล้ว)"), item["found"])
         self.assertEqual("ลำดับที่ต้องเป็น: รายการอ้างอิง/บรรณานุกรม แล้ว ภาคผนวก แล้ว ประวัติผู้วิจัย", item["expected"])
         self.assertEqual("ส่วนท้ายเล่ม", item["location"])
+
+    def test_a_wrong_order_in_the_toc_and_the_body_is_red(self):
+        """สารบัญกับเนื้อหาผิดตรงกัน = ยืนยันแล้ว แดง ข้อเดียว บอกลำดับของทั้งสองที่ (อัปเดต 2.2)"""
+        [(zone, item)] = self._order(self._run(("app", "ref", "bio")))
+        self.assertEqual("RED", zone)
+        self.assertEqual("ส่วนท้ายเล่ม ในสารบัญ (หน้า iii) และในเนื้อหา", item["location"])
+        self.assertTrue(item["found"].startswith(
+            "ลำดับที่พบในสารบัญ: ภาคผนวก แล้ว รายการอ้างอิง/บรรณานุกรม แล้ว ประวัติผู้วิจัย · ลำดับที่พบในเนื้อหา: ภาคผนวก"),
+            item["found"])
+        self.assertEqual("ลำดับที่ต้องเป็น: รายการอ้างอิง/บรรณานุกรม แล้ว ภาคผนวก แล้ว ประวัติผู้วิจัย", item["expected"])
 
     def test_the_other_end_matter_items_stay_red(self):
         issues = self._run(("ref", "app"))
@@ -18275,3 +18291,343 @@ class Update21TitleSummaryQuotesTheBookAndListsPoints(unittest.TestCase):
             with self.subTest(thai=thai):
                 self.assertEqual(i18n.tr_en(thai, pairs), english)
 
+
+class Update22AbstractPagesChapterNumbersEndOrderAndSections(unittest.TestCase):
+    """อัปเดต 2.2 (เจ้าของอนุมัติสเปก 18 ธ.ค. 2569) — ข้อมูลสมมุติทั้งหมด
+
+    1. บทคัดย่ออีกภาษาเริ่มต่อในหน้าเดียวกับท้ายบทคัดย่อแรก = แดง FRONT.ABSTRACT_NEW_PAGE และอ่านส่วนที่ล้นไป
+    2. ลำดับส่วนท้ายดูในสารบัญด้วย (ดู Update125AppendixHeadings) · 3. หมวด "สารบัญและเนื้อหา (บท)"
+    4. เลขบทไม่ใช่อารบิก = ข้อเดียวทั้งเล่ม รวมสารบัญ
+    """
+
+    BODY = "This paragraph is ordinary body text that runs across the full width of the page."
+
+    @staticmethod
+    def _ref(idx):
+        return f"หน้า {idx}"
+
+    # ---------- 4. เลขบทข้อเดียว ----------
+    def test_every_chapter_roman_in_both_places_is_one_range_item(self):
+        heads = [(k, f"CHAPTER {r}", 10 + k) for k, r in enumerate(["I", "II", "III", "IV", "V"], start=1)]
+        toc = [(k, h, 3 if k < 4 else 4) for k, h, _i in heads]
+        got = checker_module.chapter_number_issue(heads, toc, [1, 2, 3, 4, 5], [1, 2, 3, 4, 5], self._ref)
+        self.assertEqual(("both", "body", "1–5", "1–5", "หน้า 3 - 4", "หน้า 11, 12, 13, 14, 15", "roman"), got[:7])
+        self.assertEqual(("CHAPTER I", "CHAPTER V", "CHAPTER 1", "CHAPTER 5"), got[9:])
+
+    def test_some_chapters_are_listed_in_full(self):
+        body = [(1, "CHAPTER I", 11), (3, "CHAPTER III", 16), (5, "CHAPTER V", 32)]
+        got = checker_module.chapter_number_issue(body, [], [1, 2, 3, 4, 5], [], self._ref)
+        self.assertEqual(("body", "body", "", "1, 3, 5", "", "หน้า 11, 16, 32", "list"), got[:7])
+        self.assertEqual(('"CHAPTER I", "CHAPTER III", "CHAPTER V"', '"CHAPTER 1", "CHAPTER 3", "CHAPTER 5"'), got[7:9])
+
+    def test_a_toc_only_item_in_thai_digits(self):
+        toc = [(1, "บทที่ ๑", 4), (2, "บทที่ ๒", 4), (3, "บทที่ ๓", 4)]
+        got = checker_module.chapter_number_issue([], toc, [1, 2, 3], [1, 2, 3], self._ref)
+        self.assertEqual(("toc", "front_matter", "1–3", "", "หน้า 4", "", "thai"), got[:7])
+        self.assertEqual(("บทที่ ๑", "บทที่ ๓", "บทที่ 1", "บทที่ 3"), got[9:])
+
+    def test_different_chapters_in_each_place_name_both_sets(self):
+        got = checker_module.chapter_number_issue(
+            [(2, "CHAPTER II", 20)], [(1, "CHAPTER I", 3), (2, "CHAPTER II", 3)], [1, 2, 3], [1, 2, 3], self._ref)
+        self.assertEqual(("both_apart", "body", "1, 2", "2", "หน้า 3", "หน้า 20", "list"), got[:7])
+
+    def test_one_chapter_or_a_mix_is_a_list(self):
+        got = checker_module.chapter_number_issue([(4, "CHAPTER IV", 30)], [], [1, 2, 3, 4, 5], [], self._ref)
+        self.assertEqual(("body", "list", '"CHAPTER IV"', '"CHAPTER 4"'), (got[0], got[6], got[7], got[8]))
+        mixed = [(1, "CHAPTER I", 1), (2, "บทที่ ๒", 2), (3, "CHAPTER III", 3)]
+        self.assertEqual("list", checker_module.chapter_number_issue(mixed, [], [1, 2, 3], [], self._ref)[6])
+        self.assertIsNone(checker_module.chapter_number_issue([], [], [1, 2], [1, 2], self._ref))
+
+    def test_sections_of_the_wording(self):
+        for location, section in (("บทที่ 1–5 ในสารบัญ (หน้า iii) และในเนื้อหา (หน้า 1, 3)", "สารบัญและเนื้อหา (บท)"),
+                                  ("บทที่ 1, 2 ในสารบัญ (หน้า iii) และบทที่ 2 ในเนื้อหา (หน้า 20)", "สารบัญและเนื้อหา (บท)"),
+                                  ("สารบัญ (หน้า iii) บทที่ 1–3", "สารบัญ"), ("บทที่ 1, 3 (หน้า 1, 6)", "เนื้อหา (บท)")):
+            self.assertEqual(section, summary_section({"location": location, "part": "body"}), location)
+
+    def test_toc_heads_are_read_from_the_toc_line(self):
+        toc_ch = [(1, "INTRODUCTION", 1, "CHAPTER I INTRODUCTION 1", 3, ""),
+                  (2, "RESULTS", 5, "CHAPTER 2 RESULTS 5", 3, ""),
+                  (3, "VALIDATION", 9, "CHAPTER III VALIDATION 9", 4, ""),
+                  (4, "บทสรุป", 12, "บทที่ ๔ บทสรุป ๑๒", 4, "")]
+        self.assertEqual([(1, "CHAPTER I", 3), (3, "CHAPTER III", 4), (4, "บทที่ ๔", 4)],
+                         checker_module.toc_non_arabic_heads(toc_ch))
+
+    def test_the_summary_prints_every_value(self):
+        issue = {"location": "บทที่ 1, 3 (หน้า 1, 6)", "found": 'หัวบทเขียนว่า "CHAPTER I", "CHAPTER III"',
+                 "expected": 'ต้องแก้เป็น "CHAPTER 1", "CHAPTER 3"', "fix": "แก้เลขบทให้เป็นเลขอารบิก",
+                 "rule_id": "BODY.CHAPTER_NUMBER"}
+        self.assertEqual('บทที่ 1, 3 (หน้า 1, 6)\n   หัวบทเขียนว่า "CHAPTER I", "CHAPTER III"\n'
+                         '   ต้องแก้เป็น "CHAPTER 1", "CHAPTER 3"', checker_module._summary_sentence(issue))
+
+    def _book(self, chapter_heads, toc_heads):
+        import tempfile
+        toc = [(300, 800, "iii"), (230, 730, "TABLE OF CONTENTS")]
+        toc += [(72, 700 - 16 * k, f"{head} TOPIC {k + 1} {2 * k + 1}") for k, head in enumerate(toc_heads)]
+        toc += [(72, 600, "REFERENCES 7"), (72, 584, "BIOGRAPHY 8")]
+        pages = [toc]
+        for k, head in enumerate(chapter_heads):
+            pages.append([(300, 800, str(2 * k + 1)), (270, 730, head), (255, 714, f"TOPIC {k + 1}"), (72, 690, self.BODY)])
+            pages.append([(300, 800, str(2 * k + 2)), (72, 730, self.BODY)])
+        pages.append([(300, 800, "7"), (250, 730, "REFERENCES"), (72, 700, "Doe, J. (2020). A made-up reference.")])
+        pages.append([(300, 800, "8"), (260, 730, "BIOGRAPHY"), (72, 700, "NAME Made-up Person")])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_placed_lines(pages))
+            result = checker_module.run_check(str(path), None, "free")
+        return [(zone, i) for zone in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][zone]
+                if i["rule_id"] == "BODY.CHAPTER_NUMBER"]
+
+    def test_a_book_with_roman_headings_everywhere_gets_one_red_item(self):
+        [(zone, item)] = self._book(["CHAPTER I", "CHAPTER II", "CHAPTER III"],
+                                    ["CHAPTER I", "CHAPTER II", "CHAPTER III"])
+        self.assertEqual("RED", zone)
+        self.assertEqual("บทที่ 1–3 ในสารบัญ (หน้า iii) และในเนื้อหา (หน้า 1, 3, 5)", item["location"])
+        self.assertEqual('หัวบทใช้เลขโรมัน "CHAPTER I" ถึง "CHAPTER III"', item["found"])
+        self.assertEqual('ต้องแก้เป็นเลขอารบิก "CHAPTER 1" ถึง "CHAPTER 3"', item["expected"])
+        self.assertEqual("แก้เลขบทให้เป็นเลขอารบิก ทั้งในสารบัญและในเนื้อหา", item["fix"])
+
+    def test_some_roman_body_headings_are_listed(self):
+        [(zone, item)] = self._book(["CHAPTER I", "CHAPTER 2", "CHAPTER III"], ["CHAPTER 1", "CHAPTER 2", "CHAPTER 3"])
+        self.assertEqual("บทที่ 1, 3 (หน้า 1, 5)", item["location"])
+        self.assertEqual('หัวบทเขียนว่า "CHAPTER I", "CHAPTER III"', item["found"])
+        self.assertEqual("แก้เลขบทให้เป็นเลขอารบิก", item["fix"])
+
+    def test_a_roman_toc_alone_is_reported(self):
+        [(zone, item)] = self._book(["CHAPTER 1", "CHAPTER 2", "CHAPTER 3"], ["CHAPTER I", "CHAPTER 2", "CHAPTER III"])
+        self.assertEqual("RED", zone)
+        self.assertEqual("สารบัญ (หน้า iii) บทที่ 1, 3", item["location"])
+        self.assertEqual('หัวบทเขียนว่า "CHAPTER I", "CHAPTER III"', item["found"])
+        self.assertEqual('ต้องแก้เป็น "CHAPTER 1", "CHAPTER 3"', item["expected"])
+        self.assertEqual("แก้เลขบทในสารบัญให้เป็นเลขอารบิก", item["fix"])
+        self.assertEqual([], self._book(["CHAPTER 1", "CHAPTER 2", "CHAPTER 3"], ["CHAPTER 1", "CHAPTER 2", "CHAPTER 3"]))
+
+    # ---------- 3. หมวดและชีท ----------
+    def test_the_chapter_count_for_the_whole_book_is_in_the_new_section(self):
+        """"ทั้งเล่ม (สารบัญและเนื้อหา)" ต้องแก้ทั้งสองที่ = หมวดใหม่ (หัวหน้าทีม QA 2.2) · ชีต LoC + Main Content (+ Other ของจำนวนบท)"""
+        rep = Report()
+        rep.add("RED", "body", "ทั้งเล่ม (สารบัญและเนื้อหา)", checker_module.chapter_count_found(7, 6, 6),
+                checker_module.chapter_count_expected(7, checker_module.CANONICAL_OPT1, False),
+                "ปรับโครงบทตามประกาศ ทั้งในสารบัญและในเนื้อหา", "BODY.OPTION1")
+        rep.add("RED", "body", "บทที่ 3 (หน้า 6)", 'หัวบทเขียนว่า "CHAPTER III"', 'ต้องแก้เป็น "CHAPTER 3"',
+                "แก้เลขบทให้เป็นเลขอารบิก", "BODY.CHAPTER_NUMBER")
+        report = checker_module.check_result(rep, {"front_label_style": "roman"})
+        sections = {i["location"]: i["section"] for z in ("RED", "ORANGE", "YELLOW") for i in report["issues_by_zone"][z]}
+        self.assertEqual("สารบัญและเนื้อหา (บท)", sections["ทั้งเล่ม (สารบัญและเนื้อหา)"])
+        self.assertEqual("เนื้อหา (บท)", sections["บทที่ 3 (หน้า 6)"])
+        # จำนวนบทที่บอกแค่ "ทั้งเล่ม" / "โครงบท" (นับจากเนื้อหาอย่างเดียว) คงหมวดเดิม
+        for location in ("ทั้งเล่ม", "โครงบท"):
+            self.assertEqual("เนื้อหา (บท)", summary_section({"location": location, "part": "body"}), location)
+        row = checker_module.sheet_row(report, staff=["SIGNATURE_LAYOUT_OK", "LATE_FEE_NONE"])
+        self.assertEqual({"LoC", "Main Content", "Other"}, {name for name, on in row["flags"].items() if on})
+        summary = checker_module.plain_summary(report)
+        self.assertLess(summary.index("สารบัญและเนื้อหา (บท)"), summary.index("เนื้อหา (บท)\n"))
+
+    def test_sections_and_sheet_columns(self):
+        both = {"location": "บทที่ 3 ในสารบัญ (หน้า ฉ) และในเนื้อหา (หน้า 6)", "part": "front_matter", "rule_id": "BODY.OPTION1"}
+        self.assertEqual("สารบัญและเนื้อหา (บท)", summary_section(both))
+        self.assertEqual({"LoC", "Main Content"}, checker_module.sheet_columns_of(both))
+        self.assertEqual("สารบัญ", summary_section({"location": "สารบัญ (หน้า ฉ) บทที่ 3", "part": "front_matter"}))
+        self.assertEqual("เนื้อหา (บท)", summary_section({"location": "บทที่ 3 (หน้า 6)", "part": "body"}))
+        # ส่วนท้ายเล่มที่บอกทั้งสองที่คงหมวดส่วนท้ายเล่ม (หัวหน้าทีม Q1)
+        for location in ("รายการอ้างอิง ในสารบัญ (หน้า ซ) และในเนื้อหา (หน้า 50)",
+                         "ส่วนท้ายเล่ม ในสารบัญ (หน้า ซ) และในเนื้อหา", "ส่วนท้ายเล่ม ในสารบัญ (หน้า ซ)", "ส่วนท้ายเล่ม"):
+            self.assertEqual("ส่วนท้ายเล่ม", summary_section({"location": location, "part": "end_matter"}), location)
+        order = checker_module.SUMMARY_SECTION_ORDER
+        self.assertEqual(order.index("สารบัญและเนื้อหา (บท)") + 1, order.index("เนื้อหา (บท)"))
+        html = (Path(checker_module.__file__).parent / "templates" / "report.html").read_text(encoding="utf-8")
+        self.assertIn("'สารบัญและเนื้อหา (บท)':'Table of Contents and Main Content (Chapters)'", html)
+
+    # ---------- 2. ลำดับส่วนท้ายในสารบัญ ----------
+    def test_toc_end_order_reads_line_heads_only(self):
+        lines = [(7, "CHAPTER 5 REFERENCES AND SOURCES 40"), (8, "APPENDICES 45"), (8, "APPENDIX A FORMS 46"),
+                 (8, "REFERENCES 55"), (8, "BIOGRAPHY 64")]
+        self.assertEqual([("ภาคผนวก", 8), ("รายการอ้างอิง/บรรณานุกรม", 8), ("ประวัติผู้วิจัย", 8)],
+                         checker_module.toc_end_order(lines, {"ภาคผนวก", "รายการอ้างอิง/บรรณานุกรม", "ประวัติผู้วิจัย"}))
+        self.assertEqual([("ประวัติผู้วิจัย", 8)], checker_module.toc_end_order(lines, {"ประวัติผู้วิจัย"}))
+
+    def test_a_wrong_order_in_the_toc_only_is_orange(self):
+        runner = Update125AppendixHeadings()
+        [(zone, item)] = runner._order(runner._run(("ref", "app", "bio"), toc_order=("app", "ref", "bio")))
+        self.assertEqual("ORANGE", zone)
+        self.assertEqual("ส่วนท้ายเล่ม ในสารบัญ (หน้า iii)", item["location"])
+        self.assertEqual("ลำดับที่พบในสารบัญ: ภาคผนวก แล้ว รายการอ้างอิง/บรรณานุกรม แล้ว ประวัติผู้วิจัย (ในเนื้อหาเรียงถูกแล้ว)",
+                         item["found"])
+        self.assertEqual("เรียงรายการส่วนท้ายเล่มในสารบัญตามลำดับที่กำหนด", item["fix"])
+
+    def test_both_orders_are_separate_summary_lines(self):
+        issue = {"location": "ส่วนท้ายเล่ม ในสารบัญ (หน้า ซ) และในเนื้อหา", "rule_id": "END.STRUCTURE",
+                 "found": "ลำดับที่พบในสารบัญ: ภาคผนวก แล้ว รายการอ้างอิง/บรรณานุกรม · ลำดับที่พบในเนื้อหา: ภาคผนวก (หน้า 40) แล้ว "
+                          "รายการอ้างอิง/บรรณานุกรม (หน้า 50)",
+                 "expected": "ลำดับที่ต้องเป็น: รายการอ้างอิง/บรรณานุกรม แล้ว ภาคผนวก", "fix": "x"}
+        self.assertEqual("ส่วนท้ายเล่ม ในสารบัญ (หน้า ซ) และในเนื้อหา\n"
+                         "   ลำดับที่พบในสารบัญ: ภาคผนวก แล้ว รายการอ้างอิง/บรรณานุกรม\n"
+                         "   ลำดับที่พบในเนื้อหา: ภาคผนวก (หน้า 40) แล้ว รายการอ้างอิง/บรรณานุกรม (หน้า 50)\n"
+                         "   ลำดับที่ต้องเป็น: รายการอ้างอิง/บรรณานุกรม แล้ว ภาคผนวก", checker_module._summary_sentence(issue))
+
+    # ---------- 1. บทคัดย่อขึ้นหน้าใหม่ ----------
+    def test_overflow_lines_are_counted_up_to_the_page_count(self):
+        count = checker_module.abstract_overflow_count
+        page = "v\nKEYWORDS: ALPHA, BETA,\nGAMMA\n40 pages\nชื่อเรื่องสมมุติสำหรับทดสอบ\nนักศึกษาสมมุติ 0000000\nบทคัดย่อ\nเนื้อความ"
+        self.assertEqual(4, count(page))
+        self.assertEqual(2, count("v\nคำสำคัญ: ก, ข\nชื่อเรื่องสมมุติ\nบทคัดย่อ\nเนื้อความ"))
+        self.assertEqual(0, count("v\nชื่อเรื่องสมมุติสำหรับทดสอบ\nนักศึกษาสมมุติ 0000000\nบทคัดย่อ\nคำสำคัญ: ก, ข\n40 หน้า"))
+        self.assertEqual(0, count("v\nKEYWORDS: ALPHA\n40 pages\nTABLE OF CONTENTS"))
+
+    def _abstracts(self, english_first=True, spill=True):
+        import tempfile
+        title = [(72, 712, "A MADE-UP STUDY OF EXAMPLE THINGS"), (72, 696, "TEST PERSON 0000000 XX/M")]
+        def page(label, heading, top=()):
+            lines = [(300, 800, label)] + list(top) + title + [(240, 670, heading), (72, 650, self.BODY)]
+            return lines
+        first_heading, second_heading = ("ABSTRACT", "ABSTRACT (THAI)") if english_first else ("ABSTRACT (THAI)", "ABSTRACT")
+        end_first = [(72, 760, "KEYWORDS: ALPHA, BETA, GAMMA, DELTA, EPSILON, ZETA"), (72, 744, "13 pages")]
+        first = page("iv", first_heading) + ([] if spill else [(72, 630, end_first[0][2]), (72, 614, "13 pages")])
+        second = page("v", second_heading, end_first if spill else ()) + [(72, 630, "KEYWORDS: ETA, THETA"), (72, 614, "13 pages")]
+        toc = [(300, 800, "vi"), (230, 730, "TABLE OF CONTENTS"), (72, 700, "CHAPTER 1 INTRODUCTION 1"),
+               (72, 684, "REFERENCES 3"), (72, 668, "BIOGRAPHY 4")]
+        pages = [first, second, toc,
+                 [(300, 800, "1"), (270, 730, "CHAPTER 1"), (255, 714, "INTRODUCTION"), (72, 690, self.BODY)],
+                 [(300, 800, "2"), (72, 730, self.BODY)],
+                 [(300, 800, "3"), (250, 730, "REFERENCES"), (72, 700, "Doe, J. (2020). A made-up reference.")],
+                 [(300, 800, "4"), (260, 730, "BIOGRAPHY"), (72, 700, "NAME Made-up Person")]]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_placed_lines(pages))
+            result = checker_module.run_check(str(path), None, "free")
+        return [(zone, i) for zone in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][zone]]
+
+    def test_a_second_abstract_below_the_first_ones_overflow_is_red(self):
+        issues = self._abstracts()
+        new_page = [(z, i) for z, i in issues if i["rule_id"] == "FRONT.ABSTRACT_NEW_PAGE"]
+        self.assertEqual(1, len(new_page), issues)
+        zone, item = new_page[0]
+        self.assertEqual(("RED", "บทคัดย่อไทย (หน้า v)"), (zone, item["location"]))
+        self.assertEqual("ไม่ได้ขึ้นหน้าใหม่ เริ่มต่อจากบทคัดย่ออังกฤษในหน้าเดียวกัน", item["found"])
+        self.assertEqual("ต้องขึ้นหน้าใหม่ก่อนบทคัดย่อไทย", item["expected"])
+        # จำนวนหน้าที่ล้นไปถูกอ่านแล้ว ไม่แดง "ไม่พบการระบุจำนวนหน้า" · KEYWORDS 6 คำที่ล้นไปนับให้บทคัดย่ออังกฤษ
+        self.assertFalse([i for _z, i in issues if "ไม่พบการระบุจำนวนหน้า" in i["found"]], issues)
+        keywords = [i for _z, i in issues if i["rule_id"] == "FRONT.KEYWORD_COUNT"]
+        self.assertEqual([("บทคัดย่ออังกฤษ (หน้า v)", "Keywords 6 คำ")], [(i["location"], i["found"]) for i in keywords])
+
+    def test_the_other_way_round_is_checked_too(self):
+        issues = self._abstracts(english_first=False)
+        [item] = [i for _z, i in issues if i["rule_id"] == "FRONT.ABSTRACT_NEW_PAGE"]
+        self.assertEqual("บทคัดย่ออังกฤษ (หน้า v)", item["location"])
+        self.assertEqual("ไม่ได้ขึ้นหน้าใหม่ เริ่มต่อจากบทคัดย่อไทยในหน้าเดียวกัน", item["found"])
+
+    def test_abstracts_on_their_own_pages_say_nothing(self):
+        issues = self._abstracts(spill=False)
+        self.assertFalse([i for _z, i in issues if i["rule_id"] == "FRONT.ABSTRACT_NEW_PAGE"], issues)
+        self.assertFalse([i for _z, i in issues if "ไม่พบการระบุจำนวนหน้า" in i["found"]], issues)
+
+    def test_the_rule_is_red_in_the_catalog(self):
+        self.assertEqual("RED", RULE_CATALOG["FRONT.ABSTRACT_NEW_PAGE"]["failure_zone"])
+        self.assertEqual("RED", checker_module.ABSTRACT_NEW_PAGE_ZONE)
+
+    # ---------- ฉบับอังกฤษ ----------
+    def test_every_new_line_has_an_english_sentence(self):
+        from tools.check_i18n import load_tr, tr_en
+        _block, pairs = load_tr()
+        cases = {
+            "ไม่ได้ขึ้นหน้าใหม่ เริ่มต่อจากบทคัดย่ออังกฤษในหน้าเดียวกัน":
+                "It does not start on a new page; it continues after the English abstract on the same page",
+            "ต้องขึ้นหน้าใหม่ก่อนบทคัดย่อไทย": "The Thai abstract must start on a new page",
+            "แทรกตัวแบ่งหน้า (Page Break) ก่อนบทคัดย่ออังกฤษ": "Insert a page break before the English abstract",
+            "บทที่ 1–7 ในสารบัญ (หน้า vii - viii) และในเนื้อหา (หน้า 1, 3, 6)":
+                "Chapter 1–7 in the table of contents (page vii - viii) and in the body (page 1, 3, 6)",
+            "สารบัญ (หน้า vii) บทที่ 1, 3": "Table of contents (page vii), chapter 1, 3",
+            'หัวบทใช้เลขโรมัน "CHAPTER I" ถึง "CHAPTER VII"': 'The chapter headings use Roman numerals, "CHAPTER I" to "CHAPTER VII"',
+            'หัวบทเขียนว่า "บทที่ ๑", "บทที่ ๓"': 'The chapter headings read "บทที่ ๑", "บทที่ ๓"',
+            'ต้องแก้เป็น "บทที่ 1", "บทที่ 3"': 'Change them to "บทที่ 1", "บทที่ 3"',
+            "ส่วนท้ายเล่ม ในสารบัญ (หน้า viii) และในเนื้อหา": "End matter in the table of contents (page viii) and in the body",
+            "ลำดับที่พบในสารบัญ: ภาคผนวก แล้ว ประวัติผู้วิจัย (ในเนื้อหาเรียงถูกแล้ว)":
+                "Order in the table of contents: Appendix then Biography (the body is in the correct order)",
+            "สารบัญและเนื้อหา (บท)": "Table of Contents and Main Content (Chapters)",
+        }
+        for thai, english in cases.items():
+            self.assertEqual(english, tr_en(thai, pairs), thai)
+
+
+class Update22SectionHeadingInTheHeaderBand(unittest.TestCase):
+    """อัปเดต 2.2 ข้อ 5 (เจ้าของ "ไม่ผิด ไม่ต้องแจ้ง" · หัวหน้าทีมจำกัดเฉพาะภาคผนวก 20 ธ.ค. 2569) — ชื่อภาคผนวกที่หน้านั้นอยู่
+    ในแถบหัวกระดาษไม่นับเป็นข้อความอื่น · ชื่อบท / REFERENCES / BIOGRAPHY ยังแจ้ง · ข้อมูลสมมุติ"""
+
+    BODY = "This paragraph is ordinary body text that runs across the full width of the page."
+
+    def test_each_appendix_page_gets_its_own_appendix_heading_only(self):
+        pages = ["1\nCHAPTER 1\nINTRODUCTION\nbody", "2\nbody", "3\nCHAPTER 2\nMETHODS\nbody", "4\nbody",
+                 "5\nREFERENCES\nDoe, J. (2020).", "6\nAPPENDIX A\nSAMPLE FORM\nbody", "7\nAPPENDIX A\nSAMPLE FORM\nbody",
+                 "8\nAPPENDIX B\nCONSENT LETTER\nbody", "9\nAPPENDIX A\nbody", "10\nBIOGRAPHY\nNAME Made-up Person"]
+        chapters = [(1, "INTRODUCTION", 0, 1, ""), (2, "METHODS", 2, 3, "")]
+        got = checker_module.appendix_header_headings(pages, chapters, 0, {8: "9 APPENDIX A"})
+        for idx in (1, 3, 4, 9):           # บท รายการอ้างอิง ประวัติ = ไม่ยกเว้น
+            self.assertEqual(set(), got[idx], idx)
+        self.assertEqual({"APPENDIXA", "SAMPLEFORM", "APPENDIXASAMPLEFORM"}, got[6])
+        # ภาคผนวก ก ที่ค้างในหน้าของภาคผนวก ข ไม่ใช่หัวข้อของส่วนนั้น
+        self.assertNotIn("APPENDIXA", got[8])
+        self.assertIn("APPENDIXB", got[8])
+
+    def test_a_thai_appendix_heading(self):
+        pages = ["1\nบทที่ 1\nบทนำ\nเนื้อความ", "2\nบรรณานุกรม\nรายการ", "3\nภาคผนวก ก\nแบบสอบถาม\nเนื้อความ",
+                 "4\nภาคผนวก ก\nเนื้อความ", "5\nประวัติผู้วิจัย\nชื่อ"]
+        got = checker_module.appendix_header_headings(pages, [(1, "บทนำ", 0, 1, "")], 0, {3: "4 ภาคผนวก ก"})
+        self.assertIn(norm("ภาคผนวก ก"), got[3])
+        self.assertIn(norm("ภาคผนวก ก แบบสอบถาม"), got[2])
+        self.assertEqual(set(), got[4])
+        self.assertEqual(set(), got[1])
+
+    def _run(self, band_of):
+        """band_of(ดัชนีหน้า) = ข้อความในแถบหัวกระดาษใต้เลขหน้า (top 61 แบบเล่มจริง) หรือ None"""
+        import tempfile
+        toc = [(300, 800, "iii"), (230, 730, "TABLE OF CONTENTS"), (72, 700, "CHAPTER 1 INTRODUCTION 1"),
+               (72, 684, "CHAPTER 2 METHODS 3"), (72, 668, "REFERENCES 5"), (72, 652, "APPENDICES 6"),
+               (90, 636, "APPENDIX A SAMPLE FORM 6"), (90, 620, "APPENDIX B CONSENT LETTER 8"), (72, 604, "BIOGRAPHY 10")]
+        heads = {1: ("CHAPTER 1", "INTRODUCTION"), 3: ("CHAPTER 2", "METHODS"), 5: ("REFERENCES", None),
+                 6: ("APPENDIX A", "SAMPLE FORM"), 8: ("APPENDIX B", "CONSENT LETTER"), 10: ("BIOGRAPHY", None)}
+        pages = [toc]
+        for number in range(1, 11):
+            page = [(300, 800, str(number))]
+            band = band_of(number)
+            if band:
+                page.append((250, 781, band))
+            if number in heads:
+                label, title = heads[number]
+                page.append((260, 730, label))
+                if title:
+                    page.append((250, 714, title))
+            page.append((72, 690, "NAME Made-up Person" if number == 10 else
+                         "Doe, J. (2020). A made-up reference." if number == 5 else self.BODY))
+            pages.append(page)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_placed_lines(pages))
+            result = checker_module.run_check(str(path), None, "free")
+        return [i for zone in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][zone]
+                if i["rule_id"] == "PAGE.HEADER"]
+
+    def test_the_same_appendix_on_every_page_is_not_reported(self):
+        self.assertEqual([], self._run(lambda n: "APPENDIX A" if n in (6, 7) else None))
+        self.assertEqual([], self._run(lambda n: "APPENDIX A SAMPLE FORM" if n in (6, 7) else None))
+
+    def test_another_sections_heading_is_still_reported(self):
+        [item] = self._run(lambda n: "APPENDIX A" if n in (6, 7, 8, 9) else None)
+        self.assertEqual("พบข้อความอื่นนอกจากเลขหน้าในหัวกระดาษส่วนเนื้อหา และส่วนท้าย 2 หน้า", item["found"])
+
+    def test_a_running_head_of_other_text_is_still_reported(self):
+        [item] = self._run(lambda n: "A MADE-UP STUDY" if n in (2, 4) else None)
+        self.assertEqual("พบข้อความอื่นนอกจากเลขหน้าในหัวกระดาษส่วนเนื้อหา และส่วนท้าย 2 หน้า", item["found"])
+        self.assertEqual("หัวกระดาษส่วนเนื้อหา และส่วนท้าย", item["location"])
+        # ชื่อภาคผนวกถัดไปในหัวกระดาษของภาคผนวกก่อนหน้า
+        [item] = self._run(lambda n: "APPENDIX B" if n == 7 else None)
+        self.assertIn(" 1 หน้า", item["found"])
+
+    def test_the_same_chapter_in_the_header_band_is_still_reported(self):
+        """ชื่อบทในหัวกระดาษคือ running head ที่กฎนี้จับ (หัวหน้าทีมแก้ข้อ 5 20 ธ.ค. 2569)"""
+        [item] = self._run(lambda n: {2: "CHAPTER 1 INTRODUCTION", 4: "CHAPTER 2 METHODS"}.get(n))
+        self.assertIn(" 2 หน้า", item["found"])
+        [item] = self._run(lambda n: {2: "INTRODUCTION", 4: "METHODS"}.get(n))
+        self.assertIn(" 2 หน้า", item["found"])
+
+    def test_references_and_biography_in_the_header_band_are_still_reported(self):
+        [item] = self._run(lambda n: {5: "REFERENCES", 10: "BIOGRAPHY"}.get(n))
+        self.assertIn(" 2 หน้า", item["found"])

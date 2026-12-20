@@ -473,6 +473,23 @@ RULE_CATALOG = {
             "เลขหน้าสุดท้าย = สีส้มเสมอ ไม่ว่าต่างกี่หน้า ให้เจ้าหน้าที่ยืนยัน",
         ),
     },
+    # อัปเดต 2.2 (เจ้าของอนุมัติสเปก 18 ธ.ค. 2569 · rule ใหม่ตามหัวหน้าทีม Q3)
+    "FRONT.ABSTRACT_NEW_PAGE": {
+        "title": "บทคัดย่อแต่ละภาษาต้องเริ่มที่หน้าใหม่",
+        "title_en": "Each abstract must start on a new page",
+        "checks": (
+            "บทคัดย่ออีกภาษาต้องขึ้นหน้าใหม่ ไม่เริ่มต่อใต้ท้ายบทคัดย่อแรก (KEYWORDS / จำนวนหน้า) ในหน้าเดียวกัน "
+            "— ตรวจทั้งไทยก่อนอังกฤษและอังกฤษก่อนไทย"
+        ),
+        "checks_en": (
+            "The second abstract must start on a new page, not continue below the end of the first "
+            "abstract (its keywords and page count) on the same page; checked in both orders"
+        ),
+        "basis": "template ส่วนนำ (บทคัดย่อแต่ละภาษาเริ่มหน้าใหม่) + กติกาปฏิบัติงาน (เจ้าของ 18 ธ.ค. 2569)",
+        "failure_zone": "RED",
+        "references": ("กติกาปฏิบัติงาน (18 ธ.ค. 2569 อัปเดต 2.2): บทคัดย่ออังกฤษที่ KEYWORDS กับจำนวนหน้าล้นไปหน้าถัดไป "
+                       "แล้วบทคัดย่อไทยเริ่มต่อใต้บรรทัดนั้นในหน้าเดียวกัน = แดง · ระบบอ่านส่วนที่ล้นเป็นของบทคัดย่อแรก",),
+    },
     # อัปเดต 1.12 (เจ้าของ 25 พ.ย. 2569 "บอกให้เขาทำ format ที่ถูกสิ สีส้ม")
     "BODY.CHAPTER_NEW_PAGE": {
         "title": "ทุกบทต้องเริ่มที่หน้าใหม่",
@@ -728,16 +745,21 @@ RULE_CATALOG = {
     "BODY.CHAPTER_NUMBER": {
         "title": "เลขบทในหัวบทต้องเป็นเลขอารบิก",
         "title_en": "Chapter numbers in chapter headings must be Arabic numerals",
-        "checks": "เลขบทในหัวบทต้องเป็นเลขอารบิก ทั้งเล่มไทยและเล่มอังกฤษ (ไม่ใช่เลขไทย)",
+        "checks": (
+            "เลขบทในหัวบทและในสารบัญต้องเป็นเลขอารบิก ทั้งเล่มไทยและเล่มอังกฤษ (ไม่ใช่เลขไทยหรือเลขโรมัน) "
+            "— แจ้งข้อเดียวทั้งเล่ม บอกทุกบทที่ผิดทั้งในสารบัญและในเนื้อหา"
+        ),
         "checks_en": (
-            "Chapter numbers in chapter headings must be Arabic numerals in both Thai and English "
-            "documents (not Thai digits)"
+            "Chapter numbers in chapter headings and in the table of contents must be Arabic numerals in "
+            "both Thai and English documents (not Thai digits or Roman numerals); one item for the whole "
+            "document naming every wrong chapter in the table of contents and in the body"
         ),
         "basis": "template และกติกาปฏิบัติงานของเจ้าหน้าที่",
         "references": (
             "คู่มือ หน้า 7, 16, 18 และ 83-93",
             "กติกาปฏิบัติงาน (ก.ย. 2569): เลขอารบิกทั้งเล่มไทยและเล่มอังกฤษ "
             "เล่มไทยใช้เลขอารบิก ไม่ใช่เลขไทย",
+            "กติกาปฏิบัติงาน (18 ธ.ค. 2569 อัปเดต 2.2): รวมเป็นข้อเดียวทั้งเล่ม (เดิมแจ้งรายบท) และตรวจเลขบทในสารบัญด้วย",
         ),
     },
     "BODY.OPTION2": {
@@ -766,7 +788,9 @@ RULE_CATALOG = {
             "the biography heading is ประวัติผู้วิจัย (Thai document) / BIOGRAPHY (English document)"
         ),
         "basis": "ประกาศฯ และคู่มือ",
-        "references": ("ประกาศฯ ข้อ 4.1.3 หน้า 6 และข้อ 4.2.3 หน้า 7", "คู่มือ หน้า 19-21, 38-40, 94-96 และ 112-114"),
+        "references": ("ประกาศฯ ข้อ 4.1.3 หน้า 6 และข้อ 4.2.3 หน้า 7", "คู่มือ หน้า 19-21, 38-40, 94-96 และ 112-114",
+                       "กติกาปฏิบัติงาน (18 ธ.ค. 2569 อัปเดต 2.2): ลำดับส่วนท้ายดูทั้งในสารบัญและในเนื้อหา "
+                       "— ผิดทั้งสองที่ = แดง ผิดที่เดียว = ส้มรอยืนยัน บอกว่าผิดที่ไหน"),
     },
     "FORMAT.BOLD": {
         "title": "หัวข้อหลักในสารบัญต้องเป็นตัวหนา",
@@ -929,18 +953,21 @@ RULE_CATALOG = {
         "title_en": "The header carries only the page number",
         "checks": (
             "หัวกระดาษมีได้เพียงเลขหน้า (ไม่มีชื่อบทหรือข้อความอื่น) — ส่วนนำตามภาษาของเล่ม (ก ข ค / "
-            "i ii iii) · ส่วนเนื้อหาและส่วนท้ายเลขอารบิกเท่านั้น"
+            "i ii iii) · ส่วนเนื้อหาและส่วนท้ายเลขอารบิกเท่านั้น · ชื่อภาคผนวกที่หน้านั้นอยู่ในแถบหัวกระดาษไม่นับเป็นข้อความอื่น "
+            "(ชื่อบทยังนับ)"
         ),
         "checks_en": (
             "The header may carry only the page number (no chapter title or other text): front "
             "matter in the document's style (ก ข ค / i ii iii); body and end matter in Arabic "
-            "numerals only"
+            "numerals only. The heading of the appendix the page belongs to does not count as other text "
+            "in the header (chapter titles still do)"
         ),
         "basis": "ประกาศฯ และคู่มือ",
         "failure_zone": "ORANGE",
         "references": (
             "ประกาศฯ ข้อ 4.1.1.5 หน้า 4 (การวางเลขหน้า)",
             "คู่มือ หน้า 6, 16-21 (หัวกระดาษมีเฉพาะเลขหน้า ไม่มี running head)",
+            "เจ้าของตัดสิน (อัปเดต 2.2 ข้อ 5 ผ่านหัวหน้าทีม): ชื่อภาคผนวกที่หน้านั้นอยู่ในแถบหัวกระดาษ \"ไม่ผิด ไม่ต้องแจ้ง\" (เฉพาะภาคผนวก)",
         ),
     },
     "UNCERTAIN.REVIEW": {

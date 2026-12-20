@@ -297,7 +297,8 @@ def tr_whole(text, pairs):
     def sub(g):
         raw = hit[1].group(int(g.group(1))) or ""
         # ค่าที่คร่อมด้วยเครื่องหมายคำพูดทั้งก้อน = ค่าที่อ่านได้จากเล่ม คงเป็นไทยเสมอ
-        if re.fullmatch(r'"[^"]*"', raw.strip()):
+        # รายการค่าจากเล่มคั่นด้วยจุลภาค (อัปเดต 2.2) ก็คงไว้ทั้งก้อน — ตรงกับ trWhole ใน JS
+        if re.fullmatch(r'"[^"]*"(?:, "[^"]*")*', raw.strip()):
             return raw
         # เลขข้อย่อย "(1) " คงไว้ทั้งช่องว่าง (ตรงกับ trWhole ใน JS)
         if re.fullmatch(r"\(\d+\)\s*", raw):
