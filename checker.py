@@ -11169,20 +11169,21 @@ def abstract_overflow_count(page_text):
 def _report_abstract_new_page(rep, thai_second, where):
     """บทคัดย่อที่เริ่มต่อใต้ท้ายบทคัดย่ออีกภาษาในหน้าเดียวกัน — แดง FRONT.ABSTRACT_NEW_PAGE (อัปเดต 2.2)
 
-    ตรวจทั้งสองทาง (อังกฤษก่อนไทย และไทยก่อนอังกฤษ) · ป้ายใช้ "บทคัดย่อไทย/บทคัดย่ออังกฤษ" แบบ abstract_page_label
-    ไม่ใช่ "บทคัดย่อภาษาไทย" — คำว่า "ภาษาไทย" ทำให้ classify() จัดข้อเข้าหมวดภาษาไม่ครบตามหลักสูตร
+    ตรวจทั้งสองทาง (อังกฤษก่อนไทย และไทยก่อนอังกฤษ) · ถ้อยคำแบบ ก ของเจ้าของ (อัปเดต 2.2.1 — ถ้อยคำ 2.2 "ไม่ได้ขึ้นหน้าใหม่
+    เริ่มต่อจาก…" ไม่มีประธาน เจ้าของว่า "แปลกๆ") ใช้ "บทคัดย่อภาษาไทย" — classify() จัดหมวดจากรหัสกฎ (โครงสร้างเล่ม)
+    คำว่า "ภาษาไทย" จึงไม่พาข้อไปหมวดภาษาไม่ครบตามหลักสูตร · หมวดข้อความสรุป (บทคัดย่อ) และชีท (Abstract) ไม่เปลี่ยน
     เขียนถ้อยคำเต็มทั้งสองทาง ตัวอ่านโค้ดของหน้า /rules จะได้ไม่ประกอบคู่ที่เป็นไปไม่ได้ (ป้ายเดียวกันทั้งสองฝั่ง)
     """
     if thai_second:
-        rep.add(ABSTRACT_NEW_PAGE_ZONE, "front_matter", f"บทคัดย่อไทย ({where})",
-                "ไม่ได้ขึ้นหน้าใหม่ เริ่มต่อจากบทคัดย่ออังกฤษในหน้าเดียวกัน",
-                "ต้องขึ้นหน้าใหม่ก่อนบทคัดย่อไทย",
-                "แทรกตัวแบ่งหน้า (Page Break) ก่อนบทคัดย่อไทย", "FRONT.ABSTRACT_NEW_PAGE")
+        rep.add(ABSTRACT_NEW_PAGE_ZONE, "front_matter", f"บทคัดย่อภาษาไทย ({where})",
+                "บทคัดย่อภาษาไทยเริ่มต่อท้ายบทคัดย่อภาษาอังกฤษในหน้าเดียวกัน",
+                "บทคัดย่อภาษาไทยต้องเริ่มที่หน้าใหม่",
+                "แทรกตัวแบ่งหน้า (Page Break) ก่อนบทคัดย่อภาษาไทย", "FRONT.ABSTRACT_NEW_PAGE")
     else:
-        rep.add(ABSTRACT_NEW_PAGE_ZONE, "front_matter", f"บทคัดย่ออังกฤษ ({where})",
-                "ไม่ได้ขึ้นหน้าใหม่ เริ่มต่อจากบทคัดย่อไทยในหน้าเดียวกัน",
-                "ต้องขึ้นหน้าใหม่ก่อนบทคัดย่ออังกฤษ",
-                "แทรกตัวแบ่งหน้า (Page Break) ก่อนบทคัดย่ออังกฤษ", "FRONT.ABSTRACT_NEW_PAGE")
+        rep.add(ABSTRACT_NEW_PAGE_ZONE, "front_matter", f"บทคัดย่อภาษาอังกฤษ ({where})",
+                "บทคัดย่อภาษาอังกฤษเริ่มต่อท้ายบทคัดย่อภาษาไทยในหน้าเดียวกัน",
+                "บทคัดย่อภาษาอังกฤษต้องเริ่มที่หน้าใหม่",
+                "แทรกตัวแบ่งหน้า (Page Break) ก่อนบทคัดย่อภาษาอังกฤษ", "FRONT.ABSTRACT_NEW_PAGE")
 
 
 def abstract_page_label(start_idx, abs_en_pages, abs_th_pages):
@@ -11251,6 +11252,19 @@ def toc_title_continuation(next_line):
     return text
 
 
+def join_wrapped_title(first, rest):
+    """ต่อบรรทัดชื่อบทที่ตัดขึ้นบรรทัดใหม่ — บรรทัดที่จบด้วยขีด ("…AI-IN-" / "CLOUD USE …") ต่อแบบไม่เว้นวรรค (อัปเดต 2.2.1)
+
+    เล่มจริงสารบัญบทที่ 3 ตัดกลางคำ "AI-IN-CLOUD" ที่ขีด · บรรทัดที่จบด้วยคำเต็มต่อด้วยวรรคเดียวเหมือนเดิม
+    """
+    first, rest = (first or "").rstrip(), (rest or "").strip()
+    if not rest:
+        return first
+    if not first:
+        return rest
+    return f"{first}{rest}" if re.search(r'[-‐‑]$', first) else f"{first} {rest}"
+
+
 def toc_title_joined(toc_title, next_line, target):
     """ชื่อบทในสารบัญรวมบรรทัดถัดไป เมื่อรวมแล้วตรง target (ชื่อบทในเนื้อหา) — ไม่งั้นคืนชื่อเดิม
 
@@ -11258,8 +11272,8 @@ def toc_title_joined(toc_title, next_line, target):
     ระบบอ่านแค่บรรทัดแรก จึงแจ้งแดงว่าชื่อบทในสารบัญกับในเนื้อหาไม่ตรง · รวมเฉพาะเมื่อรวมแล้วตรง ชื่อที่ขาดคำจริงจึงยังแจ้งเหมือนเดิม
     """
     rest = toc_title_continuation(next_line)
-    if rest and target and norm(f"{toc_title} {rest}") == norm(target):
-        return f"{toc_title} {rest}"
+    if rest and target and norm(join_wrapped_title(toc_title, rest)) == norm(target):
+        return join_wrapped_title(toc_title, rest)
     return toc_title
 
 
@@ -11275,8 +11289,8 @@ def chapter_title_wrapped_join(toc_title, toc_next, body_title, body_next):
     if not toc_title or not body_title:
         return ""
     toc_rest, body_rest = toc_title_continuation(toc_next), toc_title_continuation(body_next)
-    tocs = {norm(toc_title)} | ({norm(f"{toc_title} {toc_rest}")} if toc_rest else set())
-    bodies = [body_title] + ([f"{body_title} {body_rest}"] if body_rest else [])
+    tocs = {norm(toc_title)} | ({norm(join_wrapped_title(toc_title, toc_rest))} if toc_rest else set())
+    bodies = [body_title] + ([join_wrapped_title(body_title, body_rest)] if body_rest else [])
     return next((soft(b) for b in reversed(bodies) if norm(b) in tocs), "")
 
 
@@ -11320,7 +11334,10 @@ def toc_title_overflow(line, following, limit=2):
         if ends:
             page = int(ends.group(1))
             break
-    return " ".join(parts), page
+    joined = ""
+    for part in parts:
+        joined = join_wrapped_title(joined, part)
+    return joined, page
 
 
 def toc_split_chapter(line, next_line):
@@ -11796,7 +11813,7 @@ def chapter_title_verdict(title, chapter_no, option, next_line=""):
     if kind == 'exact':
         return None
     if canonical_title_wrapped(title, next_line, canon[chapter_no - 1]):
-        whole = f"{title} {_strip_toc_page_number(next_line)}"
+        whole = join_wrapped_title(title, _strip_toc_page_number(next_line))
         if any(same_spelling(whole, candidate) for candidate in canon[chapter_no - 1]):
             return None
         return canonical_title_status(whole, chapter_no, option)
@@ -11901,6 +11918,49 @@ def _chapter_match(line):
 
 # บรรทัด "บทที่ N" ที่เริ่มเลยกึ่งกลางพื้นที่พิมพ์ไปทางขวาเกินครึ่งนิ้ว = เซลล์ตาราง ไม่ใช่หัวบท (อัปเดต 1.12.3)
 _HEADING_RIGHT_SLACK = 36
+
+
+def chapter_line_in_sentence(line, previous=""):
+    """บรรทัด "Chapter N" / "บทที่ N" ที่เป็นท้ายประโยคในย่อหน้า ไม่ใช่หัวบท (อัปเดต 2.2.1 เจ้าของอนุมัติ)
+
+    เล่มจริงหน้า 91 พิมพ์ "...discussed in Section 3.4.2.3 of" แล้วตัดบรรทัดเป็น "Chapter 3." — ถูกอ่านเป็นหัวบทที่ 3
+    แทนบทที่ 3 จริง (หน้า 30) แล้วได้ 4 ข้อผิดตามมา · ตัดสินจากรูปแบบบรรทัด ไม่ใช่ตำแหน่งในหน้า (หัวบทจริงที่ไม่ขึ้นหน้าใหม่
+    ยังเป็นหัวบท ข้อ BODY.CHAPTER_NEW_PAGE ยังแจ้ง):
+    - บรรทัดจบด้วยวรรคตอนของประโยค (. , ; ! ?) — หัวบทไม่มี
+    - บรรทัดก่อนหน้าเป็นประโยคภาษาอังกฤษที่ยังไม่จบ (คำสุดท้ายขึ้นต้นตัวพิมพ์เล็ก เช่น "of" "in" หรือจบด้วยจุลภาค/ขีด —
+      คำขึ้นต้นตัวใหญ่อย่างหัวตาราง "Detail" ไม่นับ) และยาวแบบบรรทัดเนื้อหา (อย่างน้อย
+      4 คำ 25 ตัวอักษร — เล่มจริงมีเศษข้อความ 2 ตัวอักษรเหนือหัวบทที่ 1 จริง) — previous = บรรทัดเนื้อหาก่อนหน้า ไม่ใช่เลขหน้า
+      ("" = บรรทัดแรกของหน้า) · ภาษาไทยไม่มีจุดจบประโยค จึงไม่ใช้ข้อนี้
+    """
+    if re.search(r'[.,;!?]$', soft(line)):
+        return True
+    previous = soft(previous)
+    return bool(len(previous) >= 25 and len(previous.split()) >= 4
+                and re.search(r'(?:(?:^|\s)[a-z]+|[,\-–])$', previous))
+
+
+def pick_chapter_headings(body_ch, toc_by_ch):
+    """บทละหนึ่งตัวจาก body_ch (เรียงตามหน้า) — เลขบทซ้ำใช้ตัวที่ชื่อบทตรงชื่อในสารบัญ ไม่มีก็ตัวแรก (อัปเดต 2.2.1)
+
+    toc_by_ch = {เลขบท: (ชื่อบทในสารบัญ, ...)} · ชื่อบทหลายบรรทัดในเนื้อหาเทียบแค่ต้นชื่อ (บรรทัดแรก)
+    """
+    chosen = {}
+    for entry in body_ch:
+        cn, title = entry[0], norm(entry[1])
+        toc_title = norm((toc_by_ch.get(cn) or ("",))[0])
+        if cn not in chosen:
+            chosen[cn] = entry
+        elif toc_title and title and toc_title.startswith(title) and not toc_title.startswith(norm(chosen[cn][1])):
+            chosen[cn] = entry
+    return [chosen[cn] for cn in sorted(chosen, key=lambda n: chosen[n][2])]
+
+
+def _previous_content_line(lines, j):
+    """บรรทัดก่อนบรรทัดที่ j ที่ไม่ใช่เลขหน้า ("" ถ้าไม่มี)"""
+    for k in range(j - 1, -1, -1):
+        if not _PAGE_LABEL_LINE.fullmatch(soft(lines[k])):
+            return lines[k]
+    return ""
 
 
 def _word_rows(words):
@@ -12240,7 +12300,8 @@ def classify(issue):
     # (เช่น "บทคัดย่อภาษาไทย" ทำให้ลำดับส่วนนำตกไปหมวดภาษาไม่ครบตามหลักสูตร) และการที่
     # หน้าปกไม่ได้อยู่แผ่นแรกก็ไม่มีคำไหนตรงเลย เลยตกหมวด "อื่นๆ" ทั้งที่เป็นเรื่อง
     # โครงสร้างเล่มชัด ๆ
-    if issue.get("rule_id") in ("FRONT.COVER_FIRST", "FRONT.ORDER", "END.STRUCTURE"):
+    # บทคัดย่อไม่ขึ้นหน้าใหม่ (อัปเดต 2.2.1) ถ้อยคำมี "บทคัดย่อภาษาไทย/ภาษาอังกฤษ" — หมวดเดิมของ 2.2 คือโครงสร้างเล่ม
+    if issue.get("rule_id") in ("FRONT.COVER_FIRST", "FRONT.ORDER", "END.STRUCTURE", "FRONT.ABSTRACT_NEW_PAGE"):
         return "โครงสร้างเล่ม"
     # "หน้านี้มีชื่อเรื่องอีกภาษาอยู่ด้วย" ไม่ใช่ "ชื่อเรื่องไม่ตรง บฑ.1" — ชื่อเรื่องตรงทุกตัว
     # แต่มีชื่อเรื่องเกินมาอีกอัน ถ้าปล่อยให้ตกหมวดเดิมตามคำว่า "ชื่อเรื่อง" เจ้าหน้าที่จะ
@@ -13243,6 +13304,9 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
             # "บทที่ N" ในเซลล์ตาราง (หัวตารางซ้ำบนหน้าต่อ) ไม่ใช่หัวบท — อัปเดต 1.12.3
             if cn is not None and cn in table_chapter_cells.get(i, ()):
                 continue
+            # "...of / Chapter 3." ท้ายประโยคในย่อหน้า ไม่ใช่หัวบท (อัปเดต 2.2.1)
+            if cn is not None and chapter_line_in_sentence(l, _previous_content_line(tls, j)):
+                continue
             if cn is not None and j + 1 < len(tls):
                 title = tls[j+1]
                 # หัวบทที่เขียน "(ต่อ)" เป็นหน้าถัดไปของบทเดิม ไม่ใช่บทใหม่
@@ -13265,7 +13329,8 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
         for j, line in enumerate(page_lines[:-1]):
             cn = _chapter_match(line)
             if (cn is None or norm(line) not in number_line_heads[i].get(cn, ())
-                    or cn in table_chapter_cells.get(i, ()) or any(c[0] == cn for c in body_ch)):
+                    or cn in table_chapter_cells.get(i, ()) or any(c[0] == cn for c in body_ch)
+                    or chapter_line_in_sentence(line, _previous_content_line(page_lines, j))):
                 continue
             title = page_lines[j + 1]
             if is_continuation_heading(line) or is_continuation_heading(title) or re.match(r'\d', title):
@@ -13588,7 +13653,8 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     if chapters_mode == "strict":
         rule_id = "BODY.OPTION1" if option == 1 else "BODY.OPTION2"
         toc_by_ch = {c[0]: (_toc_chapter_title(c[3]), c[4], c[5]) for c in toc_ch}
-        body_by_ch = ({c[0]: (c[1], c[2], c[4]) for c in body_ch}
+        # เลขบทซ้ำ: ใช้ตัวที่ชื่อบทตรงสารบัญ ไม่มีก็ตัวแรก — เดิมตัวหลังแทนที่ตัวจริง (อัปเดต 2.2.1)
+        body_by_ch = ({c[0]: (c[1], c[2], c[4]) for c in pick_chapter_headings(body_ch, toc_by_ch)}
                       if body_ch and BODY_RULES['check_body_title_against_canonical'] else {})
 
         def _title_status(title, cn, next_line=""):

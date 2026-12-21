@@ -18501,9 +18501,15 @@ class Update22AbstractPagesChapterNumbersEndOrderAndSections(unittest.TestCase):
         new_page = [(z, i) for z, i in issues if i["rule_id"] == "FRONT.ABSTRACT_NEW_PAGE"]
         self.assertEqual(1, len(new_page), issues)
         zone, item = new_page[0]
-        self.assertEqual(("RED", "บทคัดย่อไทย (หน้า v)"), (zone, item["location"]))
-        self.assertEqual("ไม่ได้ขึ้นหน้าใหม่ เริ่มต่อจากบทคัดย่ออังกฤษในหน้าเดียวกัน", item["found"])
-        self.assertEqual("ต้องขึ้นหน้าใหม่ก่อนบทคัดย่อไทย", item["expected"])
+        # ถ้อยคำแบบ ก ของเจ้าของ (อัปเดต 2.2.1)
+        self.assertEqual(("RED", "บทคัดย่อภาษาไทย (หน้า v)"), (zone, item["location"]))
+        self.assertEqual("บทคัดย่อภาษาไทยเริ่มต่อท้ายบทคัดย่อภาษาอังกฤษในหน้าเดียวกัน", item["found"])
+        self.assertEqual("บทคัดย่อภาษาไทยต้องเริ่มที่หน้าใหม่", item["expected"])
+        self.assertEqual("แทรกตัวแบ่งหน้า (Page Break) ก่อนบทคัดย่อภาษาไทย", item["fix"])
+        # คำว่า "ภาษาไทย" ไม่พาข้อไปหมวดภาษาไม่ครบตามหลักสูตร — หมวด/ชีทเดิมของ 2.2
+        self.assertEqual("โครงสร้างเล่ม", item["category"])
+        self.assertEqual("บทคัดย่อ", item["section"])
+        self.assertEqual({"Abstract"}, checker_module.sheet_columns_of(item))
         # จำนวนหน้าที่ล้นไปถูกอ่านแล้ว ไม่แดง "ไม่พบการระบุจำนวนหน้า" · KEYWORDS 6 คำที่ล้นไปนับให้บทคัดย่ออังกฤษ
         self.assertFalse([i for _z, i in issues if "ไม่พบการระบุจำนวนหน้า" in i["found"]], issues)
         keywords = [i for _z, i in issues if i["rule_id"] == "FRONT.KEYWORD_COUNT"]
@@ -18512,8 +18518,10 @@ class Update22AbstractPagesChapterNumbersEndOrderAndSections(unittest.TestCase):
     def test_the_other_way_round_is_checked_too(self):
         issues = self._abstracts(english_first=False)
         [item] = [i for _z, i in issues if i["rule_id"] == "FRONT.ABSTRACT_NEW_PAGE"]
-        self.assertEqual("บทคัดย่ออังกฤษ (หน้า v)", item["location"])
-        self.assertEqual("ไม่ได้ขึ้นหน้าใหม่ เริ่มต่อจากบทคัดย่อไทยในหน้าเดียวกัน", item["found"])
+        self.assertEqual("บทคัดย่อภาษาอังกฤษ (หน้า v)", item["location"])
+        self.assertEqual("บทคัดย่อภาษาอังกฤษเริ่มต่อท้ายบทคัดย่อภาษาไทยในหน้าเดียวกัน", item["found"])
+        self.assertEqual("บทคัดย่อภาษาอังกฤษต้องเริ่มที่หน้าใหม่", item["expected"])
+        self.assertEqual("โครงสร้างเล่ม", item["category"])
 
     def test_abstracts_on_their_own_pages_say_nothing(self):
         issues = self._abstracts(spill=False)
@@ -18529,10 +18537,15 @@ class Update22AbstractPagesChapterNumbersEndOrderAndSections(unittest.TestCase):
         from tools.check_i18n import load_tr, tr_en
         _block, pairs = load_tr()
         cases = {
-            "ไม่ได้ขึ้นหน้าใหม่ เริ่มต่อจากบทคัดย่ออังกฤษในหน้าเดียวกัน":
-                "It does not start on a new page; it continues after the English abstract on the same page",
-            "ต้องขึ้นหน้าใหม่ก่อนบทคัดย่อไทย": "The Thai abstract must start on a new page",
-            "แทรกตัวแบ่งหน้า (Page Break) ก่อนบทคัดย่ออังกฤษ": "Insert a page break before the English abstract",
+            "บทคัดย่อภาษาไทย (หน้า v)": "Thai abstract (page v)",
+            "บทคัดย่อภาษาอังกฤษ (หน้า v)": "English abstract (page v)",
+            "บทคัดย่อภาษาไทยเริ่มต่อท้ายบทคัดย่อภาษาอังกฤษในหน้าเดียวกัน":
+                "The Thai abstract starts right after the English abstract on the same page",
+            "บทคัดย่อภาษาอังกฤษเริ่มต่อท้ายบทคัดย่อภาษาไทยในหน้าเดียวกัน":
+                "The English abstract starts right after the Thai abstract on the same page",
+            "บทคัดย่อภาษาไทยต้องเริ่มที่หน้าใหม่": "The Thai abstract must start on a new page",
+            "บทคัดย่อภาษาอังกฤษต้องเริ่มที่หน้าใหม่": "The English abstract must start on a new page",
+            "แทรกตัวแบ่งหน้า (Page Break) ก่อนบทคัดย่อภาษาอังกฤษ": "Insert a page break before the English abstract",
             "บทที่ 1–7 ในสารบัญ (หน้า vii - viii) และในเนื้อหา (หน้า 1, 3, 6)":
                 "Chapter 1–7 in the table of contents (page vii - viii) and in the body (page 1, 3, 6)",
             "สารบัญ (หน้า vii) บทที่ 1, 3": "Table of contents (page vii), chapter 1, 3",
@@ -18631,3 +18644,83 @@ class Update22SectionHeadingInTheHeaderBand(unittest.TestCase):
     def test_references_and_biography_in_the_header_band_are_still_reported(self):
         [item] = self._run(lambda n: {5: "REFERENCES", 10: "BIOGRAPHY"}.get(n))
         self.assertIn(" 2 หน้า", item["found"])
+
+
+class Update221ChapterWordInASentenceAndHyphenWrappedTocTitles(unittest.TestCase):
+    """อัปเดต 2.2.1 (เจ้าของอนุมัติ) — "...of / Chapter 3." ในย่อหน้าไม่ใช่หัวบท · ชื่อบทในสารบัญตัดที่ขีดต่อไม่เว้นวรรค · ข้อมูลสมมุติ"""
+
+    BODY = "This paragraph is ordinary body text that runs across the full width of the page."
+
+    def test_the_line_form_decides(self):
+        in_sentence = checker_module.chapter_line_in_sentence
+        self.assertTrue(in_sentence("Chapter 3.", "the model discussed in Section 3.4.2 of"))
+        self.assertTrue(in_sentence("Chapter 3.", ""))                          # วรรคตอนท้าย
+        self.assertTrue(in_sentence("Chapter 2,", "results reported in"))
+        self.assertTrue(in_sentence("CHAPTER 3", "the framework is described in"))   # ประโยคก่อนหน้ายังไม่จบ
+        self.assertFalse(in_sentence("CHAPTER 3", ""))
+        self.assertFalse(in_sentence("CHAPTER 3", "This is the last sentence of the previous chapter."))
+        self.assertFalse(in_sentence("CHAPTER 3", "A MADE-UP RUNNING TITLE"))
+        self.assertFalse(in_sentence("บทที่ 1", "et"))                          # เศษข้อความสั้น ไม่ใช่ประโยค
+        self.assertFalse(in_sentence("CHAPTER 1", "see the made-up"))
+        self.assertFalse(in_sentence("CHAPTER 2", "Factor Items to do in Detail"))   # หัวตาราง คำท้ายตัวใหญ่
+        self.assertTrue(in_sentence("CHAPTER 2", "the results are described further in the following,"))
+        self.assertFalse(in_sentence("บทที่ 3", "เนื้อความภาษาไทยของบทก่อนหน้าที่ไม่มีจุดจบประโยค"))
+        lines = ["91", "the model discussed in Section 3.4 of", "Chapter 3."]
+        self.assertEqual("the model discussed in Section 3.4 of", checker_module._previous_content_line(lines, 2))
+        self.assertEqual("", checker_module._previous_content_line(["12", "CHAPTER 2"], 1))
+
+    def test_a_repeated_chapter_number_keeps_the_real_heading(self):
+        body = [(3, "TRUST AND USE", 30), (3, "In a broader context, the value of", 91), (4, "RESULTS", 92)]
+        toc = {3: ("TRUST AND USE",), 4: ("RESULTS",)}
+        self.assertEqual([(3, "TRUST AND USE", 30), (4, "RESULTS", 92)], checker_module.pick_chapter_headings(body, toc))
+        # ตัวหลังตรงสารบัญ ตัวแรกไม่ตรง = ใช้ตัวหลัง · ไม่มีชื่อในสารบัญ = ตัวแรก
+        self.assertEqual([(3, "TRUST AND USE", 91)],
+                         checker_module.pick_chapter_headings([(3, "SOMETHING ELSE", 30), (3, "TRUST AND USE", 91)], toc))
+        self.assertEqual([(5, "A", 10)], checker_module.pick_chapter_headings([(5, "A", 10), (5, "B", 20)], toc))
+
+    def test_toc_titles_wrapped_at_a_hyphen_join_without_a_space(self):
+        join = checker_module.join_wrapped_title
+        self.assertEqual("THE EXTENT OF AI-IN-CLOUD USE", join("THE EXTENT OF AI-IN-", "CLOUD USE"))
+        self.assertEqual("STUDY AND EVALUATION", join("STUDY AND", "EVALUATION"))
+        self.assertEqual("ONLY", join("ONLY", ""))
+        overflow = checker_module.toc_title_overflow
+        self.assertEqual(("CLOUD USE IN THE MADE-UP SECTOR", None),
+                         overflow("CHAPTER 3 TRUST AND AI-IN- 30", ["CLOUD USE IN THE MADE-UP SECTOR", "CHAPTER 4 X 62"]))
+        # สามบรรทัดที่จบด้วยคำเต็ม คงเดิม
+        self.assertEqual(("RESOURCES FOR SUSTAINED GROWTH 62", 62),
+                         overflow("CHAPTER 4 BEYOND ADOPTION", ["RESOURCES FOR SUSTAINED", "GROWTH 62"]))
+        self.assertEqual("TRUST AND AI-IN-CLOUD USE",
+                         checker_module.toc_title_joined("TRUST AND AI-IN-", "CLOUD USE", "TRUST AND AI-IN-CLOUD USE"))
+        self.assertEqual("TRUST AND AI-IN-CLOUD USE", checker_module.chapter_title_wrapped_join(
+            "TRUST AND AI-IN-", "CLOUD USE", "TRUST AND AI-IN-", "CLOUD USE"))
+
+    def _run(self, later_pages):
+        import tempfile
+        toc = [(300, 800, "iii", 12, False), (230, 730, "TABLE OF CONTENTS", 12, True),
+               (72, 700, "CHAPTER 1 INTRODUCTION 1", 12, False), (72, 684, "CHAPTER 2 METHODS 2", 12, False),
+               (72, 668, "CHAPTER 3 RESULTS 3", 12, False)]
+        pages = [toc]
+        for number, title in ((1, "INTRODUCTION"), (2, "METHODS"), (3, "RESULTS")):
+            pages.append([(300, 800, str(number), 12, False), (255, 730, f"CHAPTER {number}", 14, True),
+                          (240, 712, title, 14, True), *[(72, 680 - 16 * k, self.BODY, 12, False) for k in range(3)]])
+        pages += later_pages
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_styled_lines(pages))
+            result = checker_module.run_check(str(path), None, "free")
+        return [i for zone in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][zone]]
+
+    def test_chapter_3_at_the_end_of_a_sentence_is_not_a_heading(self):
+        page4 = [(300, 800, "4", 12, False), (72, 770, "along with the made-up model discussed in Section 3.2 of", 12, False),
+                 (72, 754, "Chapter 3.", 12, False), (72, 738, "In a broader context, the made-up results show a pattern.", 12, False),
+                 *[(72, 722 - 16 * k, self.BODY, 12, False) for k in range(3)]]
+        issues = self._run([page4])
+        self.assertFalse([i for i in issues if i["rule_id"] in
+                          ("FRONT.TOC", "BODY.CHAPTER_NEW_PAGE", "FRONT.TOC_PAGE_REF", "BODY.OPTION1")], issues)
+
+    def test_a_real_heading_that_does_not_start_a_new_page_is_still_red(self):
+        page4 = [(300, 800, "4", 12, False), *[(72, 770 - 16 * k, self.BODY, 12, False) for k in range(6)],
+                 (255, 650, "CHAPTER 4", 14, True), (240, 632, "DISCUSSION", 14, True),
+                 *[(72, 600 - 16 * k, self.BODY, 12, False) for k in range(3)]]
+        issues = self._run([page4])
+        self.assertEqual(["บทที่ 4 (หน้า 4)"], [i["location"] for i in issues if i["rule_id"] == "BODY.CHAPTER_NEW_PAGE"])
