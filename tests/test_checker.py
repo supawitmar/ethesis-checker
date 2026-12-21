@@ -18878,3 +18878,111 @@ class Update23SignatureBoxWithoutDots(unittest.TestCase):
         }
         for thai, english in cases.items():
             self.assertEqual(tr_en(thai, pairs), english, thai)
+
+
+class Update231ExamDateWrongParts(unittest.TestCase):
+    """อัปเดต 2.3.1 (เจ้าของอนุมัติ "ใช้แบบนี้"): วันที่สอบบนหน้าลงนามที่ไม่ตรง บอกส่วนที่ผิด (วัน เดือน ปี / ชื่อเดือนสะกดผิด)
+    แดง FORM.APPROVED_MATCH เดิม · expected = ต้องแก้เป็น "<วันที่ตามระบบ>" ทุกกรณี · ข้อมูลสมมติ (วันที่สมมุติ ไม่ได้มาจากเล่มจริง)"""
+
+    EXAM = "9 สิงหาคม 2570"
+
+    def _items(self, page, exam_date=EXAM):
+        rep = Report()
+        checker_module._check_exam_date(rep, exam_date, [1], ["", page], lambda i: "หน้า ก")
+        return rep, [(i["location"], i["found"], i["expected"], i["fix"], i["rule_id"]) for i in rep.zones["RED"]]
+
+    def _one(self, printed, exam_date=EXAM, page=None):
+        _rep, items = self._items(page or f"ผ่านการสอบ วันที่ {printed}", exam_date)
+        self.assertEqual(len(items), 1, items)
+        location, found, expected, fix, rule_id = items[0]
+        self.assertEqual((location, expected, rule_id), ("หน้าลงนาม 1 (หน้า ก)", f'ต้องแก้เป็น "{exam_date}"', "FORM.APPROVED_MATCH"))
+        return found, fix
+
+    def test_the_eight_cases(self):
+        date_fix, month_fix = "แก้วันที่บนหน้าลงนามให้ตรงข้อมูลในระบบ", "แก้ชื่อเดือนบนหน้าลงนามให้ถูกต้อง"
+        cases = [
+            ("8 สิงหาคม 2570", "วันไม่ตรงกับในระบบ", date_fix),
+            ("9 กรกฎาคม 2570", "เดือนไม่ตรงกับในระบบ", date_fix),
+            ("9 สิงหคม 2570", "ชื่อเดือนสะกดผิด", month_fix),
+            ("9 สิงหาคม 2569", "ปีไม่ตรงกับในระบบ", date_fix),
+            ("8 สิงหาคม 2569", "วันและปีไม่ตรงกับในระบบ", date_fix),
+            ("8 กรกฎาคม 2569", "วัน เดือน และปีไม่ตรงกับในระบบ", date_fix),
+            ("8 สิงหคม 2570", "วันไม่ตรงกับในระบบ และชื่อเดือนสะกดผิด", date_fix),
+        ]
+        for printed, part, fix in cases:
+            self.assertEqual(self._one(printed), (f'พบวันที่สอบผ่าน "{printed}" {part}', fix), printed)
+        # หมวด/ส่วนสรุป/ชีทเหมือนข้อวันที่สอบเดิม (ชื่อเดือนสะกดผิดไม่ย้ายไปหมวดสะกดผิด)
+        rep, _items = self._items("วันที่ 8 สิงหคม 2570")
+        item = rep.zones["RED"][0]
+        self.assertEqual((checker_module.classify(item), checker_module.summary_section(item),
+                          checker_module.sheet_columns_of(item)), ("โครงสร้างเล่ม", "หน้าลงนาม", {"Cover"}))
+        # ไม่พบวันที่ = ถ้อยคำเดิมทุกตัวอักษร
+        _rep, items = self._items("หน้านี้ไม่มีวันที่")
+        self.assertEqual(items, [("หน้าลงนาม 1 (หน้า ก)", f'ไม่พบวันที่สอบ "{self.EXAM}"',
+                                  "วันที่บนหน้าลงนาม = วันที่มีผลสอบผ่าน", "", "FORM.APPROVED_MATCH")])
+
+    def test_english_books(self):
+        exam = "9 August 2027"
+        self.assertEqual(self._one("", exam, "was held on 9 Agsut 2027")[0], 'พบวันที่สอบผ่าน "9 Agsut 2027" ชื่อเดือนสะกดผิด')
+        self.assertEqual(self._one("", exam, "was held on 8 August 2027")[0], 'พบวันที่สอบผ่าน "8 August 2027" วันไม่ตรงกับในระบบ')
+        self.assertEqual(self._one("", exam, "was held on 9 July 2026")[0],
+                         'พบวันที่สอบผ่าน "9 July 2026" เดือนและปีไม่ตรงกับในระบบ')
+        # ปี พ.ศ. บนหน้า ค.ศ. ในระบบ · ข้อมูลอนุมัติสองภาษา
+        self.assertEqual(self._one("9 สิงหคม 2570", "9 August 2027 / 9 สิงหาคม 2570")[0],
+                         'พบวันที่สอบผ่าน "9 สิงหคม 2570" ชื่อเดือนสะกดผิด')
+
+    def test_parts_that_cannot_be_told_apart(self):
+        # คำเดือนไม่ใช่ชื่อเดือนและไม่ใกล้เดือนในระบบ
+        self.assertEqual(self._one("9 กขคงจฉ 2570")[0], 'พบวันที่สอบผ่าน "9 กขคงจฉ 2570" ไม่ตรงกับในระบบ')
+        # สะกดผิดแต่ใกล้เดือนอื่น ไม่ใช่เดือนในระบบ
+        self.assertEqual(checker_module.exam_date_wrong_parts("9 กรกฎคม 2570", self.EXAM), "ไม่ตรงกับในระบบ")
+        self.assertEqual(checker_module.exam_date_wrong_parts("อ่านไม่ออก", self.EXAM), "ไม่ตรงกับในระบบ")
+
+    def test_values_not_forms(self):
+        # เลขไทย · พ.ศ. คั่น · ชื่อย่อ · ค.ศ.↔พ.ศ. ถือว่าตรง (ผ่าน ไม่มีข้อ)
+        for page in ("วันที่ ๙ สิงหาคม พ.ศ. ๒๕๗๐", "วันที่ 9 ส.ค. 2570", "on 9 Aug 2027", "on 9 August 2027"):
+            rep, items = self._items(page)
+            self.assertEqual(items, [], page)
+            self.assertEqual([c["status"] for g in rep.verification for c in g["checks"]], ["pass"], page)
+        parts = checker_module.exam_date_wrong_parts
+        self.assertEqual(parts("๘ ส.ค. ๒๕๖๙", self.EXAM), "วันและปีไม่ตรงกับในระบบ")
+        self.assertEqual(parts("August 8, 2027", self.EXAM), "วันไม่ตรงกับในระบบ")
+        self.assertEqual(parts("8/08/2027", self.EXAM), "วันไม่ตรงกับในระบบ")
+
+    def test_the_month_typo_rule(self):
+        typo = checker_module.exam_month_typo
+        self.assertEqual(typo("9 สิงหคม 2570", self.EXAM), "สิงหคม")
+        self.assertEqual(typo("9 Juyl 2027", "9 July 2027"), "Juyl")
+        self.assertEqual(typo("9 สิงหาคม 2570", self.EXAM), "")              # สะกดถูก
+        self.assertEqual(typo("9 Jul 2027", "9 July 2027"), "")              # ชื่อย่อที่ถูก
+        self.assertEqual(typo("9 Sptmbr 2027", "9 September 2027"), "")      # ขาด 3 ตัว เกินเกณฑ์ 2
+        self.assertEqual(checker_module._MONTH_TYPO_MAX_EDITS, 2)
+        self.assertEqual(checker_module._osa_distance("juyl", "july"), 1)   # สลับตัวติดกัน = 1
+
+    def test_english(self):
+        from tools.check_i18n import load_tr, tr_en
+        _block, pairs = load_tr()
+        d = '"9 สิงหคม 2570"'
+        cases = {
+            f"พบวันที่สอบผ่าน {d} วันไม่ตรงกับในระบบ": f"The exam date {d} has the wrong day",
+            f"พบวันที่สอบผ่าน {d} เดือนไม่ตรงกับในระบบ": f"The exam date {d} has the wrong month",
+            f"พบวันที่สอบผ่าน {d} ปีไม่ตรงกับในระบบ": f"The exam date {d} has the wrong year",
+            f"พบวันที่สอบผ่าน {d} วันและเดือนไม่ตรงกับในระบบ": f"The exam date {d} has the wrong day and month",
+            f"พบวันที่สอบผ่าน {d} วันและปีไม่ตรงกับในระบบ": f"The exam date {d} has the wrong day and year",
+            f"พบวันที่สอบผ่าน {d} เดือนและปีไม่ตรงกับในระบบ": f"The exam date {d} has the wrong month and year",
+            f"พบวันที่สอบผ่าน {d} วัน เดือน และปีไม่ตรงกับในระบบ": f"The exam date {d} has the wrong day, month and year",
+            f"พบวันที่สอบผ่าน {d} ชื่อเดือนสะกดผิด": f"The exam date {d} is printed with a misspelled month",
+            f"พบวันที่สอบผ่าน {d} วันไม่ตรงกับในระบบ และชื่อเดือนสะกดผิด":
+                f"The exam date {d} has the wrong day and a misspelled month",
+            f"พบวันที่สอบผ่าน {d} ปีไม่ตรงกับในระบบ และชื่อเดือนสะกดผิด":
+                f"The exam date {d} has the wrong year and a misspelled month",
+            f"พบวันที่สอบผ่าน {d} วันและปีไม่ตรงกับในระบบ และชื่อเดือนสะกดผิด":
+                f"The exam date {d} has the wrong day and year and a misspelled month",
+            f"พบวันที่สอบผ่าน {d} ไม่ตรงกับในระบบ": f"The exam date {d} does not match the system",
+            'ต้องแก้เป็น "9 สิงหาคม 2570"': 'Change it to "9 สิงหาคม 2570"',
+            'ต้องแก้เป็น "9 August 2027"': 'Change it to "9 August 2027"',
+            "แก้ชื่อเดือนบนหน้าลงนามให้ถูกต้อง": "Correct the month name on the signature page",
+            'ต้องแก้เป็น "Director"': 'Must be changed to "Director"',     # ค่าอื่นที่ไม่ใช่วันที่ยังแปลแบบเดิม
+        }
+        for thai, english in cases.items():
+            self.assertEqual(tr_en(thai, pairs), english, thai)

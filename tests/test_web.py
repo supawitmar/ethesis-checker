@@ -148,7 +148,7 @@ class StaffButtonsReachTheSummaryEndpoint(unittest.TestCase):
         self.assertNotIn("ไม่พบจุดที่ต้องแก้ไข", text)
         self.assertIn("การส่ง E-thesis ในระบบเสร็จสิ้นแล้ว", text)
         self.assertNotIn("กรุณาส่งกลับเข้าสู่ระบบอีกครั้ง", text)
-        self.assertIn("https://bit.ly/4cwqxAd", text)
+        self.assertIn("https://shorturl.at/iYXLw", text)
         self.assertTrue(text.rstrip().endswith("supawit.mar@mahidol.ac.th"))
 
     def test_the_endpoint_returns_the_verdict_its_own_text_says(self):

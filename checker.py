@@ -5400,6 +5400,126 @@ def exam_date_on_page(exam_date, page_text):
     return bool(re.search(rf'(?<!\d){re.escape(want)}(?!\d)', _exam_date_key(page_text)))
 
 
+# ชื่อเดือนที่สะกดผิดต่างจากชื่อเดือนที่ถูกไม่เกินนี้ (นับแบบ OSA: แทน/เพิ่ม/ลบ/สลับตัวติดกัน = 1) — อัปเดต 2.3.1
+_MONTH_TYPO_MAX_EDITS = 2
+_MONTH_NAMES_TH = tuple(_name for _name, _i in sorted({
+    "มกราคม": 1, "กุมภาพันธ์": 2, "มีนาคม": 3, "เมษายน": 4, "พฤษภาคม": 5, "มิถุนายน": 6, "กรกฎาคม": 7,
+    "สิงหาคม": 8, "กันยายน": 9, "ตุลาคม": 10, "พฤศจิกายน": 11, "ธันวาคม": 12}.items(), key=lambda kv: kv[1]))
+_MONTH_NAMES_EN = ("January", "February", "March", "April", "May", "June", "July", "August",
+                   "September", "October", "November", "December")
+_FOUND_DATE_PARTS = re.compile(
+    r'^(\d{1,2})\s+([^\s\d]+?)\.?\s+(?:พ\.?\s*ศ\.?\s*|ค\.?\s*ศ\.?\s*|B\.?\s*E\.?\s*|A\.?\s*D\.?\s*)?(\d{4})$', re.I)
+
+
+def _osa_distance(a, b):
+    """จำนวนการแก้ที่น้อยที่สุด (แทน/เพิ่ม/ลบ/สลับตัวอักษรที่ติดกัน) ระหว่างสองคำ"""
+    rows = [list(range(len(b) + 1))]
+    for i in range(1, len(a) + 1):
+        row = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            row[j] = min(rows[-1][j] + 1, row[j - 1] + 1, rows[-1][j - 1] + (a[i - 1] != b[j - 1]))
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                row[j] = min(row[j], rows[-2][j - 2] + 1)
+        rows.append(row)
+    return rows[-1][-1]
+
+
+def exam_month_typo(found_date, exam_date):
+    """คำเดือนที่สะกดผิดในวันที่บนหน้าลงนาม ('' ถ้าไม่ใช่กรณีนี้) — อัปเดต 2.3.1 (เจ้าของอนุมัติ)
+
+    เล่มจริงพิมพ์ "21 กรกฎคม 2569" (ขาดสระ า) ข้อมูลอนุมัติ "21 กรกฎาคม 2569" — เดิมแจ้งแค่ "วันที่ไม่ตรง" ไม่บอกว่าผิดตรงไหน
+    เป็นกรณีนี้เมื่อครบทุกข้อ:
+    - วันและปีตรงกับข้อมูลอนุมัติ (ปี พ.ศ./ค.ศ. เทียบกันได้ · ข้อมูลอนุมัติสองภาษาคั่นด้วย "/" ใช้ส่วนใดก็ได้)
+    - คำเดือนที่พบไม่ใช่ชื่อเดือนใดเลย (_month_number: ชื่อเต็ม ชื่อย่อ ไทย/อังกฤษ)
+    - คำเดือนต่างจากชื่อเต็มของเดือนในข้อมูลอนุมัติ (ภาษาเดียวกับคำที่พบ) ไม่เกิน _MONTH_TYPO_MAX_EDITS
+    """
+    match = _FOUND_DATE_PARTS.match(soft(found_date or "").translate(_THAI_DIGITS))
+    if not match:
+        return ""
+    day, word, year = int(match.group(1)), match.group(2), int(match.group(3))
+    if _month_number(word) is not None or len(word) < 3:
+        return ""
+    year = year - 543 if year > 2400 else year
+    thai = bool(re.search(r'[ก-๙]', word))
+    for part in str(exam_date or "").split("/"):
+        exam = parse_exam_date(part)
+        if not exam or (exam.day, exam.year) != (day, year):
+            continue
+        right = (_MONTH_NAMES_TH if thai else _MONTH_NAMES_EN)[exam.month - 1]
+        if _osa_distance(word.lower(), right.lower()) <= _MONTH_TYPO_MAX_EDITS:
+            return word
+    return ""
+
+
+def _found_date_values(found_date):
+    """(วัน, เดือนเป็นเลข หรือ None, คำเดือนตามเล่ม, ปี ค.ศ.) ของวันที่ที่พบบนหน้าลงนาม — None ถ้าแยกส่วนไม่ได้ (อัปเดต 2.3.1)
+
+    เทียบตามค่า: เลขไทย/อารบิก · พ.ศ. คั่น · ชื่อย่อเดือน · พ.ศ.↔ค.ศ. (ปี > 2400 ลบ 543) · รูปแบบอื่น (เดือนนำ / ตัวเลขล้วน)
+    ใช้ dates_on_page ตัวเดียวกับที่ตัดสินว่าผ่าน"""
+    text = soft(found_date or "").translate(_THAI_DIGITS)
+    match = _FOUND_DATE_PARTS.match(text)
+    if match:
+        year = int(match.group(3))
+        return int(match.group(1)), _month_number(match.group(2)), match.group(2), year - 543 if year > 2400 else year
+    forms = dates_on_page(text)
+    if forms:
+        value = forms[0][0]
+        return value.day, value.month, "", value.year
+    return None
+
+
+# ส่วนที่ผิดของวันที่สอบ เรียง วัน เดือน ปี เสมอ (อัปเดต 2.3.1 เจ้าของ "ใช้แบบนี้") — คีย์ = (วันผิด, เดือนผิด, ปีผิด, ชื่อเดือนสะกดผิด)
+# ถ้อยคำเต็มทุกแบบ (ไม่ประกอบจากชิ้น) ตัวอ่านโค้ดของหน้า /rules จะได้ไม่ประกอบคู่ที่เป็นไปไม่ได้ · เดือนผิด + สะกดผิดพร้อมกันไม่มี
+# (สะกดผิดนับเฉพาะคำที่ใกล้เดือนในระบบ)
+_EXAM_DATE_WRONG_TEXT = {
+    (True, False, False, False): "วันไม่ตรงกับในระบบ",
+    (False, True, False, False): "เดือนไม่ตรงกับในระบบ",
+    (False, False, True, False): "ปีไม่ตรงกับในระบบ",
+    (True, True, False, False): "วันและเดือนไม่ตรงกับในระบบ",
+    (True, False, True, False): "วันและปีไม่ตรงกับในระบบ",
+    (False, True, True, False): "เดือนและปีไม่ตรงกับในระบบ",
+    (True, True, True, False): "วัน เดือน และปีไม่ตรงกับในระบบ",
+    (False, False, False, True): "ชื่อเดือนสะกดผิด",
+    (True, False, False, True): "วันไม่ตรงกับในระบบ และชื่อเดือนสะกดผิด",
+    (False, False, True, True): "ปีไม่ตรงกับในระบบ และชื่อเดือนสะกดผิด",
+    (True, False, True, True): "วันและปีไม่ตรงกับในระบบ และชื่อเดือนสะกดผิด",
+}
+
+
+def exam_date_wrong_parts(found_date, exam_date):
+    """ส่วนที่ผิดของวันที่สอบบนหน้าลงนาม เช่น "วันไม่ตรงกับในระบบ" "วันและปีไม่ตรงกับในระบบ"
+    "วัน เดือน และปีไม่ตรงกับในระบบ" "ชื่อเดือนสะกดผิด" "วันไม่ตรงกับในระบบ และชื่อเดือนสะกดผิด" (อัปเดต 2.3.1)
+
+    แยกส่วนไม่ได้ (อ่านรูปแบบไม่ออก / คำเดือนไม่ใช่ชื่อเดือนและไม่ใกล้เดือนในระบบ / ทุกส่วนตรงแต่หน้าไม่ผ่าน) = "ไม่ตรงกับในระบบ"
+    ชื่อเดือนสะกดผิด = คำเดือนไม่ใช่ชื่อเดือนใด และต่างจากชื่อเต็มของเดือนในระบบ (ภาษาเดียวกับคำที่พบ) ไม่เกิน _MONTH_TYPO_MAX_EDITS
+    """
+    found = _found_date_values(found_date)
+    exams = [d for d in map(parse_exam_date, str(exam_date or "").split("/")) if d]
+    key = None
+    if found and exams:
+        day, month, word, year = found
+        exam = exams[0]
+        names = _MONTH_NAMES_TH if re.search(r'[ก-๙]', word) else _MONTH_NAMES_EN
+        typo = month is None and len(word) >= 3 and \
+            _osa_distance(word.lower(), names[exam.month - 1].lower()) <= _MONTH_TYPO_MAX_EDITS
+        if month is not None or typo:
+            key = (day != exam.day, not typo and month != exam.month, year != exam.year, typo)
+    return _EXAM_DATE_WRONG_TEXT.get(key, "ไม่ตรงกับในระบบ")
+
+
+def _report_exam_month_typo(rep, loc, found_date, exam_date):
+    """ชื่อเดือนสะกดผิดในวันที่สอบบนหน้าลงนาม — แดง FORM.APPROVED_MATCH แบบเดิม ถ้อยคำบอกจุดที่ผิด (อัปเดต 2.3.1)
+
+    คืน True ถ้าแจ้งข้อนี้แล้ว (ผู้เรียกไม่ต้องแจ้งถ้อยคำเดิม) · นอกเงื่อนไข exam_month_typo ใช้ถ้อยคำเดิมทุกตัวอักษร
+    """
+    # ถ้อยคำแบบรวม 3 บรรทัดที่เจ้าของเลือก — ยกวันที่ทั้งชุดตามเล่ม ไม่ยกเฉพาะคำเดือน
+    if not exam_month_typo(found_date, exam_date):
+        return False
+    rep.add("RED", "front_matter", loc, f'พบวันที่สอบผ่าน "{found_date}" ชื่อเดือนสะกดผิด', f'ต้องแก้เป็น "{exam_date}"',
+            "แก้ชื่อเดือนบนหน้าลงนามให้ถูกต้อง", "FORM.APPROVED_MATCH")
+    return True
+
+
 def _check_exam_date(rep, exam_date, sig_pages, pages, page_ref):
     """วันที่สอบต้องตรงข้อมูลอนุมัติ "ทุกหน้าลงนาม"
 
@@ -5417,11 +5537,13 @@ def _check_exam_date(rep, exam_date, sig_pages, pages, page_ref):
             continue
         found_date = find_signature_date(pages[idx])
         rep.add_verification("วันที่สอบผ่าน", loc, "fail", found_date)
+        if found_date and _report_exam_month_typo(rep, loc, found_date, exam_date):
+            continue
         if found_date:
-            # มีวันที่บนหน้าลงนามแต่ วัน/เดือน/ปี ไม่ตรงกับข้อมูลในระบบ
+            # มีวันที่บนหน้าลงนามแต่ วัน/เดือน/ปี ไม่ตรงกับข้อมูลในระบบ — บอกส่วนที่ผิด (อัปเดต 2.3.1 เจ้าของ "ใช้แบบนี้")
             rep.add("RED", "front_matter", loc,
-                    f'พบวันที่สอบผ่านไม่ตรงกันกับในระบบ: "{found_date}"',
-                    f'ที่ถูกต้องตามระบบคือ "{exam_date}"',
+                    f'พบวันที่สอบผ่าน "{found_date}" {exam_date_wrong_parts(found_date, exam_date)}',
+                    f'ต้องแก้เป็น "{exam_date}"',
                     "แก้วันที่บนหน้าลงนามให้ตรงข้อมูลในระบบ", "FORM.APPROVED_MATCH")
         else:
             rep.add("RED", "front_matter", loc, f'ไม่พบวันที่สอบ "{exam_date}"',
@@ -6482,7 +6604,7 @@ def summary_section(issue):
 # ลิงก์แบบสอบถามความพึงพอใจต่อกระบวนการตรวจรูปเล่ม (ระบบของงานบริการการศึกษาเอง)
 # ใช้ลิงก์ย่อ ไม่ใช่ URL ของ Apps Script ตรง ๆ เพราะ URL นั้นเปลี่ยนทุกครั้งที่ deploy
 # รุ่นใหม่ ข้อความที่ส่งให้นักศึกษาไปแล้วจะพาไปหน้าที่ไม่มีอยู่
-SURVEY_URL = "https://bit.ly/4cwqxAd"
+SURVEY_URL = "https://shorturl.at/iYXLw"  # อัปเดต 2.3.1 เจ้าของสั่งเปลี่ยนลิงก์
 
 
 # ---------- ถ้อยคำปิดท้ายของเล่มที่ตรวจแล้ว "ผ่าน" ----------
@@ -12455,6 +12577,9 @@ def classify(issue):
     # จะตกหมวด "โครงสร้างเล่ม" ทั้งที่เป็นเรื่องเล่มไม่ตรงกับข้อมูลอนุมัติ
     if issue.get("rule_id") == "FORM.DOC_TYPE":
         return "ไม่ตรงข้อมูลอนุมัติ"
+    # วันที่สอบบนหน้าลงนามไม่ตรง (อัปเดต 2.3.1 บอกส่วนที่ผิด) คงหมวดเดิมของข้อนี้ — ไม่งั้น "ชื่อเดือนสะกดผิด" พาไปหมวดสะกดผิด
+    if issue.get("rule_id") == "FORM.APPROVED_MATCH" and f.startswith('พบวันที่สอบผ่าน "'):
+        return "โครงสร้างเล่ม"
     # ชื่อบทต้องมาก่อน "พิมพ์ผิดเล็กน้อย" — ไม่งั้นชื่อบทที่ต่างจากประกาศเพียงตัวเดียว
     # จะถูกจัดเป็นหมวด "สะกดผิด" ส่วนบทที่ต่างมากถูกจัดเป็น "ชื่อบทไม่ตรงประกาศ"
     # กลายเป็นปัญหาเดียวกันแต่โผล่คนละหมวด เจ้าหน้าที่เห็นเป็นสองเรื่อง (ซ้ำซ้อน)

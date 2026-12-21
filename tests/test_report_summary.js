@@ -36,9 +36,9 @@ const REGISTRY = [
       text_en: 'You have no fine\nPlease resubmit the document' }] },
   { id: 'PASS_FEE', placement: 'closing', applies_to: 'pass', choices: [
     { id: 'PASS_FEE_NONE',
-      text: 'การส่ง E-thesis ในระบบเสร็จสิ้นแล้ว\nสอบถามข้อมูลเพิ่มเติม\nhttps://bit.ly/4cwqxAd',
+      text: 'การส่ง E-thesis ในระบบเสร็จสิ้นแล้ว\nสอบถามข้อมูลเพิ่มเติม\nhttps://shorturl.at/iYXLw',
       text_en: 'Your E-thesis has been completed.\nIf you have any further questions,\n'
-               + 'please contact us.\nhttps://bit.ly/4cwqxAd' }] },
+               + 'please contact us.\nhttps://shorturl.at/iYXLw' }] },
 ];
 
 function makeCard(applies, pressed) {
@@ -234,7 +234,7 @@ function load(cards, summaryText) {
   check('ถ้อยคำปิดท้ายถูกแทนทั้งก้อน', en.indexOf(wording.text_en) !== -1, true);
   check('ไม่เหลืออักษรไทย', /[฀-๿]/.test(en), false);
   check('ลิงก์แบบสอบถามไม่ถูกแตะ',
-        (en.match(/https:\/\/bit\.ly\/4cwqxAd/g) || []).length, 1);
+        (en.match(/https:\/\/shorturl\.at\/iYXLw/g) || []).length, 1);
 
   // ถ้อยคำของเล่มไม่ผ่านมีบรรทัดไทยที่ซ้ำกับชุดผ่านได้ จับทั้งก้อนจึงไม่ปนกัน
   // เล่มไม่ผ่านขึ้นต้นด้วยบรรทัด "กรุณาแก้ไข" ไม่มีบรรทัดผลตรวจ (เจ้าหน้าที่สั่ง 7 ต.ค. 2569)
