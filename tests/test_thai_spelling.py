@@ -263,7 +263,10 @@ class EachCheckJudgesSpellingStrictly(unittest.TestCase):
         EveryDamagedPageIsReported) ส่วนการทำงานจริงตรวจด้วยเล่มจริงตอนพัฒนา"""
         source = inspect.getsource(checker_module.run_check)
         self.assertIn("not spelled_in(expected_text, cover_text)", source)
-        self.assertIn("exact_at_end = spelled_in(expected_ack_name, ack_tail_text)", source)
+        # อัปเดต 2.4: การตัดสินชื่อท้ายกิตติกรรมประกาศย้ายไป ack_author_spelling (ขีดกลางนับเป็นตัวอักษร)
+        self.assertIn("ack_author_spelling(", source)
+        self.assertIn("exact = spelled_in(expected, tail, keep_dash=True)",
+                      inspect.getsource(checker_module.ack_author_spelling))
         self.assertIn("ชื่อผู้เขียนท้ายกิตติกรรมประกาศเขียนว่า", source)
 
 

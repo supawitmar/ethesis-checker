@@ -63,6 +63,8 @@ SIG_LABEL_ZONE = rule_zone("PAGE.SIGNATURE_LABEL", "ORANGE")
 SIG_DOTS_ZONE = rule_zone("PAGE.SIGNATURE_DOTS", "RED")
 # อัปเดต 2.3 (เจ้าของอนุมัติ "แดง"): ช่องลงนามที่ไม่มีเส้นประเหนือชื่อ หรือมีลายมือชื่อแทน
 SIG_NO_DOTS_ZONE = rule_zone("FRONT.SIGNATURE_NO_DOTS", "RED")
+# อัปเดต 2.4 (เจ้าของอนุมัติ "แดง"): เลขหน้าต้องอยู่มุมขวาบน
+PAGE_NUMBER_POSITION_ZONE = rule_zone("PAGE.NUMBER_POSITION", "RED")
 LIST_HEADER_ONLY_ZONE = rule_zone("FRONT.LIST_HEADER_ONLY", "RED")
 FOOTER_TEXT_ZONE = rule_zone("PAGE.FOOTER_TEXT", "ORANGE")
 # อัปเดต 1.11.1: เส้นประใต้ชื่อเรื่องบนหน้าลงนาม — แดง (เจ้าของยืนยัน 25 พ.ย. 2569 "แดง") เหมือนข้อบทคัดย่อ
@@ -133,8 +135,13 @@ _ORDER_JOIN = " แล้ว "
 _TH_MARKS = re.compile('[ัิ-ฺ็-๎]')
 
 
+# สัญลักษณ์เลขโรมันตัวเดียว U+2160–217F ("Ⅳ" "ⅳ") = ตัวอักษรตามรูป NFKC ("IV") — ใช้ตอนหาเลขบทเท่านั้น ข้อความที่ยกมาจากเล่ม
+# ยังแสดงตามที่พิมพ์ (อัปเดต 2.4: เล่มจริงพิมพ์หัวบท "CHAPTER Ⅳ" norm ตัดสัญลักษณ์ทิ้ง ระบบจึงแจ้งว่าไม่มีบทที่ 4)
+_ROMAN_NUMERAL_SYMBOLS = {code: unicodedata.normalize("NFKC", chr(code)) for code in range(0x2160, 0x2180)}
+
+
 def norm(s):
-    s = (s or '').upper()
+    s = (s or '').translate(_ROMAN_NUMERAL_SYMBOLS).upper()
     s = s.replace('ำ', 'า')          # ำ -> า
     s = _TH_MARKS.sub('', s)                    # strip combining marks
     return re.sub(r'[^A-Zก-๙0-9]', '', s)
@@ -178,39 +185,42 @@ def _mark_rank(mark):
     return (_MARK_ORDER.get(mark, 0), mark)
 
 
-def _spelling_units(text, keep_case=False):
+def _spelling_units(text, keep_case=False, keep_dash=False):
     """ตัวอักษรทีละตัวพร้อมตัวเล็กบน/ล่างของมัน (เรียงลำดับมาตรฐาน)
 
     ถอดตัวเล็กบน/ล่างออกแล้วแทน ำ ด้วย า จะได้ norm(text) พอดี — คือ "ตำแหน่ง" เดียวกับที่ norm() หาเจอ
+    keep_dash=True นับขีดกลางเป็นตัวอักษรหนึ่งตัว (ขีดทุกแบบเป็นตัวเดียวกัน) — ใช้กับชื่อนักศึกษา (อัปเดต 2.4)
     """
     units = []
-    folded = fold_sara_am(text)
+    folded = fold_sara_am(fold_dashes(text) if keep_dash else text)
     for ch in (folded if keep_case else folded.upper()):
         if _TH_MARKS.match(ch):
             if units:
                 units[-1].append(ch)
+        elif keep_dash and ch == '-':
+            units.append([ch])
         elif _SPELLING_CHAR.match(ch.upper()):
             units.append([ch])
     return [unit[0] + ''.join(sorted(unit[1:], key=_mark_rank)) for unit in units]
 
 
-def spelling_key(text):
+def spelling_key(text, keep_dash=False):
     """ตัวเทียบ "สะกดตรงทุกตัวอักษร" — เหมือน norm() แต่คง ำ และตัวเล็กบน/ล่างไว้ (ดูหัวข้อข้างบน)
 
     คั่นทุกตัวด้วยตัวแบ่งหน่วย การค้นข้อความย่อย (spelled_in) จึงตรงขอบตัวอักษรเสมอ — "ย" ไม่ไปตรงกับ "ย่"
     """
-    units = _spelling_units(text)
+    units = _spelling_units(text, keep_dash=keep_dash)
     return _UNIT_SEP + _UNIT_SEP.join(units) + _UNIT_SEP if units else ''
 
 
-def same_spelling(a, b):
-    """สองข้อความสะกดตรงกันทุกตัวอักษร (ไม่สนช่องว่าง/วรรคตอน/ตัวพิมพ์เล็ก-ใหญ่ เหมือน norm())"""
-    return spelling_key(a) == spelling_key(b)
+def same_spelling(a, b, keep_dash=False):
+    """สองข้อความสะกดตรงกันทุกตัวอักษร (ไม่สนช่องว่าง/วรรคตอน/ตัวพิมพ์เล็ก-ใหญ่ เหมือน norm() · keep_dash = ขีดต้องตรงด้วย)"""
+    return spelling_key(a, keep_dash) == spelling_key(b, keep_dash)
 
 
-def spelled_in(needle, haystack):
-    """needle อยู่ใน haystack โดยสะกดตรงทุกตัวอักษร — ตัวตัดสินแทน norm(needle) in norm(haystack)"""
-    return spelling_key(needle) in spelling_key(haystack)
+def spelled_in(needle, haystack, keep_dash=False):
+    """needle อยู่ใน haystack โดยสะกดตรงทุกตัวอักษร — ตัวตัดสินแทน norm(needle) in norm(haystack) · keep_dash = ขีดต้องตรงด้วย"""
+    return spelling_key(needle, keep_dash) in spelling_key(haystack, keep_dash)
 
 
 def marks_only_difference(a, b):
@@ -1494,6 +1504,124 @@ def merge_rotated_labels(page_labels, rotated_labels, edge_numbered):
             edge_numbered.add(i)
 
 
+# ---------- เลขหน้าต้องอยู่มุมขวาบน (อัปเดต 2.4 PAGE.NUMBER_POSITION เจ้าของอนุมัติ "แดง") ----------
+# แถบขอบบน/ล่างที่เลขหน้าอยู่ได้ (สัดส่วนความสูงหน้า) · ชิดขวา = ขอบขวาของเลขเลย 75% ของความกว้างหน้า
+# วัดกับคลัง 96 เล่ม: เลขหน้ามุมขวาบนจริงขอบขวาอยู่ที่ 80–92% ของความกว้าง เลขกึ่งกลาง ~50% · ชิดซ้าย ~15%
+_NUMBER_EDGE = 0.12
+_NUMBER_RIGHT_MIN = 0.75
+_NUMBER_ROW_TEXT = re.compile(r'[0-9A-Za-zก-๙]')
+
+
+def page_number_spot(words, width, height, label):
+    """ตำแหน่งเลขหน้าที่พิมพ์บนหน้านี้ ("top"/"bottom", x0/ความกว้าง, x1/ความกว้าง) — None ถ้าบอกไม่ได้ (อัปเดต 2.4)
+
+    label = เลขหน้าที่อ่านได้จากบรรทัดแรก/สุดท้าย (_extract_page_label) · หาคำที่เป็นเลขนั้นในแถบขอบบนก่อน แล้วขอบล่าง
+    นับเฉพาะคำที่อยู่ตัวเดียวในแถว (เซลล์ตารางมีคำอื่นในแถวเดียวกัน · หัวกระดาษแบบ "ชื่อเรื่อง / 5" ก็ไม่นับ — ไม่ฟันธง)
+    หน้าแนวนอน (กว้างกว่าสูง) ไม่ตัดสิน — เลขหน้าของหน้าตารางแนวนอนพิมพ์แนวตั้งที่ขอบขวา (rotated_page_label)
+    """
+    if not label or not width or not height or width > height:
+        return None
+
+    def is_label(text):
+        token = re.sub(r'^\W+|\W+$', '', _PAGE_LABEL_NOISE.sub('', fix_thai_pua(text or '')).strip())
+        if label.isdigit():
+            return bool(re.fullmatch(r'[0-9]{1,4}', token)) and int(token) == int(label)
+        return bool(token) and token.lower() == label.lower()
+
+    upright = [w for w in words or () if w.get('upright', True) and 'top' in w and 'bottom' in w]
+
+    def alone(word):
+        return not any(other is not word and abs(float(other['top']) - float(word['top'])) <= _LINE_TOLERANCE
+                       and _NUMBER_ROW_TEXT.search(other.get('text') or '') for other in upright)
+
+    top_edge = max(header_band_bottom(upright, height), _NUMBER_EDGE * height)
+    top = [w for w in upright if float(w['top']) < top_edge and is_label(w.get('text')) and alone(w)]
+    bottom = [w for w in upright if float(w['bottom']) > height * (1 - _NUMBER_EDGE)
+              and is_label(w.get('text')) and alone(w)]
+    if top:
+        word, where = min(top, key=lambda w: float(w['top'])), "top"
+    elif bottom:
+        word, where = max(bottom, key=lambda w: float(w['bottom'])), "bottom"
+    else:
+        return None
+    return where, float(word['x0']) / width, float(word['x1']) / width
+
+
+def page_number_position_pages(spots, page_labels, cover_idx, skip=()):
+    """(หน้าที่เลขหน้าอยู่ด้านล่าง, หน้าที่อยู่ด้านบนแต่ไม่ชิดขวา) เป็นดัชนีหน้าเรียงตามไฟล์ (อัปเดต 2.4)
+
+    ไม่ตัดสิน: หน้าปก · หน้าใน skip (เลขหน้าอักษรหมุนของหน้าตารางแนวนอน) · หน้าที่ไม่มีเลขหน้า (ข้อเดิมดูแล) ·
+    หน้าที่ไม่อยู่ในช่วงเลขต่อเนื่อง (หน้าติดกันในไฟล์อย่างน้อย _NUMBER_RUN_MIN หน้าที่เลขชนิดเดียวกันเรียงทีละ 1) — ตัวเลขในตาราง
+    ที่บังเอิญอยู่บรรทัดแรก/สุดท้ายของหน้าไม่ใช่เลขหน้า (วัดกับคลัง: เอกสารที่ไม่ใช่เล่มมีตัวเลขสุ่มแบบนี้ 13 หน้า
+    และมีสองหน้าติดกันที่บังเอิญเป็น 21, 22)
+    """
+    in_run = _sequence_run_pages(page_labels)
+    bottom, off_right = [], []
+    for i, spot in sorted(spots.items()):
+        if not spot or i == cover_idx or i in skip or i not in in_run:
+            continue
+        where, _x0, x1 = spot
+        if where == "bottom":
+            bottom.append(i)
+        elif x1 < _NUMBER_RIGHT_MIN:
+            off_right.append(i)
+    return bottom, off_right
+
+
+_NUMBER_RUN_MIN = 3
+
+
+def _sequence_run_pages(page_labels):
+    """ดัชนีหน้าที่อยู่ในช่วงเลขหน้าต่อเนื่องยาวอย่างน้อย _NUMBER_RUN_MIN หน้า (หน้าติดกันในไฟล์ เลขชนิดเดียวกันเพิ่มทีละ 1)"""
+    pages, run = set(), []
+    for i in sorted(page_labels):
+        kind, value = _page_label_order(page_labels[i])
+        if kind and run and run[-1][0] == i - 1 and run[-1][1] == kind and run[-1][2] == value - 1:
+            run.append((i, kind, value))
+        else:
+            if len(run) >= _NUMBER_RUN_MIN:
+                pages.update(k for k, _kind, _value in run)
+            run = [(i, kind, value)] if kind else []
+    if len(run) >= _NUMBER_RUN_MIN:
+        pages.update(k for k, _kind, _value in run)
+    return pages
+
+
+def page_label_runs(indices, page_labels):
+    """ช่วงเลขหน้าตามที่พิมพ์ เช่น "หน้า i–iii, 1–126" — หน้าติดกันในไฟล์ที่เลขต่อกันรวมเป็นช่วงเดียว (อัปเดต 2.4)"""
+    runs = []
+    for i in indices:
+        kind, value = _page_label_order(page_labels[i])
+        if runs and runs[-1]["last"] == i - 1 and runs[-1]["kind"] == kind and runs[-1]["value"] == value - 1:
+            runs[-1].update(last=i, kind=kind, value=value, end=page_labels[i])
+        else:
+            runs.append({"last": i, "kind": kind, "value": value, "start": page_labels[i], "end": page_labels[i]})
+    return "หน้า " + ", ".join(r["start"] if r["start"] == r["end"] else f'{r["start"]}–{r["end"]}' for r in runs)
+
+
+def _report_page_number_position(rep, bottom, off_right, page_labels):
+    """ข้อเดียวทั้งเล่ม แยกด้านล่าง / ด้านบนแต่ไม่ชิดขวา (อัปเดต 2.4) · เลขหน้าส่วนนำ (โรมัน/พยัญชนะไทย) ล้วน = ส่วนนำ"""
+    if not bottom and not off_right:
+        return
+    every = bottom + off_right
+    part = "body" if any(_page_label_order(page_labels[i])[0] == "arabic" for i in every) else "front_matter"
+    expected = "เลขหน้าต้องอยู่มุมขวาบนของหน้า"
+    fix = "ย้ายเลขหน้าไปไว้ที่หัวกระดาษชิดขวา"
+    if bottom and off_right:
+        rep.add(PAGE_NUMBER_POSITION_ZONE, part, "เลขหน้า",
+                f"เลขหน้าอยู่ด้านล่างของหน้า {len(bottom)} หน้า: {page_label_runs(bottom, page_labels)} "
+                f"และอยู่ด้านบนแต่ไม่ชิดขวา {len(off_right)} หน้า: {page_label_runs(off_right, page_labels)}",
+                expected, fix, "PAGE.NUMBER_POSITION")
+    elif bottom:
+        rep.add(PAGE_NUMBER_POSITION_ZONE, part, "เลขหน้า",
+                f"เลขหน้าอยู่ด้านล่างของหน้า {len(bottom)} หน้า: {page_label_runs(bottom, page_labels)}",
+                expected, fix, "PAGE.NUMBER_POSITION")
+    else:
+        rep.add(PAGE_NUMBER_POSITION_ZONE, part, "เลขหน้า",
+                f"เลขหน้าอยู่ด้านบนแต่ไม่ชิดขวา {len(off_right)} หน้า: {page_label_runs(off_right, page_labels)}",
+                expected, fix, "PAGE.NUMBER_POSITION")
+
+
 def header_extra_text(pdf_page, front=False, tokens=None, front_style=None):
     """ข้อความในแถบหัวกระดาษที่ไม่ใช่เลขหน้าตามกฎของส่วนนั้น คืน '' ถ้ามีแต่เลขหน้า/ว่าง
 
@@ -2203,7 +2331,7 @@ def _toc_tail_page(lines):
     return all(re.search(r'\d{1,3}\s*$', ln) and _TOC_DOT_LEADER.search(ln) for ln in content)
 
 
-_TOC_CHAPTER_NUMBER = re.compile(r'^(?:CHAPTER|บทที่)\s*(\d{1,2}|[IVXL]+)\b', re.I)
+_TOC_CHAPTER_NUMBER = re.compile(r'^(?:CHAPTER|บทที่)\s*(\d{1,2}|[IVXL\u2160-\u217F]+)\b', re.I)
 
 
 def toc_repeated_chapter_lines(toc_lines):
@@ -2613,6 +2741,16 @@ def cover_page_label(page_labels, header_words, cover_idx):
     label = page_labels.get(cover_idx, "")
     words = header_words[cover_idx] if 0 <= cover_idx < len(header_words) else ()
     return label if label and label in words else ""
+
+
+def drop_cover_non_header_label(page_labels, header_words, cover_idx):
+    """ไม่อ่านเลขหน้าจากหน้าปก นอกจากเลขในแถบหัวกระดาษ (cover_page_label) — แก้ page_labels ในที่ (อัปเดต 2.4)
+
+    เล่มจริงพิมพ์ปี "2026" เป็นบรรทัดล่างสุดของปก _extract_page_label อ่านเป็นเลขหน้า แล้วขึ้นแดง "เลขหน้าอารบิกแรกที่พบคือ
+    2026" กับเหลือง "เลขหน้าย้อนกลับ" · เลขในหัวกระดาษปกยังอ่านไว้ให้ข้อส้ม "หน้าปกมีเลขหน้า" ตามเดิม
+    """
+    if cover_idx in page_labels and not cover_page_label(page_labels, header_words, cover_idx):
+        del page_labels[cover_idx]
 
 
 def _report_cover_page_label(rep, label):
@@ -3346,6 +3484,33 @@ def sig_visible_placeholders(pdf_page):
     visible = norm(" ".join(w["text"] for w in words
                             if not _is_white_fill(w.get("non_stroking_color"))))
     return [label for key, label in _SIG_LEFTOVER_PLACEHOLDERS if key and key in visible]
+
+
+def ack_author_spelling(ack_lines, expected, thai_book):
+    """ชื่อผู้เขียนท้ายกิตติกรรมประกาศ → (ตรงในส่วนท้าย, ตรงที่อื่นในกิตติกรรมประกาศ, ชื่อที่พิมพ์ต่างเล็กน้อยในส่วนท้าย)
+
+    ส่วนท้าย = 8 บรรทัดสุดท้าย · ขีดกลางนับเป็นตัวอักษร ขีดทุกแบบเป็นตัวเดียวกัน ขีดท้ายบรรทัดที่ต่อแล้วตรงระบบไม่นับ (อัปเดต 2.4)
+    เล่มไทย: สะกดตรงทุกตัวรวมวรรณยุกต์/สระ/ำ (เจ้าหน้าที่สั่ง 6 ต.ค. 2569) · ตัวอักษรครบแต่ตัวเล็กบน/ล่างหรือขีดไม่ตรง = ยกที่พิมพ์
+    เล่มอังกฤษ: ไม่สนตัวพิมพ์เล็ก-ใหญ่ (อัปเดต 1.25.3 เจ้าของ 3 ธ.ค. 2569 "มันมีชื่อนักศึกษานะ แค่มันเป็นตัวพิมพ์ใหญ่ แต่ก็มี
+    ดังนั้นต้องไม่ผิดสิ") · ชื่อที่ต่างแค่ขีด/ตัวสะกดเล็กน้อย (เกณฑ์ typo ของชื่อนักศึกษา) = ยกที่พิมพ์ (อัปเดต 2.4: เดิมขึ้น
+    "ไม่พบชื่อผู้เขียน…" ทั้งที่ชื่ออยู่ แค่พิมพ์ "XXX-INKHAM" แทน "XXXIINKHAM")
+    """
+    def joined(lines):
+        return soft(join_line_end_hyphens(fold_dashes("\n".join(lines)), fold_dashes(expected)))
+    tail, full = joined(ack_lines[-8:]), joined(ack_lines)
+    if thai_book:
+        exact = spelled_in(expected, tail, keep_dash=True)
+        elsewhere = spelled_in(expected, full, keep_dash=True)
+        near = _closest_run(tail, expected) if not exact and norm(expected) in norm(tail) else ""
+        return exact, elsewhere, near
+    want = fold_dashes(expected).casefold()
+    exact, elsewhere = want in tail.casefold(), want in full.casefold()
+    near = ""
+    if not exact:
+        run = _closest_run(tail, expected)
+        if run and compare_values(run, expected, 'student_name')['status'] == 'typo':
+            near = run
+    return exact, elsewhere, near
 
 
 def _closest_run(text, want, min_ratio=0.6):
@@ -5983,6 +6148,65 @@ def cover_required_items(doc_type, program_language):
     )
 
 
+# ข้อความประเภทงานที่ถูกต้องทุกแบบ (อัปเดต 2.4) — ใช้เมื่อไม่มีข้อมูลอนุมัติ จึงไม่รู้ประเภทเล่มและภาษาหลักสูตร
+_COVER_WORK_TYPES = ("THESIS", "THEMATIC PAPER", "INDEPENDENT STUDY")
+_COVER_TYPE_MIN_SCORE = 3
+
+
+def cover_type_sentences(program_language):
+    """ข้อความประเภทงานบนปกทั้งสามประเภทของภาษานั้น ("thai" / อื่น ๆ = อังกฤษ) ตาม cover_required_items"""
+    return tuple(dict(cover_required_items(work, program_language))["ข้อความประเภทงาน"] for work in _COVER_WORK_TYPES)
+
+
+def cover_type_text_unapproved(cover_text):
+    """(ข้อความที่พิมพ์, "thai"/"en") เมื่อปกพิมพ์ข้อความประเภทงานใกล้เคียงแต่ไม่ตรงข้อใดเลย — ("", "") ถ้าตรงแล้วหรือไม่พบ
+    (อัปเดต 2.4 เจ้าของสั่ง: ตรวจในโหมดไม่มีข้อมูลอนุมัติด้วย)
+
+    ใกล้เคียง = _best_cover_match ได้ตั้งแต่ 0.8 (เกณฑ์เดียวกับโหมดมีข้อมูลอนุมัติ) · ไม่พบข้อความแบบนี้บนปกเลยไม่แจ้ง
+    (วัดกับคลัง: ไฟล์ที่ไม่ใช่เล่ม — ใบรับ Turnitin รายงานผลตรวจ หน้าข้อมูล eThesis — ได้ไม่เกิน 0.48 ทุกไฟล์)
+    ต้องเป็นหน้าปกจริง: cover_page_score ตั้งแต่ _COVER_TYPE_MIN_SCORE (สิ่งที่ควรมีบนปกอย่างน้อย 3 ใน 4) — รายงานผลตรวจที่พิมพ์ออกมา
+    ยกข้อความประเภทงานไว้ในเครื่องหมายคำพูดได้ 2 คะแนน (คลัง) · ปกที่ข้อความประเภทงานผิดยังมีอีก 3 อย่างให้นับ
+    """
+    if cover_page_score(cover_text) < _COVER_TYPE_MIN_SCORE:
+        return "", ""
+    best = ("", 0.0, "")
+    for language in ("en", "thai"):
+        for sentence in cover_type_sentences(language):
+            if spelled_in(sentence, cover_text):
+                return "", ""
+            snippet, ratio = _best_cover_match(sentence, cover_text)
+            if snippet and ratio > best[1]:
+                best = (snippet, ratio, language)
+    return (_with_line_lead(best[0], cover_text), best[2]) if best[1] >= 0.8 else ("", "")
+
+
+def _with_line_lead(snippet, cover_text):
+    """ยกคำต้นบรรทัดที่อยู่หน้าข้อความที่พบมาด้วย (ไม่เกิน 4 คำ) — ช่วงที่ใกล้เคียงที่สุดอาจเริ่มที่ "SUBMITTED ..."
+    แล้วตกคำนำหน้าที่พิมพ์ผิด เช่น "A PAPER" ไป ทั้งที่คำนั้นคือส่วนที่ผิด (อัปเดต 2.4 เล่มจริง)"""
+    head = " ".join(snippet.split()[:2])
+    for line in (cover_text or "").splitlines():
+        line = soft(line)
+        at = line.find(head) if head else -1
+        if at > 0 and 1 <= len(line[:at].split()) <= 4:
+            return f"{line[:at].strip()} {snippet}"
+    return snippet
+
+
+def _report_cover_type_unapproved(rep, cover_text):
+    """ข้อความประเภทงานบนปกในโหมดไม่มีข้อมูลอนุมัติ (อัปเดต 2.4) — แดง FRONT.COVER_REQUIRED ถ้อยคำ found เดียวกับโหมดมีข้อมูล"""
+    printed, language = cover_type_text_unapproved(cover_text)
+    if not printed:
+        return
+    if language == "thai":
+        expected = ('ต้องขึ้นต้นด้วย "วิทยานิพนธ์นี้", "สารนิพนธ์นี้" หรือ "การค้นคว้าอิสระนี้" ตามประเภทเล่ม '
+                    'แล้วต่อด้วย "เป็นส่วนหนึ่งของการศึกษาตามหลักสูตร"')
+    else:
+        expected = ('ต้องขึ้นต้นด้วย "A THESIS", "A THEMATIC PAPER" หรือ "AN INDEPENDENT STUDY" ตามประเภทเล่ม '
+                    'แล้วต่อด้วย "SUBMITTED IN PARTIAL FULFILLMENT OF THE REQUIREMENTS FOR THE DEGREE OF"')
+    rep.add("RED", "front_matter", "หน้าปก", f'หน้าปกพิมพ์ "{printed}" ไม่ตรงข้อความบังคับ (ข้อความประเภทงาน)',
+            expected, "แก้ข้อความบนหน้าปกให้ตรง template ทางการทุกตัวอักษร", "FRONT.COVER_REQUIRED")
+
+
 # "สิ่งที่ควรอยู่บนหน้าปก" — ให้คะแนนจากเนื้อความทั้งหน้า ไม่ผูกกับบรรทัดใดบรรทัดหนึ่ง
 #
 # จับข้อความเดียวแบบเป๊ะ ๆ ไม่พอ: พิมพ์ผิดตัวเดียวในบรรทัดลิขสิทธิ์ (ซึ่งเป็นความผิด
@@ -6367,7 +6591,7 @@ def _best_cover_match(expected, cover_text):
     return best_snippet, best_ratio
 
 
-def exact_reference_status(page_text, expected):
+def exact_reference_status(page_text, expected, keep_dash=False):
     """Compare approved text at one required location without hiding case changes.
 
     ชื่อเรื่องยาวบนหน้าปก/หน้าลงนามมักถูกตัดขึ้นหลายบรรทัด และการดึงข้อความ PDF
@@ -6381,7 +6605,7 @@ def exact_reference_status(page_text, expected):
         return True, ""
     if re.search(r'[ก-๙]', expected):
         # สะกดตรงทุกตัวรวมวรรณยุกต์/สระ/ำ (เจ้าหน้าที่สั่ง 6 ต.ค. 2569) — ดู spelling_key
-        return spelled_in(expected, page_text), "text"
+        return spelled_in(expected, page_text, keep_dash), "text"
     if expected in page_flat:
         return True, "exact"
     nows = lambda s: re.sub(r'\s+', '', s)
@@ -7890,7 +8114,8 @@ TITLE_DIFFERS_LINE = "ชื่อเรื่องไม่ตรงกัน�
 # เจ้าของตอบ "ตามที่แนะนำ" (11 พ.ย. 2569) · อัปเดต 2.1 (เจ้าของเลือก "ใช้แบบใหม่" 18 ธ.ค. 2569) ไล่ได้ถึง 3 จุด บรรทัดละจุด
 TITLE_FIX_POINTS_MAX = 3
 # ผิดเกิน 3 จุด ชี้จุดไม่ได้ หรือจุดแก้คลุมเกือบทั้งชื่อ (อัปเดต 2.1) — ข้อความสรุปใช้บรรทัดนี้แทนจุดแก้ · การ์ดต่อท้ายคำสั้น
-TITLE_MANY_POINTS_LINE = "ต่างกันหลายจุด กรุณาแก้ทั้งชื่อเรื่องให้ตรงกับด้านล่าง"
+# อัปเดต 2.4 (เจ้าของสั่ง): ตัด "ต่างกันหลายจุด" ออกจากบรรทัดในข้อความสรุป — การ์ดยังต่อท้าย "ต่างกันหลายจุด" (TITLE_MANY_POINTS_CARD)
+TITLE_MANY_POINTS_LINE = "กรุณาแก้ทั้งชื่อเรื่องให้ตรงกับด้านล่าง"
 TITLE_MANY_POINTS_CARD = "ต่างกันหลายจุด"
 # จุดแก้ที่ยกข้อความยาวตั้งแต่สัดส่วนนี้ของชื่อเรื่อง = แก้ทั้งเรื่อง ไม่ใช่ "จุด" (เดิมได้ 'ต้องแก้ "<ทั้งชื่อ>" เป็น "<ทั้งชื่อ>"')
 _TITLE_WHOLE_FIX = 0.6
@@ -8989,6 +9214,7 @@ def _strip_degree_lead_in(line, abstract=False):
 def compare_values(actual, expected, rule_name):
     """Apply one centrally configured matching policy to two visible values."""
     rule = MATCH_RULES[rule_name]
+    dashes = rule.get('dash_sensitive', False)
     actual, expected = soft(actual), soft(expected)
     # ขีดต่างแบบไม่นับเป็นความต่าง (fold_dashes) แต่ค่าที่ส่งกลับยังเป็นข้อความตามที่เล่มพิมพ์
     if rule['case_sensitive'] and fold_dashes(actual) == fold_dashes(expected):
@@ -9002,9 +9228,9 @@ def compare_values(actual, expected, rule_name):
             return {'status': 'case', 'actual': actual, 'score': 1.0}
         # ภาษาไทยไม่มีตัวพิมพ์เล็ก-ใหญ่ และการดึงข้อความ PDF เรียงสระ/วรรณยุกต์เพี้ยนได้
         # จึงเทียบด้วยตัวเทียบที่เรียงตัวเล็กบน/ล่างให้ก่อน แต่ยังสะกดตรงทุกตัว (spelling_key)
-        if re.search(r'[ก-๙]', expected) and same_spelling(actual, expected):
+        if re.search(r'[ก-๙]', expected) and same_spelling(actual, expected, dashes):
             return {'status': 'exact', 'actual': actual, 'score': 1.0}
-    elif same_spelling(actual, expected):
+    elif same_spelling(actual, expected, dashes):
         return {'status': 'exact', 'actual': actual, 'score': 1.0}
     if marks_only_difference(actual, expected):
         # ตัวอักษรครบทุกตัว ต่างเฉพาะวรรณยุกต์/สระบน-ล่าง/การันต์ หรือ ำ กับ า = สะกดผิด เป็นแดงเหมือนสะกดผิดอื่น
@@ -9014,6 +9240,9 @@ def compare_values(actual, expected, rule_name):
         return {'status': 'typo', 'actual': actual, 'score': score, 'marks_only': True}
     score = difflib.SequenceMatcher(None, norm(expected), norm(actual)).ratio()
     status = 'typo' if score >= rule['typo_threshold'] else 'mismatch'
+    if dashes:
+        # บอก mismatch_detail ให้ชี้ขีดที่เกิน/ขาดด้วย (อัปเดต 2.4)
+        return {'status': status, 'actual': actual, 'score': score, 'dashes': True}
     return {'status': status, 'actual': actual, 'score': score}
 
 
@@ -9043,14 +9272,18 @@ def compare_reference_text(page_text, expected, rule_name, degree_line=False, ab
     "M.Sc." (เจอตอนเพิ่ม M.C.T.M. ก.ย. 2569)
     """
     rule = MATCH_RULES[rule_name]
+    dashes = rule.get('dash_sensitive', False)
     page_text = _without_running_head(page_text)
     if rule_name == 'title':
         page_text = join_line_end_hyphens(page_text, expected)
+    elif dashes:
+        # ชื่อนักศึกษา: ขีดนับเป็นตัวอักษร (อัปเดต 2.4) — ขีดท้ายบรรทัดจากการตัดคำที่ต่อแล้วตรงระบบไม่นับ
+        page_text = join_line_end_hyphens(fold_dashes(page_text), fold_dashes(expected))
     if degree_line:
         page_text = degree_line_search_text(page_text, abstract)
-    if not rule['case_sensitive'] and spelled_in(expected, page_text):
+    if not rule['case_sensitive'] and spelled_in(expected, page_text, dashes):
         return {'status': 'exact', 'actual': soft(expected), 'score': 1.0}
-    matched, reason = exact_reference_status(page_text, expected)
+    matched, reason = exact_reference_status(page_text, expected, dashes)
     if matched:
         return {'status': 'exact', 'actual': soft(expected), 'score': 1.0}
     actual = closest_degree_line(page_text, expected, abstract) if degree_line else closest_text_line(page_text, expected)
@@ -10212,7 +10445,7 @@ def _analyze_latin(found_s, expected_s, case=False):
                         lambda xs: [fold_dashes(x) for x in xs], ''.join, False)
 
 
-def analyze_diff(found, expected, spaces=False, case=False, words=True):
+def analyze_diff(found, expected, spaces=False, case=False, words=True, dashes=False):
     """ชี้ว่า 'ข้อความที่พบ' ต่างจาก 'ข้อความที่ถูกต้อง' ตรงไหน และต้องแก้ยังไง
 
     คืน DiffAnalysis(text, steps) — text = จุดต่างเป็นประโยคบอกเล่า steps = วิธีแก้ทีละคำสั่ง
@@ -10221,10 +10454,11 @@ def analyze_diff(found, expected, spaces=False, case=False, words=True):
     - ข้อความที่มีอักษรไทย: เทียบระดับ "ตัวอักษรที่คนมองเห็น" โดยไม่สนช่องว่าง ชี้เป็นคำที่อ่านออก
       (ขาด "กีฬา") และบอกช่องว่างเกินระหว่างอักษรไทยเมื่อ spaces=True
     - อังกฤษที่มีช่องว่าง: เทียบระดับคำ (เช่น ต่างที่ "REQUIREMENT" ต้องเป็น "REQUIREMENTS")
+    - dashes=True ขีดกลางนับเป็นตัวอักษร (ชื่อนักศึกษา อัปเดต 2.4) — ต่างแค่ขีดก็ชี้คำนั้น ("JAI-DEE" ต้องเป็น "JAIDEE")
     """
     found_s, expected_s = soft(found), soft(expected)
     # ตรงกันทุกตัวอักษรรวมวรรณยุกต์/สระ/ำ = ไม่มีอะไรต้องชี้ (ต่างแค่ช่องว่าง/วรรคตอนยังไม่นับเหมือนเดิม)
-    if not found_s or not expected_s or same_spelling(found_s, expected_s):
+    if not found_s or not expected_s or same_spelling(found_s, expected_s, dashes):
         return _NO_DIFF
     if _THAI_LETTER.search(expected_s):
         analysis = _analyze_thai(found_s, expected_s, spaces, words)
@@ -10386,7 +10620,7 @@ def mismatch_detail(label, compared, expected=''):
     detail = f'{label}ในเล่มเขียนว่า "{compared["actual"]}"'
     # ชี้จุดต่างเฉพาะเมื่อใกล้เคียงกัน (typo/ตัวพิมพ์) — ถ้าเป็นคนละข้อความ
     # (mismatch) การไล่ทีละตัวอักษรจะรกและสับสน ให้ดูข้อความที่ถูกต้องแทน
-    analysis = analyze_diff(compared['actual'], expected) \
+    analysis = analyze_diff(compared['actual'], expected, dashes=compared.get('dashes', False)) \
         if expected and compared['status'] in ('typo', 'case') else _NO_DIFF
     # ถ้าชี้จุดต่างได้แล้ว ไม่ต้องบอกซ้ำว่า "พิมพ์ผิดเล็กน้อย" — จุดต่างบอกอยู่ในตัว
     if analysis.text:
@@ -11486,7 +11720,8 @@ def _toc_chapter_title(text):
     จึงยอมรับ combining mark และช่องว่างแทรกระหว่างคำนำหน้ากับเลขบท
     """
     return re.sub(
-        r'^(?:CHAPTER|บทท)[ั-๎\s.]*(?:\d+\s*|[IVXL]+\s+)',
+        # "CHAPTER I: INTRODUCTION" มีโคลอนหลังเลขบท (อัปเดต 2.4) — ตัดโคลอนออกด้วย ไม่ใช่ส่วนของชื่อบท
+        r'^(?:CHAPTER|บทท)[ั-๎\s.]*(?:\d+\s*|[IVXL\u2160-\u217F]+(?=[\s:])\s*)(?::\s*)?',
         '',
         _strip_toc_page_number(text),
         flags=re.I,
@@ -11496,7 +11731,7 @@ def _toc_chapter_title(text):
 # บรรทัดสารบัญที่มีแต่ "CHAPTER 2" ไม่มีชื่อบท — _strip_toc_page_number อ่านเลขบท
 # เป็นเลขหน้าแล้วตัดทิ้ง เหลือคำว่า CHAPTER ลอย ๆ ซึ่งไม่ใช่ชื่อบท ห้ามเอาไปแสดง
 _TOC_CHAPTER_WORD_ONLY = re.compile(r'^(?:CHAPTER|บทท)\d*$', re.I)
-_TOC_BARE_CHAPTER = re.compile(r'^\s*(?:CHAPTER|บทท[ั-๎\s]*)\s*(\d{1,2}|[IVXL]+)[\s.…·_-]*(\d{1,3})?\s*$', re.I)
+_TOC_BARE_CHAPTER = re.compile(r'^\s*(?:CHAPTER|บทท[ั-๎\s]*)\s*(\d{1,2}|[IVXL\u2160-\u217F]+)[\s.…·_-]*(\d{1,3})?\s*$', re.I)
 
 
 def toc_title_continuation(next_line):
@@ -12135,7 +12370,7 @@ def _roman_to_int(text):
     ทั้งสองแบบถูกต้องตามรูปแบบของบัณฑิตวิทยาลัย
     """
     values = {'I': 1, 'V': 5, 'X': 10, 'L': 50}
-    s = text.upper()
+    s = text.translate(_ROMAN_NUMERAL_SYMBOLS).upper()
     if not s or any(ch not in values for ch in s):
         return None
     total, prev = 0, 0
@@ -12259,7 +12494,7 @@ def chapter_lines_far_right(words):
 
 
 # หัวบทบรรทัดเดียว "บทที่ 1 บทนำ" / "CHAPTER 1 INTRODUCTION" (อัปเดต 1.15) — ข้อความหลังเลขบทเป็นชื่อบท
-_ONE_LINE_CHAPTER = re.compile(r'^\s*(?:CHAPTER|บทท[ั-๎\s]*)\s*(\d{1,2}|[IVXL]+)(?=[\s.:])[\s.:]+(\S.*)$', re.I)
+_ONE_LINE_CHAPTER = re.compile(r'^\s*(?:CHAPTER|บทท[ั-๎\s]*)\s*(\d{1,2}|[IVXL\u2160-\u217F]+)(?=[\s.:])[\s.:]+(\S.*)$', re.I)
 # หัวบทจริงอยู่กึ่งกลาง: ศูนย์กลางบรรทัดห่างกึ่งกลางพื้นที่พิมพ์ไม่เกินครึ่งนิ้ว
 _HEADING_CENTER_SLACK = 36
 
@@ -12433,7 +12668,7 @@ def _chapter_list(numbers):
 
 
 # "CHAPTER I" / "บทที่ ๒" ต้นบรรทัดสารบัญ — เลขบทตามที่พิมพ์ (อารบิก เลขไทย หรือโรมัน) ไม่กินตัวอักษรของชื่อบทที่ตามมา
-_CHAPTER_HEAD_TOKEN = re.compile(r'^\s*((?:CHAPTER|บทที่|บทท[ั-๎]*)\s*([0-9๐-๙]{1,2}|[IVXL]+))(?![A-Za-z0-9๐-๙])', re.I)
+_CHAPTER_HEAD_TOKEN = re.compile(r'^\s*((?:CHAPTER|บทที่|บทท[ั-๎]*)\s*([0-9๐-๙]{1,2}|[IVXL\u2160-\u217F]+))(?![A-Za-z0-9๐-๙])', re.I)
 
 
 def toc_non_arabic_heads(toc_ch):
@@ -12491,7 +12726,7 @@ def chapter_number_issue(body_wrong, toc_wrong, body_numbers, toc_numbers, page_
     else:
         place, part = "body", "body"
     tokens = [_CHAPTER_HEAD_TOKEN.match(heads[number]).group(2) for number in numbers]
-    script = ("roman" if all(re.fullmatch(r'[IVXL]+', t, re.I) for t in tokens)
+    script = ("roman" if all(re.fullmatch(r'[IVXL\u2160-\u217F]+', t, re.I) for t in tokens)
               else "thai" if all(re.fullmatch(r'[๐-๙]+', t) for t in tokens) else "")
     every = ((not body_wrong or body_set == sorted(set(body_numbers)))
              and (not toc_wrong or toc_set == sorted(set(toc_numbers))))
@@ -12579,6 +12814,10 @@ def classify(issue):
         return "ไม่ตรงข้อมูลอนุมัติ"
     # วันที่สอบบนหน้าลงนามไม่ตรง (อัปเดต 2.3.1 บอกส่วนที่ผิด) คงหมวดเดิมของข้อนี้ — ไม่งั้น "ชื่อเดือนสะกดผิด" พาไปหมวดสะกดผิด
     if issue.get("rule_id") == "FORM.APPROVED_MATCH" and f.startswith('พบวันที่สอบผ่าน "'):
+        return "โครงสร้างเล่ม"
+    # ข้อความประเภทงานบนปกเมื่อไม่มีข้อมูลอนุมัติ (อัปเดต 2.4 เจ้าของอนุมัติ: หมวด "โครงสร้างเล่ม" ของหน้าปก) — ถ้อยคำ found
+    # ใช้ร่วมกับโหมดมีข้อมูล แยกด้วย expected "ต้องขึ้นต้นด้วย …" ซึ่งมีเฉพาะข้อนี้ · โหมดมีข้อมูลคงหมวดเดิม
+    if issue.get("rule_id") == "FRONT.COVER_REQUIRED" and e.startswith('ต้องขึ้นต้นด้วย "'):
         return "โครงสร้างเล่ม"
     # ชื่อบทต้องมาก่อน "พิมพ์ผิดเล็กน้อย" — ไม่งั้นชื่อบทที่ต่างจากประกาศเพียงตัวเดียว
     # จะถูกจัดเป็นหมวด "สะกดผิด" ส่วนบทที่ต่างมากถูกจัดเป็น "ชื่อบทไม่ตรงประกาศ"
@@ -13153,6 +13392,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     empty_pages = set()        # หน้าว่างจริง — ข้อ PAGE.EMPTY (อัปเดต 1.7)
     edge_numbered = set()      # หน้าที่แถบหัว/ท้ายกระดาษมีสิ่งที่อาจเป็นเลขหน้า (edge_page_number_hint อัปเดต 1.8)
     rotated_labels = {}        # เลขหน้าที่พิมพ์เป็นอักษรหมุน (rotated_page_label อัปเดต 1.8)
+    number_spots = {}          # ตำแหน่งเลขหน้าต่อหน้า (page_number_spot อัปเดต 2.4 PAGE.NUMBER_POSITION)
     footers = []               # ข้อความในแถบท้ายกระดาษต่อหน้า — ข้อ PAGE.FOOTER_TEXT (อัปเดต 1.11)
     drawn_pages = set()        # หน้าส่วนนำที่ข้อความเป็นเส้นวาด ไม่ใช่ตัวอักษร (drawn_text_page อัปเดต 1.12.2)
     table_chapter_cells = {}   # ดัชนีหน้า → เลขบทที่ "บทที่ N" เป็นเซลล์ตาราง ไม่ใช่หัวบท (chapter_lines_far_right อัปเดต 1.12.3)
@@ -13207,6 +13447,8 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 _rotated = rotated_page_label(_words, float(_pg.width or 0), float(_pg.height or 0))
                 if _rotated:
                     rotated_labels[_i] = _rotated
+                number_spots[_i] = page_number_spot(_words, float(_pg.width or 0), float(_pg.height or 0),
+                                                    _extract_page_label(pages[-1]))
                 _cells = chapter_lines_far_right(_words)
                 if _cells:
                     table_chapter_cells[_i] = _cells
@@ -13352,6 +13594,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     page_labels = {i: label for i, text in enumerate(pages)
                    if (label := _extract_page_label(text))}
     merge_rotated_labels(page_labels, rotated_labels, edge_numbered)
+    drop_cover_non_header_label(page_labels, header_words, cover_idx)
     printed = {i: int(label) for i, label in page_labels.items() if label.isdigit()}
 
     def page_ref(page_index):
@@ -13398,6 +13641,9 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     # หน้าปกต้องไม่มีเลขหน้า — ข้อเดียวที่หน้าปก ไม่นับเลขบนปกในลำดับเลขหน้าอารบิก/หัวกระดาษส่วนนำ (อัปเดต 1.6.1)
     cover_label = cover_page_label(page_labels, header_words, cover_idx)
     _report_cover_page_label(rep, cover_label)
+    # เลขหน้าต้องอยู่มุมขวาบน (อัปเดต 2.4) — ไม่ตัดสินหน้าปกและหน้าตารางแนวนอนที่เลขหน้าเป็นอักษรหมุน
+    _report_page_number_position(rep, *page_number_position_pages(number_spots, page_labels, cover_idx,
+                                                                  skip=set(rotated_labels)), page_labels)
     seq = sorted((i, v) for i, v in printed.items() if not (cover_label and i == cover_idx))
     arabic_sequence_ok = bool(seq) and seq[0][1] == 1 and all(
         seq[k][1] == seq[k - 1][1] + 1 for k in range(1, len(seq))
@@ -13542,7 +13788,8 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
             # เลขบทติดกับชื่อบท (II+INTRODUCTION) จึงต้องอ่านจากบรรทัดดิบที่ยังมี
             # ช่องว่างคั่นเลขบทกับชื่อบท
             head = raw[:m_pg.start()] if m_pg else raw
-            m_r = re.match(r'^\s*(?:CHAPTER|บทท[ีิ่\s]*)\s*([IVXL]+)\s+(.+)$',
+            # "CHAPTER I: INTRODUCTION" (โคลอนหลังเลขบท อัปเดต 2.4) อ่านได้เหมือนเว้นวรรค · สัญลักษณ์เลขโรมัน "Ⅳ" ด้วย
+            m_r = re.match(r'^\s*(?:CHAPTER|บทท[ีิ่\s]*)\s*([IVXL\u2160-\u217F]+)(?:\s*:\s*|\s+)(.+)$',
                            head, re.I)
             chap_no = _roman_to_int(m_r.group(1)) if m_r else None
             if chap_no is None:
@@ -14372,6 +14619,9 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     # (ขั้นที่ 1 แสดงข้อนี้ใต้ช่อง บฑ.2 ด้วย — _signature_box_checks อัปเดต 1.24.1)
     _report_exam_page_advisory_heading(rep, sig_pages, pages, page_ref,
                                        (approved or {}).get("doc_type") or doc_type)
+    # ข้อความประเภทงานบนปกเมื่อไม่มีข้อมูลอนุมัติ (อัปเดต 2.4) — มีข้อมูลอนุมัติ ตรวจตามประเภทที่อนุมัติข้างล่างแทน ไม่แจ้งซ้ำ
+    if not approved:
+        _report_cover_type_unapproved(rep, cover_text)
     if approved:
         A = approved
         program_language = A.get("program_language", "")
@@ -14608,30 +14858,17 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 and norm(line) not in N_ACK
                 and not re.fullmatch(r'(?:\d{1,4}|[ivxlcdm]+|[ก-ฮ])', soft(line), re.I)
             ]
-            ack_full_text = soft(" ".join(ack_lines))
-            ack_tail_text = soft(" ".join(ack_lines[-8:]))
             # ชื่อผู้เขียนท้ายกิตติกรรมประกาศก็คือชื่อนักศึกษา จึงเทียบแบบ
             # "ไม่เอาคำนำหน้า" ตามกติกาเดียวกัน (บฑ. มียศ แต่เล่มมักพิมพ์แค่ชื่อ-สกุล)
             expected_ack_name = _strip_student_title(
                 student_name_th if thai_book else person_name_sentence_case(student_name))
-            misspelled_at_end = ""
-            if thai_book:
-                # ชื่อต้องสะกดตรงทุกตัวรวมวรรณยุกต์/สระ/ำ (เจ้าหน้าที่สั่ง 6 ต.ค. 2569) — ดู spelling_key
-                exact_at_end = spelled_in(expected_ack_name, ack_tail_text)
-                name_elsewhere = spelled_in(expected_ack_name, ack_full_text)
-                if not exact_at_end and norm(expected_ack_name) in norm(ack_tail_text):
-                    # ชื่อครบทุกตัวอักษรแต่วรรณยุกต์/สระ/ำ ไม่ตรง — ยกที่พิมพ์จริงมาชี้จุดต่าง ไม่ใช่บอกว่า "ไม่พบชื่อ"
-                    misspelled_at_end = _closest_run(ack_tail_text, expected_ack_name)
-            else:
-                # ชื่อตรงแบบไม่สนตัวพิมพ์ = ผ่าน (อัปเดต 1.25.3 เจ้าของ 3 ธ.ค. 2569 "มันมีชื่อนักศึกษานะ แค่มันเป็นตัวพิมพ์ใหญ่
-                # แต่ก็มี ดังนั้นต้องไม่ผิดสิ" — เดิมแดง "พบชื่อผู้เขียนท้ายกิตติกรรมประกาศ แต่ตัวพิมพ์ไม่ตรงรูปแบบ")
-                exact_at_end = expected_ack_name.casefold() in ack_tail_text.casefold()
-                name_elsewhere = expected_ack_name.casefold() in ack_full_text.casefold()
+            exact_at_end, name_elsewhere, misspelled_at_end = ack_author_spelling(
+                ack_lines, expected_ack_name, thai_book)
             if not exact_at_end:
                 if misspelled_at_end:
                     found_ack = found_with_diff(
                         f'ชื่อผู้เขียนท้ายกิตติกรรมประกาศเขียนว่า "{misspelled_at_end}"',
-                        analyze_diff(misspelled_at_end, expected_ack_name))
+                        analyze_diff(misspelled_at_end, expected_ack_name, dashes=True))
                 elif name_elsewhere:
                     found_ack = "พบชื่อผู้เขียนในกิตติกรรมประกาศ แต่ไม่อยู่ในส่วนท้าย"
                 else:

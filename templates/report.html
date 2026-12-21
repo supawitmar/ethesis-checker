@@ -994,6 +994,21 @@ var TR = [
   [/^ต้องแก้เป็นเลขอารบิก ("[^"]*") ถึง ("[^"]*")$/g, 'Change them to Arabic numerals, $1 to $2'],
   [/^หัวบทเขียนว่า ((?:"[^"]*", )+"[^"]*")$/g, 'The chapter headings read $1'],
   [/^ต้องแก้เป็น ((?:"[^"]*", )+"[^"]*")$/g, 'Change them to $1'],
+  // อัปเดต 2.4: เลขหน้าต้องอยู่มุมขวาบน (PAGE.NUMBER_POSITION) — ข้อรวมก่อนข้อเดี่ยว · หน้าเดียวใช้รูปเอกพจน์
+  [/^เลขหน้าอยู่ด้านล่างของหน้า (\d+) หน้า: หน้า (.+) และอยู่ด้านบนแต่ไม่ชิดขวา (\d+) หน้า: หน้า (.+)$/g,
+   'The page number is at the bottom of $1 page(s): pages $2, and at the top but not aligned right on $3 page(s): pages $4'],
+  [/^เลขหน้าอยู่ด้านล่างของหน้า 1 หน้า: หน้า (\S+)$/g, 'The page number is at the bottom of 1 page: page $1'],
+  [/^เลขหน้าอยู่ด้านล่างของหน้า (\d+) หน้า: หน้า (.+)$/g, 'The page number is at the bottom of $1 pages: pages $2'],
+  [/^เลขหน้าอยู่ด้านบนแต่ไม่ชิดขวา 1 หน้า: หน้า (\S+)$/g, 'The page number is at the top but not aligned right on 1 page: page $1'],
+  [/^เลขหน้าอยู่ด้านบนแต่ไม่ชิดขวา (\d+) หน้า: หน้า (.+)$/g,
+   'The page number is at the top but not aligned right on $1 pages: pages $2'],
+  [/^เลขหน้าต้องอยู่มุมขวาบนของหน้า$/g, 'The page number must be in the top-right corner of the page'],
+  [/^ย้ายเลขหน้าไปไว้ที่หัวกระดาษชิดขวา$/g, 'Move the page number to the header, aligned right'],
+  // อัปเดต 2.4: ข้อความประเภทงานบนปกเมื่อไม่มีข้อมูลอนุมัติ (FRONT.COVER_REQUIRED) — found ใช้ถ้อยคำเดิมของโหมดมีข้อมูล
+  [/^ต้องขึ้นต้นด้วย "A THESIS", "A THEMATIC PAPER" หรือ "AN INDEPENDENT STUDY" ตามประเภทเล่ม แล้วต่อด้วย "SUBMITTED IN PARTIAL FULFILLMENT OF THE REQUIREMENTS FOR THE DEGREE OF"$/g,
+   'Must begin with "A THESIS", "A THEMATIC PAPER" or "AN INDEPENDENT STUDY" according to the document type, followed by "SUBMITTED IN PARTIAL FULFILLMENT OF THE REQUIREMENTS FOR THE DEGREE OF"'],
+  [/^ต้องขึ้นต้นด้วย "วิทยานิพนธ์นี้", "สารนิพนธ์นี้" หรือ "การค้นคว้าอิสระนี้" ตามประเภทเล่ม แล้วต่อด้วย "เป็นส่วนหนึ่งของการศึกษาตามหลักสูตร"$/g,
+   'Must begin with "วิทยานิพนธ์นี้", "สารนิพนธ์นี้" or "การค้นคว้าอิสระนี้" according to the document type, followed by "เป็นส่วนหนึ่งของการศึกษาตามหลักสูตร"'],
   // อัปเดต 2.3.1 (เจ้าของอนุมัติ "ใช้แบบนี้"): วันที่สอบบนหน้าลงนามบอกส่วนที่ผิด เรียง วัน เดือน ปี — วันที่ในเครื่องหมายคำพูดคงตามเล่ม
   [/^พบวันที่สอบผ่าน ("[^"]*") ชื่อเดือนสะกดผิด$/g, 'The exam date $1 is printed with a misspelled month'],
   [/^พบวันที่สอบผ่าน ("[^"]*") วันไม่ตรงกับในระบบ$/g, 'The exam date $1 has the wrong day'],
@@ -2001,6 +2016,8 @@ var TR = [
   [/^ชื่อเรื่องไม่ตรงกันกับในระบบ ในเล่มเขียนว่า: ("[^"]*")$/g, 'The title does not match the system record. The document reads: $1'],
   [/^- ต้อง((?:แก้|ลบ|เติม).+)$/g, '- Must $1'],
   [/^ต่างกันหลายจุด กรุณาแก้ทั้งชื่อเรื่องให้ตรงกับด้านล่าง$/g, 'It differs in several places; please correct the whole title to match the one below'],
+  // อัปเดต 2.4 (เจ้าของอนุมัติ): บรรทัดในข้อความสรุปไม่มี "ต่างกันหลายจุด" แล้ว — บรรทัดเดิมด้านบนคงไว้ให้รายงานที่บันทึกก่อนหน้า
+  [/^กรุณาแก้ทั้งชื่อเรื่องให้ตรงกับด้านล่าง$/g, 'Please correct the whole title to match the one below'],
   [/^ชื่อเรื่องไม่ตรงกับข้อมูลในระบบ: ("[^"]*") ต่างกันหลายจุด$/g, 'The thesis title does not match the approved data: $1 (differs in several places)'],
   [/^ชื่อเรื่องภาษาไทยในรูปเล่ม ไม่ตรงกับข้อมูลในระบบ: ("[^"]*") ต่างกันหลายจุด$/g, 'The Thai title in the document does not match the system record: $1 (differs in several places)'],
   [/^ชื่อเรื่องภาษาอังกฤษในรูปเล่ม ไม่ตรงกับข้อมูลในระบบ: ("[^"]*") ต่างกันหลายจุด$/g, 'The English title in the document does not match the system record: $1 (differs in several places)'],

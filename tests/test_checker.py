@@ -14635,9 +14635,11 @@ class Update118AcknowledgementsOverOnePage(unittest.TestCase):
 
     def test_the_shifted_page_numbers_add_nothing_else(self):
         """ลำดับส่วน: เล่มเดียวกันที่กิตติกรรมประกาศยาว 2 หน้า (เลขหน้าส่วนนำเลื่อนไปหนึ่ง) ได้ข้อเดิมทุกข้อ + ส้มข้อนี้ข้อเดียว
-        (ตำแหน่งของข้อเดิมเลื่อนตามเลขหน้าที่พิมพ์จริง)"""
+        (ตำแหน่งของข้อเดิมเลื่อนตามเลขหน้าที่พิมพ์จริง) · อัปเดต 2.4: เล่มสมมุติพิมพ์เลขหน้าชิดซ้ายบน ข้อ PAGE.NUMBER_POSITION
+        นับจำนวนหน้ารวมทุกหน้า จึงต่างกันหนึ่งหน้าตามความยาวกิตติกรรมประกาศ — เทียบเฉพาะว่ามีข้อนี้ทั้งสองเล่ม"""
         def shape(issues):
-            return sorted((i["zone"], i.get("rule_id"), str(i.get("found"))) for i in issues
+            return sorted((i["zone"], i.get("rule_id"),
+                           "" if i.get("rule_id") == "PAGE.NUMBER_POSITION" else str(i.get("found"))) for i in issues
                           if i.get("rule_id") != "FRONT.ACKNOWLEDGEMENTS")
         self.assertEqual(shape(self._issues(self._book(2))), shape(self._issues(self._book(1))))
 
@@ -18279,7 +18281,9 @@ class Update21TitleSummaryQuotesTheBookAndListsPoints(unittest.TestCase):
             '- ต้องลบ "ก" ออก': '- Must delete "ก"',
             '- ต้องเติม "ก" หลัง "ข"': '- Must add "ก" after "ข"',
             '- ต้องแก้ "ก" ที่อยู่หลัง "ข" เป็น "ค"': '- Must change "ก" that follows "ข" to "ค"',
-            self.MANY: 'It differs in several places; please correct the whole title to match the one below',
+            self.MANY: 'Please correct the whole title to match the one below',                 # อัปเดต 2.4
+            'ต่างกันหลายจุด กรุณาแก้ทั้งชื่อเรื่องให้ตรงกับด้านล่าง':                          # รายงานที่บันทึกก่อน 2.4
+                'It differs in several places; please correct the whole title to match the one below',
             'ชื่อเรื่องไม่ตรงกับข้อมูลในระบบ: "ก ข" ต่างกันหลายจุด':
                 'The thesis title does not match the approved data: "ก ข" (differs in several places)',
             'ชื่อเรื่องภาษาอังกฤษในรูปเล่ม ไม่ตรงกับข้อมูลในระบบ: "A" ต่างกันหลายจุด':
@@ -18986,3 +18990,371 @@ class Update231ExamDateWrongParts(unittest.TestCase):
         }
         for thai, english in cases.items():
             self.assertEqual(tr_en(thai, pairs), english, thai)
+
+
+class Update24ReadingFixes(unittest.TestCase):
+    """อัปเดต 2.4 แก้ระบบอ่านผิด 3 จุด (ข้อมูลสมมติทั้งหมด): ปีบนปกไม่ใช่เลขหน้า · สัญลักษณ์เลขโรมัน "Ⅳ" · สารบัญ "CHAPTER I: ชื่อบท\""""
+
+    BODY = "This paragraph is ordinary body text that runs across the full width of the page."
+
+    # ---------- B. ปีบรรทัดล่างสุดของปกไม่ใช่เลขหน้า ----------
+    def test_the_cover_year_is_not_a_page_number(self):
+        labels = {0: "2027", 1: "1", 2: "2"}
+        checker_module.drop_cover_non_header_label(labels, [["MADE", "UP"], [], []], 0)
+        self.assertEqual(labels, {1: "1", 2: "2"})
+        # เลขในหัวกระดาษปกยังอ่านไว้ (ข้อส้ม "หน้าปกมีเลขหน้า" เดิม)
+        labels = {0: "1", 1: "2"}
+        checker_module.drop_cover_non_header_label(labels, [["1"], []], 0)
+        self.assertEqual(labels, {0: "1", 1: "2"})
+        labels = {1: "1"}
+        checker_module.drop_cover_non_header_label(labels, [[], []], 0)       # ปกไม่มีเลข = ไม่แตะ
+        self.assertEqual(labels, {1: "1"})
+
+    def test_a_book_whose_cover_ends_with_the_year(self):
+        import tempfile
+        cover = [(200, 700, "A MADE UP TITLE"), (120, 600, "A THESIS SUBMITTED IN PARTIAL FULFILLMENT"),
+                 (200, 300, "MAHIDOL UNIVERSITY"), (280, 72, "2027")]
+        pages = [cover]
+        for k in range(3):
+            pages.append([(500, 800, str(k + 1)), (72, 730, self.BODY)])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_placed_lines(pages))
+            result = checker_module.run_check(str(path), None, "free")
+        texts = [i["found"] for z in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][z]]
+        self.assertFalse([t for t in texts if "2027" in t], texts)
+        self.assertNotIn("หน้าปกมีเลขหน้า", texts)
+
+    # ---------- C. สัญลักษณ์เลขโรมันตัวเดียว U+2160–217F ----------
+    def test_roman_numeral_symbols_are_read_as_letters(self):
+        self.assertEqual(checker_module._chapter_match("CHAPTER \u2163"), 4)             # Ⅳ
+        self.assertEqual(checker_module._chapter_match("CHAPTER \u2173"), 4)             # ⅳ ตัวเล็ก
+        self.assertEqual(checker_module._chapter_match("CHAPTER \u216B"), 12)            # Ⅻ
+        self.assertEqual(checker_module._roman_to_int("\u2163"), 4)
+        self.assertEqual(checker_module.norm("CHAPTER \u2163"), "CHAPTERIV")
+        self.assertFalse(checker_module.chapter_number_is_arabic("CHAPTER \u2163"))
+        self.assertEqual(checker_module._CHAPTER_HEAD_TOKEN.match("CHAPTER \u2163").group(2), "\u2163")
+        self.assertEqual(checker_module._ONE_LINE_CHAPTER.match("CHAPTER \u2163 RESULTS").group(1), "\u2163")
+        self.assertEqual(checker_module._TOC_BARE_CHAPTER.match("CHAPTER \u2163 ....... 40").group(1), "\u2163")
+        # เลขอารบิก/ตัวอักษรเดิมไม่เปลี่ยน
+        self.assertEqual(checker_module._chapter_match("CHAPTER IV"), 4)
+        self.assertEqual(checker_module._chapter_match("CHAPTER 4"), 4)
+        self.assertEqual(checker_module.norm("Made-up Title 4"), "MADEUPTITLE4")
+
+    # ---------- F. ข้อความสรุปชื่อเรื่องต่างกันหลายจุด (เจ้าของสั่ง) ----------
+    def test_the_whole_title_line(self):
+        self.assertEqual(checker_module.TITLE_MANY_POINTS_LINE, "กรุณาแก้ทั้งชื่อเรื่องให้ตรงกับด้านล่าง")
+        self.assertEqual(checker_module.TITLE_MANY_POINTS_CARD, "ต่างกันหลายจุด")        # การ์ดคงเดิม
+        lines = checker_module._title_summary_lines(
+            {"title_differs": True, "title_lead": "x", "found": 'ชื่อเรื่องไม่ตรงกับข้อมูลในระบบ: "MADE UP"'}, [], "A MADE-UP TITLE")
+        self.assertEqual(lines, ['ชื่อเรื่องไม่ตรงกันกับในระบบ ในเล่มเขียนว่า: "MADE UP"',
+                                 "กรุณาแก้ทั้งชื่อเรื่องให้ตรงกับด้านล่าง", 'ต้องแก้ไขเป็น: "A MADE-UP TITLE"'])
+
+    # ---------- D. สารบัญ "CHAPTER I: ชื่อบท.....3" ----------
+    def test_the_toc_title_after_a_colon(self):
+        title = checker_module._toc_chapter_title
+        self.assertEqual(title("CHAPTER I: INTRODUCTION.....3"), "INTRODUCTION")
+        self.assertEqual(title("CHAPTER \u2163: RESULTS .......... 40"), "RESULTS")
+        self.assertEqual(title("CHAPTER 2: LITERATURE REVIEW 14"), "LITERATURE REVIEW")
+        self.assertEqual(title("CHAPTER II LITERATURE REVIEW 14"), "LITERATURE REVIEW")
+        self.assertEqual(title("CHAPTER 2 LITERATURE REVIEW 14"), "LITERATURE REVIEW")
+
+    def _book(self, toc_lines):
+        import tempfile
+        toc = [(300, 800, "iii"), (230, 730, "TABLE OF CONTENTS")]
+        toc += [(72, 700 - 16 * k, line) for k, line in enumerate(toc_lines)]
+        toc += [(72, 600, "REFERENCES.....7"), (72, 584, "BIOGRAPHY.....8")]
+        pages = [toc]
+        for k, head in enumerate(("CHAPTER I", "CHAPTER II", "CHAPTER III")):
+            pages.append([(300, 800, str(2 * k + 1)), (270, 730, head), (255, 714, f"TOPIC {k + 1}"), (72, 690, self.BODY)])
+            pages.append([(300, 800, str(2 * k + 2)), (72, 730, self.BODY)])
+        pages.append([(300, 800, "7"), (250, 730, "REFERENCES"), (72, 700, "Doe, J. (2020). A made-up reference.")])
+        pages.append([(300, 800, "8"), (260, 730, "BIOGRAPHY"), (72, 700, "NAME Made-up Person")])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_placed_lines(pages))
+            result = checker_module.run_check(str(path), None, "free")
+        return [i for z in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][z]]
+
+    def test_a_toc_with_a_colon_after_the_chapter_number(self):
+        items = self._book([f"CHAPTER {r}: TOPIC {k + 1}.....{2 * k + 1}" for k, r in enumerate(("I", "II", "III"))])
+        self.assertNotIn("ไม่พบรายการบทในสารบัญ", [i["found"] for i in items])
+        [number] = [i for i in items if i["rule_id"] == "BODY.CHAPTER_NUMBER"]
+        self.assertEqual(number["location"], "บทที่ 1–3 ในสารบัญ (หน้า iii) และในเนื้อหา (หน้า 1, 3, 5)")
+        self.assertEqual(number["found"], 'หัวบทใช้เลขโรมัน "CHAPTER I" ถึง "CHAPTER III"')
+        # ไม่มีข้อชื่อบทในสารบัญไม่ตรงเนื้อหา (โคลอนไม่ใช่ส่วนของชื่อบท)
+        self.assertFalse([i for i in items if "TOPIC" in i["found"]], [i["found"] for i in items])
+
+
+class Update24PageNumberPosition(unittest.TestCase):
+    """อัปเดต 2.4 PAGE.NUMBER_POSITION (เจ้าของอนุมัติ "แดง"): เลขหน้าต้องอยู่มุมขวาบน · ข้อมูลสมมติ"""
+
+    BODY = "This paragraph is ordinary body text that runs across the full width of the page."
+
+    @staticmethod
+    def _word(text, x0, top, upright=True):
+        return {"text": text, "x0": x0, "x1": x0 + 6 * len(text), "top": top, "bottom": top + 12, "upright": upright}
+
+    def test_where_the_number_is(self):
+        spot = checker_module.page_number_spot
+        body = [self._word("Body", 72, 300), self._word("text", 110, 300)]
+        self.assertEqual(spot([self._word("5", 512, 40)] + body, 595, 842, "5")[0], "top")
+        self.assertGreater(spot([self._word("5", 512, 40)] + body, 595, 842, "5")[2], 0.75)
+        where, _x0, x1 = spot([self._word("5", 294, 40)] + body, 595, 842, "5")           # กึ่งกลางบน
+        self.assertEqual((where, x1 < 0.75), ("top", True))
+        self.assertEqual(spot([self._word("12", 290, 790)] + body, 595, 842, "12")[0], "bottom")
+        self.assertEqual(spot([self._word("iv", 290, 790)] + body, 595, 842, "iv")[0], "bottom")
+        # ไม่ตัดสิน: ไม่มีเลขหน้า · หน้าแนวนอน · เลขที่มีคำอื่นในแถวเดียวกัน (เซลล์ตาราง / หัวกระดาษ "ชื่อเรื่อง / 5")
+        self.assertIsNone(spot(body, 595, 842, ""))
+        self.assertIsNone(spot([self._word("5", 760, 40)] + body, 842, 595, "5"))
+        self.assertIsNone(spot([self._word("5", 294, 40), self._word("Total", 72, 41)] + body, 595, 842, "5"))
+        self.assertIsNone(spot([self._word("5", 512, 40, upright=False)] + body, 595, 842, "5"))
+
+    def test_which_pages_are_wrong(self):
+        pages = checker_module.page_number_position_pages
+        labels = {0: "2027", 1: "i", 2: "ii", 3: "iii", 4: "1", 5: "2", 6: "3", 7: "4", 8: "9", 10: "21", 11: "22"}
+        spots = {0: ("bottom", 0.5, 0.52), 1: ("top", 0.86, 0.88), 2: ("top", 0.49, 0.51), 3: ("top", 0.86, 0.88),
+                 4: ("bottom", 0.49, 0.51), 5: ("bottom", 0.49, 0.51), 6: ("top", 0.86, 0.88), 7: ("bottom", 0.49, 0.51),
+                 8: ("bottom", 0.49, 0.51), 10: ("top", 0.2, 0.25), 11: ("top", 0.2, 0.25)}
+        # 0 = หน้าปก · 7 = ข้ามด้วย skip (หน้าแนวนอน) · 8 = เลขไม่ต่อกับหน้าข้างเคียง (ตัวเลขในตาราง)
+        # 10–11 = สองหน้าติดกันที่บังเอิญเป็น 21, 22 ไม่ถึงช่วงต่อเนื่อง 3 หน้า (เอกสารที่ไม่ใช่เล่มในคลัง)
+        self.assertEqual(pages(spots, labels, 0, skip={7}), ([4, 5], [2]))
+        self.assertEqual(checker_module.page_label_runs([1, 2, 4, 5, 7], labels), "หน้า i–ii, 1–2, 4")
+        self.assertEqual(checker_module.page_label_runs([5], labels), "หน้า 2")
+
+    def _items(self, number_at, pages=4):
+        import tempfile
+        cover = [(200, 700, "A MADE UP TITLE"), (200, 300, "MAHIDOL UNIVERSITY")]
+        book = [cover] + [[(*number_at, str(k + 1)), (72, 700, self.BODY)] for k in range(pages)]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_placed_lines(book))
+            result = checker_module.run_check(str(path), None, "free")
+        return [(z, i) for z in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][z]
+                if i["rule_id"] == "PAGE.NUMBER_POSITION"]
+
+    def test_a_book_with_numbers_at_the_bottom(self):
+        [(zone, item)] = self._items((294, 40))
+        self.assertEqual(zone, "RED")
+        self.assertEqual((item["location"], item["found"], item["expected"], item["fix"]),
+                         ("เลขหน้า", "เลขหน้าอยู่ด้านล่างของหน้า 4 หน้า: หน้า 1–4", "เลขหน้าต้องอยู่มุมขวาบนของหน้า",
+                          "ย้ายเลขหน้าไปไว้ที่หัวกระดาษชิดขวา"))
+        self.assertEqual((checker_module.summary_section(item), checker_module.sheet_columns_of(item),
+                          checker_module.classify(item)), ("เนื้อหา (บท)", {"Main Content"}, "เลขหน้า"))
+
+    def test_numbers_at_the_top(self):
+        [(_zone, item)] = self._items((294, 800))
+        self.assertEqual(item["found"], "เลขหน้าอยู่ด้านบนแต่ไม่ชิดขวา 4 หน้า: หน้า 1–4")
+        self.assertEqual(self._items((515, 800)), [])                     # มุมขวาบน = ถูก
+
+    def test_both_positions_and_front_matter_only(self):
+        rep = Report()
+        labels = {1: "i", 2: "ii", 3: "iii", 4: "1", 5: "2"}
+        checker_module._report_page_number_position(rep, [4, 5], [1, 2], labels)
+        [item] = rep.zones["RED"]
+        self.assertEqual(item["found"], "เลขหน้าอยู่ด้านล่างของหน้า 2 หน้า: หน้า 1–2 และอยู่ด้านบนแต่ไม่ชิดขวา 2 หน้า: หน้า i–ii")
+        rep = Report()
+        checker_module._report_page_number_position(rep, [], [1, 2, 3], labels)
+        [item] = rep.zones["RED"]
+        self.assertEqual((item["part"], checker_module.summary_section(item), checker_module.sheet_columns_of(item)),
+                         ("front_matter", "ส่วนนำ", {"Cover"}))
+        rep = Report()
+        checker_module._report_page_number_position(rep, [], [], labels)
+        self.assertEqual(rep.zones["RED"], [])
+
+    def test_english(self):
+        from tools.check_i18n import load_tr, tr_en
+        _block, pairs = load_tr()
+        for thai, english in {
+            "เลขหน้าอยู่ด้านล่างของหน้า 126 หน้า: หน้า 1–126": "The page number is at the bottom of 126 pages: pages 1–126",
+            "เลขหน้าอยู่ด้านล่างของหน้า 1 หน้า: หน้า 5": "The page number is at the bottom of 1 page: page 5",
+            "เลขหน้าอยู่ด้านบนแต่ไม่ชิดขวา 3 หน้า: หน้า i–iii":
+                "The page number is at the top but not aligned right on 3 pages: pages i–iii",
+            "เลขหน้าอยู่ด้านล่างของหน้า 2 หน้า: หน้า 1–2 และอยู่ด้านบนแต่ไม่ชิดขวา 2 หน้า: หน้า i–ii":
+                "The page number is at the bottom of 2 page(s): pages 1–2, and at the top but not aligned right on "
+                "2 page(s): pages i–ii",
+            "เลขหน้าต้องอยู่มุมขวาบนของหน้า": "The page number must be in the top-right corner of the page",
+            "ย้ายเลขหน้าไปไว้ที่หัวกระดาษชิดขวา": "Move the page number to the header, aligned right",
+            "เลขหน้า": "Page numbers",
+        }.items():
+            self.assertEqual(tr_en(thai, pairs), english, thai)
+
+
+class Update24CoverTypeWithoutApproval(unittest.TestCase):
+    """อัปเดต 2.4 (เจ้าของสั่ง): ข้อความประเภทงานบนปกในโหมดไม่มีข้อมูลอนุมัติ — แดง FRONT.COVER_REQUIRED · ข้อมูลสมมติ"""
+
+    EN = "SUBMITTED IN PARTIAL FULFILLMENT OF THE REQUIREMENTS FOR THE DEGREE OF"
+    EN_FOOT = "\nFACULTY OF GRADUATE STUDIES\nMAHIDOL UNIVERSITY\nCOPYRIGHT OF MAHIDOL UNIVERSITY"
+    TH_FOOT = "\nบัณฑิตวิทยาลัย มหาวิทยาลัยมหิดล\nลิขสิทธิ์ของมหาวิทยาลัยมหิดล"
+
+    def test_the_valid_sentences_pass(self):
+        typed = checker_module.cover_type_text_unapproved
+        for lead in ("A THESIS", "A THEMATIC PAPER", "AN INDEPENDENT STUDY"):
+            self.assertEqual(typed(f"MADE UP TITLE\n{lead} SUBMITTED IN PARTIAL FULFILLMENT\nOF THE REQUIREMENTS FOR\n"
+                                   "THE DEGREE OF MASTER OF SCIENCE" + self.EN_FOOT), ("", ""), lead)
+        for lead in ("วิทยานิพนธ์นี้", "สารนิพนธ์นี้", "การค้นคว้าอิสระนี้"):
+            self.assertEqual(typed(f"ชื่อเรื่องสมมุติ\n{lead}เป็นส่วนหนึ่งของการศึกษาตามหลักสูตร\nปริญญาวิทยาศาสตรมหาบัณฑิต"
+                                   + self.TH_FOOT), ("", ""), lead)
+        # ไม่มีข้อความแบบนี้บนหน้าเลย (ไฟล์ที่ไม่ใช่เล่ม) = ไม่แจ้ง
+        self.assertEqual(typed("Submission receipt\nFile name: made-up.docx"), ("", ""))
+
+    def test_a_wrong_lead_is_quoted_as_printed(self):
+        typed = checker_module.cover_type_text_unapproved
+        self.assertEqual(typed("MADE UP TITLE\nA PAPER SUBMITTED IN PARTIAL FULFILLMENT\nOF THE REQUIREMENTS FOR\n"
+                               "THE DEGREE OF MASTER OF SCIENCE" + self.EN_FOOT), (f"A PAPER {self.EN}", "en"))
+        self.assertEqual(typed("ชื่อเรื่องสมมุติ\nรายงานนี้เป็นส่วนหนึ่งของการศึกษาตามหลักสูตร\nปริญญาวิทยาศาสตรมหาบัณฑิต"
+                               + self.TH_FOOT), ("รายงานนี้เป็นส่วนหนึ่งของการศึกษาตามหลักสูตร", "thai"))
+        # หน้าที่ไม่ใช่ปกจริง (รายงานผลตรวจที่ยกข้อความประเภทงานในเครื่องหมายคำพูด) = ไม่แจ้ง
+        self.assertEqual(typed('ผลการตรวจ\n16. หน้าปกพิมพ์ "รายงานนี้เป็นส่วนหนึ่งของการศึกษาตามหลักสูตร"\nมหาวิทยาลัยมหิดล'),
+                         ("", ""))
+
+    def _run(self, approved):
+        import tempfile
+        cover = [(150, 700, "A MADE UP TITLE"), (100, 600, "A PAPER SUBMITTED IN PARTIAL FULFILLMENT"),
+                 (150, 584, "OF THE REQUIREMENTS FOR"), (150, 568, "THE DEGREE OF MASTER OF SCIENCE"),
+                 (150, 300, "FACULTY OF GRADUATE STUDIES"), (150, 284, "MAHIDOL UNIVERSITY"),
+                 (150, 200, "COPYRIGHT OF MAHIDOL UNIVERSITY")]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_placed_lines([cover, [(515, 800, "1"), (72, 700, "Made-up body text.")]]))
+            result = checker_module.run_check(str(path), approved, "free", skip_identity_check=bool(approved))
+        return [(z, i) for z in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][z]
+                if i["rule_id"] == "FRONT.COVER_REQUIRED"]
+
+    def test_without_approval_data(self):
+        [(zone, item)] = self._run(None)
+        self.assertEqual((zone, item["location"]), ("RED", "หน้าปก"))
+        self.assertEqual(item["found"], f'หน้าปกพิมพ์ "A PAPER {self.EN}" ไม่ตรงข้อความบังคับ (ข้อความประเภทงาน)')
+        self.assertEqual(item["expected"], 'ต้องขึ้นต้นด้วย "A THESIS", "A THEMATIC PAPER" หรือ "AN INDEPENDENT STUDY" '
+                                           f'ตามประเภทเล่ม แล้วต่อด้วย "{self.EN}"')
+        self.assertEqual(item["fix"], "แก้ข้อความบนหน้าปกให้ตรง template ทางการทุกตัวอักษร")
+        # เจ้าของอนุมัติ: การ์ดหมวด "โครงสร้างเล่ม" (หมวดของหน้าปก)
+        self.assertEqual(checker_module.classify(item), "โครงสร้างเล่ม")
+
+    def test_with_approval_data_it_is_one_item_as_before(self):
+        items = self._run({"program_language": "international", "doc_type": "THESIS", "title_en": "A MADE UP TITLE"})
+        type_items = [i for _z, i in items if "ข้อความประเภทงาน" in i["found"]]
+        self.assertEqual(len(type_items), 1, type_items)
+        self.assertTrue(type_items[0]["expected"].startswith("ข้อความที่ถูกต้อง:"), type_items[0])
+        self.assertEqual(checker_module.classify(type_items[0]), "ไม่ตรงข้อมูลอนุมัติ")          # โหมดมีข้อมูลคงหมวดเดิม
+
+    def test_english(self):
+        from tools.check_i18n import load_tr, tr_en
+        _block, pairs = load_tr()
+        self.assertEqual(
+            tr_en('ต้องขึ้นต้นด้วย "A THESIS", "A THEMATIC PAPER" หรือ "AN INDEPENDENT STUDY" ตามประเภทเล่ม '
+                  f'แล้วต่อด้วย "{self.EN}"', pairs),
+            'Must begin with "A THESIS", "A THEMATIC PAPER" or "AN INDEPENDENT STUDY" according to the document type, '
+            f'followed by "{self.EN}"')
+        self.assertEqual(
+            tr_en('ต้องขึ้นต้นด้วย "วิทยานิพนธ์นี้", "สารนิพนธ์นี้" หรือ "การค้นคว้าอิสระนี้" ตามประเภทเล่ม '
+                  'แล้วต่อด้วย "เป็นส่วนหนึ่งของการศึกษาตามหลักสูตร"', pairs),
+            'Must begin with "วิทยานิพนธ์นี้", "สารนิพนธ์นี้" or "การค้นคว้าอิสระนี้" according to the document type, '
+            'followed by "เป็นส่วนหนึ่งของการศึกษาตามหลักสูตร"')
+
+
+class Update24StudentNameDashes(unittest.TestCase):
+    """อัปเดต 2.4 ข้อ G (เจ้าของแจ้ง "แจ้งชื่อนักศึกษาผิดแค่ทีเดียว แจ้งไม่ครบ"): ขีดกลางในชื่อนักศึกษานับเป็นตัวอักษร
+    — ระบบไม่มีขีด เล่มมีขีด (หรือกลับกัน) = แดงทุกหน้าที่ผิด · ขีดทุกแบบเป็นตัวเดียวกัน · ขีดท้ายบรรทัดที่ต่อแล้วตรงไม่นับ
+    · ท้ายกิตติกรรมประกาศยกชื่อที่พิมพ์มาชี้จุดต่าง แทน "ไม่พบชื่อผู้เขียน" · ชื่อสมมุติทั้งหมด"""
+
+    def test_a_dash_is_a_letter_of_the_name(self):
+        cv = checker_module.compare_values
+        self.assertEqual(cv("SOMCHAI JAI-DEE", "SOMCHAI JAIDEE", "student_name")["status"], "typo")   # เล่มมีขีดเกิน
+        self.assertEqual(cv("Somchai Jaidee", "SOMCHAI JAI-DEE", "student_name")["status"], "typo")   # ระบบมีขีด เล่มไม่มี
+        self.assertEqual(cv("SOMCHAI JAI\u2013DEE", "SOMCHAI JAI-DEE", "student_name")["status"], "exact")  # ขีดยาว = ขีดเดียวกัน
+        self.assertEqual(cv("Somchai Jai-dee", "SOMCHAI JAI-DEE", "student_name")["status"], "exact")  # ตัวพิมพ์ตามกติกาเดิม
+        self.assertEqual(cv("สมชาย ใจ-ดี", "สมชาย ใจดี", "student_name")["status"], "typo")           # ชื่อไทยก็เหมือนกัน
+        # ชื่อเรื่องไม่เปลี่ยน (ขีดต่างแบบยังไม่นับ)
+        self.assertEqual(cv("CO\u2013PRODUCTION OF MADE-UP THINGS", "CO-PRODUCTION OF MADE-UP THINGS", "title")["status"], "exact")
+
+    def test_the_page_is_searched_with_the_dash(self):
+        cr = checker_module.compare_reference_text
+        page = NEWLINE.join(["MADE-UP TITLE", "SOMCHAI JAI-DEE", "MAHIDOL UNIVERSITY"])
+        self.assertNotEqual(cr(page, "SOMCHAI JAIDEE", "student_name")["status"], "exact")
+        self.assertEqual(cr(page, "SOMCHAI JAI-DEE", "student_name")["status"], "exact")
+        self.assertNotEqual(cr(NEWLINE.join(["x", "SOMCHAI JAIDEE", "y"]), "SOMCHAI JAI-DEE", "student_name")["status"], "exact")
+        # ขีดท้ายบรรทัดจากการตัดคำ: ต่อแล้วตรงกับระบบ = ผ่าน ทั้งระบบที่มีขีดและไม่มีขีด
+        wrapped = NEWLINE.join(["MADE-UP TITLE", "SOMCHAI JAI-", "DEE", "MAHIDOL UNIVERSITY"])
+        self.assertEqual(cr(wrapped, "SOMCHAI JAIDEE", "student_name")["status"], "exact")
+        self.assertEqual(cr(wrapped, "SOMCHAI JAI-DEE", "student_name")["status"], "exact")
+
+    def test_the_finding_points_at_the_dash(self):
+        detail = checker_module.mismatch_detail
+        for got, want, words in (("SOMCHAI JAI-DEE", "SOMCHAI JAIDEE", ("JAI-DEE", "JAIDEE")),
+                                 ("Somchai Jaidee", "Somchai Jai-dee", ("Jaidee", "Jai-dee"))):
+            with self.subTest(got=got):
+                found = detail("ชื่อนักศึกษา", checker_module.compare_values(got, want, "student_name"), want)
+                self.assertEqual(str(found), f'ชื่อนักศึกษาในเล่มเขียนว่า "{got}" ต่างที่ "{words[0]}" ต้องเป็น "{words[1]}"')
+
+    def test_the_author_at_the_end_of_the_acknowledgements(self):
+        spell = checker_module.ack_author_spelling
+        thanks = "The author thanks the made-up advisors."
+        self.assertEqual(spell([thanks, "Somchai Jai-dee"], "Somchai Jaidee", False), (False, False, "Somchai Jai-dee"))
+        self.assertEqual(spell([thanks, "Somchai Jaidee"], "Somchai Jai-dee", False), (False, False, "Somchai Jaidee"))
+        self.assertEqual(spell([thanks, "SOMCHAI JAIDEE"], "Somchai Jaidee", False), (True, True, ""))       # ตัวพิมพ์ไม่นับ
+        self.assertEqual(spell([thanks, "Somchai Jai\u2013dee"], "Somchai Jai-dee", False), (True, True, ""))
+        self.assertEqual(spell([thanks, "Somchai Jai-", "dee"], "Somchai Jaidee", False), (True, True, ""))   # ตัดคำท้ายบรรทัด
+        self.assertEqual(spell([thanks, "Somchai Jai-", "dee"], "Somchai Jai-dee", False), (True, True, ""))
+        self.assertEqual(spell([thanks, "Jane Doe"], "Somchai Jaidee", False), (False, False, ""))            # คนละชื่อ = ไม่พบ
+        self.assertEqual(spell(["ขอบคุณ", "สมชาย ใจ-ดี"], "สมชาย ใจดี", True), (False, False, "สมชาย ใจ-ดี"))
+
+    # ---------- ทั้งเล่ม ----------
+    NAME_PRINTED = "Somchai Exam-pleson"
+
+    def _book(self, printed):
+        upper = printed.upper()
+        cover = NEWLINE.join(["MADE-UP TITLE OF A STUDY", upper,
+                              "A THESIS SUBMITTED IN PARTIAL FULFILLMENT OF THE REQUIREMENTS FOR THE DEGREE OF",
+                              "MASTER OF SCIENCE (MADE-UP STUDIES)", "FACULTY OF GRADUATE STUDIES", "MAHIDOL UNIVERSITY",
+                              "2026", "COPYRIGHT OF MAHIDOL UNIVERSITY"])
+
+        def signature(committee):
+            return ["Thesis", "MADE-UP TITLE OF A STUDY",
+                    "was submitted to the Faculty of Graduate Studies, Mahidol University",
+                    "for the degree of Master of Science (Made-up Studies)", "on October 1, 2026",
+                    f"Thesis {committee} Committee", f"Mr. {printed}", "Candidate"]
+        front = [signature("Advisory"), signature("Examination"),
+                 ["ACKNOWLEDGEMENTS", "The author thanks the made-up advisors for their help.", printed],
+                 ["MADE-UP TITLE OF A STUDY", f"{upper} 6700000 ABCD/M", "M.Sc. (MADE-UP STUDIES)",
+                  "THESIS ADVISORY COMMITTEE: JANE DOE, Ph.D.", "ABSTRACT", "This study looks at made-up things.",
+                  "KEY WORDS: MADE-UP / STUDY"],
+                 ["TABLE OF CONTENTS", "ACKNOWLEDGEMENTS", "ABSTRACT (ENGLISH)", "CHAPTER I INTRODUCTION 1",
+                  "REFERENCES 2", "BIOGRAPHY 3"]]
+        roman = ("i", "ii", "iii", "iv", "v")
+        pages = [cover] + [NEWLINE.join([roman[k]] + lines) for k, lines in enumerate(front)]
+        return pages + [NEWLINE.join(["1", "CHAPTER I", "INTRODUCTION", "Made-up body text."]),
+                        NEWLINE.join(["2", "REFERENCES", "Doe J. Made-up. 2020."]),
+                        NEWLINE.join(["3", "BIOGRAPHY", f"NAME Mr. {printed}"])]
+
+    def _name_items(self, printed, approved_name):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_pages(self._book(printed)))
+            result = checker_module.run_check(str(path), {"student_name": f"Mr. {approved_name}",
+                                                          "student_id": "6700000 ABCD/M"}, "free")
+        return [(issue["rule_id"], issue["location"], str(issue["found"]))
+                for issue in result["issues_by_zone"]["RED"]
+                if issue["rule_id"] == "FRONT.ACK_AUTHOR" or "ชื่อนักศึกษา" in str(issue["found"])
+                or "ชื่อภาษาอังกฤษ" in str(issue["found"])]
+
+    def test_every_page_with_the_extra_dash_is_red(self):
+        items = self._name_items(self.NAME_PRINTED, "Somchai Exampleson")
+        self.assertEqual([location for _rule, location, _found in items],
+                         ["หน้าปก", "หน้าลงนาม 1 (หน้า i)", "หน้าลงนาม 2 (หน้า ii)", "กิตติกรรมประกาศ (หน้า iii)",
+                          "บทคัดย่อ (หน้า iv)"])
+        found = dict((location, text) for _rule, location, text in items)
+        self.assertEqual(found["หน้าปก"],
+                         'ชื่อนักศึกษาในเล่มเขียนว่า "SOMCHAI EXAM-PLESON" ต่างที่ "EXAM-PLESON" ต้องเป็น "EXAMPLESON"')
+        self.assertEqual(found["กิตติกรรมประกาศ (หน้า iii)"],
+                         'ชื่อผู้เขียนท้ายกิตติกรรมประกาศเขียนว่า "Somchai Exam-pleson" ต่างที่ "Exam-pleson" ต้องเป็น "Exampleson"')
+
+    def test_the_same_dash_in_the_system_passes(self):
+        self.assertEqual(self._name_items(self.NAME_PRINTED, "Somchai Exam-pleson"), [])
+        self.assertEqual(self._name_items("Somchai Exampleson", "Somchai Exampleson"), [])
+
+    def test_a_missing_dash_is_red_too(self):
+        items = self._name_items("Somchai Exampleson", "Somchai Exam-pleson")
+        self.assertEqual(len(items), 5)
+        self.assertNotIn("ไม่พบชื่อผู้เขียน", " ".join(found for _rule, _location, found in items))

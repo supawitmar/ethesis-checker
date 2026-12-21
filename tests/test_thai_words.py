@@ -211,7 +211,7 @@ class EveryDiffPointUsesWholeWords(unittest.TestCase):
     def test_every_caller_uses_the_dictionary_by_default(self):
         """ไม่มีจุดไหนส่ง words=False เอง — ปิดได้ทางเดียวคือไม่มีตัวตัดคำ"""
         source = (CODE / "checker.py").read_text(encoding="utf-8")
-        self.assertIn("def analyze_diff(found, expected, spaces=False, case=False, words=True)", source)
+        self.assertIn("def analyze_diff(found, expected, spaces=False, case=False, words=True, dashes=False)", source)
         calls = re.findall(r"(?<!def )(?:analyze_diff|describe_diff)\(.*", source)
         self.assertTrue(calls)
         self.assertEqual([call for call in calls if "words=False" in call], [])

@@ -334,11 +334,12 @@ RULE_CATALOG = {
         "title_en": "Required text on the cover",
         "checks": (
             "หน้าปกต้องมีข้อความประเภทงาน ชื่อบัณฑิตวิทยาลัย/มหาวิทยาลัย และข้อความลิขสิทธิ์ ตาม "
-            "template"
+            "template · ไม่มีข้อมูลอนุมัติ: ข้อความประเภทงานต้องตรงข้อใดข้อหนึ่งของสามประเภท (ไทย/อังกฤษ) — อัปเดต 2.4"
         ),
         "checks_en": (
             "The cover must have the document-type sentence, the Faculty of Graduate "
-            "Studies/university name and the copyright line, as in the template"
+            "Studies/university name and the copyright line, as in the template. Without approval "
+            "data, the document-type sentence must match one of the three document types (Thai/English)"
         ),
         "basis": "ประกาศฯ คู่มือ และ template ทางการ",
         "references": (
@@ -949,6 +950,26 @@ RULE_CATALOG = {
         "references": ("กติกาปฏิบัติงาน (25 พ.ย. 2569): หน้าต่อของสารบัญตาราง/รูปภาพที่มีเพียงหัวคอลัมน์และเลขหน้า "
                        "= แดง วิธีแก้ ลบหน้านี้ออก",),
     },
+    "PAGE.NUMBER_POSITION": {
+        "title": "เลขหน้าต้องอยู่มุมขวาบน",
+        "title_en": "The page number must be in the top-right corner",
+        "checks": (
+            "ทุกหน้าที่พิมพ์เลขหน้า (ส่วนนำ เนื้อหา ส่วนท้าย ยกเว้นหน้าปก) เลขหน้าต้องอยู่หัวกระดาษชิดขวา — อยู่ด้านล่าง "
+            "หรืออยู่ด้านบนแต่ไม่ชิดขวา (กึ่งกลาง/ซ้าย) = ผิด ข้อเดียวทั้งเล่ม แยกสองตำแหน่ง ระบุหน้าเป็นช่วง · "
+            "ไม่ตัดสินหน้าตารางแนวนอน (เลขหน้าแนวตั้งที่ขอบขวา) และหน้าที่ไม่มีเลขหน้า (ข้อเลขหน้าเดิมดูแล)"
+        ),
+        "checks_en": (
+            "On every page that carries a page number (front matter, body and end matter, except the cover) the "
+            "number must be in the header, aligned right. A number at the bottom, or at the top but not aligned "
+            "right (centered/left), is wrong: one item for the whole document, the two positions listed apart, "
+            "with the pages as ranges. Landscape table pages (a vertical number at the right edge) and pages "
+            "without a page number (covered by the page-numbering rule) are not judged"
+        ),
+        "basis": "template ทางการ + กติกาปฏิบัติงาน (เจ้าของอนุมัติสเปก 2.4)",
+        "failure_zone": "RED",
+        "references": ("กติกาปฏิบัติงาน (อัปเดต 2.4): เจ้าของอนุมัติ \"แดง\" — เลขหน้าต้องอยู่มุมขวาบน · ข้อเดียวทั้งเล่ม "
+                       "แยก \"ด้านล่าง\" กับ \"ด้านบนแต่ไม่ชิดขวา\" · ชิดขวา = ขอบขวาของเลขเลย 75% ของความกว้างหน้า",),
+    },
     "PAGE.FOOTER_TEXT": {
         "title": "ท้ายกระดาษต้องไม่มีข้อความ",
         "title_en": "The footer must carry no text",
@@ -1077,7 +1098,11 @@ MATCH_RULES = {
     "student_name": {
         "case_sensitive": False,
         "typo_threshold": 0.92,
-        "description": "สะกดตรงข้อมูลอนุมัติ ไม่รวมคำนำหน้านาม",
+        # อัปเดต 2.4 (เจ้าของแจ้ง "แจ้งชื่อนักศึกษาผิดแค่ทีเดียว แจ้งไม่ครบ"): ขีดกลางในชื่อนับเป็นตัวอักษร — ระบบ "XXXIINKHAM"
+        # เล่ม "XXX-INKHAM" เดิมผ่านทุกหน้าเพราะตัวเทียบตัดขีดทิ้ง · ขีดทุกแบบยังนับเป็นตัวเดียวกัน (fold_dashes)
+        # · ขีดท้ายบรรทัดจากการตัดคำที่ต่อแล้วตรงระบบไม่นับ (join_line_end_hyphens)
+        "dash_sensitive": True,
+        "description": "สะกดตรงข้อมูลอนุมัติ ไม่รวมคำนำหน้านาม (ขีดกลางในชื่อต้องตรงด้วย)",
     },
     "degree": {
         "case_sensitive": True,
