@@ -18724,3 +18724,157 @@ class Update221ChapterWordInASentenceAndHyphenWrappedTocTitles(unittest.TestCase
                  *[(72, 600 - 16 * k, self.BODY, 12, False) for k in range(3)]]
         issues = self._run([page4])
         self.assertEqual(["บทที่ 4 (หน้า 4)"], [i["location"] for i in issues if i["rule_id"] == "BODY.CHAPTER_NEW_PAGE"])
+
+
+class Update23SignatureBoxWithoutDots(unittest.TestCase):
+    """อัปเดต 2.3 (เจ้าของอนุมัติ "แดง"): ช่องลงนามที่ไม่มีเส้นประเหนือชื่อ หรือมีรูปลายมือชื่อแทน = แดง FRONT.SIGNATURE_NO_DOTS
+    ข้อเดียวต่อหน้าลงนาม รวมทุกช่อง · ข้อมูลสมมติ (ชื่อสมมุติ ไม่ได้มาจากเล่มจริง)"""
+
+    DOTS = "………………………………"
+
+    class _Page:
+        def __init__(self, words, images=()):
+            self.height, self.width, self._words, self.images = 842, 595, words, list(images)
+
+        def extract_words(self, *a, **k):
+            return self._words
+
+    def _dots(self, top, sides=("L", "R"), text=None):
+        x = {"L": (60, 280), "R": (320, 540)}
+        return [{"text": text or self.DOTS, "top": top, "x0": x[s][0], "x1": x[s][1]} for s in sides]
+
+    @staticmethod
+    def _text(top, side, text="PRANEE MADEUP"):
+        x0 = 60 if side == "L" else 320
+        return [{"text": text, "top": top, "x0": x0, "x1": x0 + 90}]
+
+    def _page(self, missing=(), image_for=(), wrapped=False, title_dots=False, dots_text=None, page_label=False,
+              footer=False):
+        """แถว 1 ผู้วิจัย (ซ้าย) + อาจารย์ (ขวา) · แถว 2-3 อาจารย์สองฝั่ง · แถว 4 คณบดี (ซ้าย) + ประธานหลักสูตร (ขวา)
+        missing = ช่องที่ไม่มีเส้นประ เช่น ("L", 1) · image_for = ช่องที่มีรูปวางตรงตำแหน่งเส้นประ"""
+        words, images = [], []
+        if title_dots:                                         # เส้นประใต้ชื่อเรื่อง ลากคร่อมกึ่งกลางหน้า (1.11.1)
+            words += [{"text": self.DOTS * 3, "top": 40, "x0": 60, "x1": 540}]
+        top = 100
+        labels = {1: ("Candidate", "Major advisor"), 2: ("Co-advisor", "Co-advisor"), 3: ("Co-advisor", "Co-advisor"),
+                  4: ("Dean", "Program Director")}
+        for row in range(1, 5):
+            for side in ("L", "R"):
+                if (side, row) in missing:
+                    if (side, row) in image_for:
+                        x0 = 60 if side == "L" else 320
+                        images.append({"x0": x0, "x1": x0 + 95, "top": top - 8, "bottom": top + 14})
+                else:
+                    words += self._dots(top, (side,), dots_text)
+                    if wrapped and row == 2 and side == "R":   # เส้นประขวาล้นขึ้นบรรทัดใหม่ (1.11) = เส้นเดียว
+                        words += self._dots(top + 15, ("R",), dots_text)
+                words += self._text(top + 30, side) + self._text(top + 44, side, labels[row][side == "R"])
+            top += 90
+        if page_label:
+            words += [{"text": "ii", "top": 790, "x0": 290, "x1": 300}]
+        if footer:                                              # ข้อความประทับท้ายกระดาษทั้งสองฝั่ง
+            words += self._text(803, "L", "STAMP-15-OF-79") + self._text(803, "R", "REF:0000:0000")
+        return self._Page(words, images)
+
+    def _found(self, page):
+        return [(side, image) for side, _text, image in checker_module.signature_boxes_without_dots(page)]
+
+    def test_a_signature_picture_in_place_of_the_dots_is_found(self):
+        self.assertEqual(self._found(self._page(missing={("L", 1)}, image_for={("L", 1)})), [("L", True)])
+
+    def test_no_dots_and_no_picture_is_found_without_the_picture(self):
+        self.assertEqual(self._found(self._page(missing={("L", 1)})), [("L", False)])
+
+    def test_a_full_page_says_nothing(self):
+        self.assertEqual(self._found(self._page()), [])
+        self.assertEqual(self._found(self._page(page_label=True)), [])
+        self.assertEqual(self._found(self._page(footer=True)), [])
+
+    def test_wrapped_dots_glyph_coded_dots_and_title_dots_still_count(self):
+        self.assertEqual(self._found(self._page(wrapped=True)), [])
+        self.assertEqual(self._found(self._page(dots_text="(cid:3)" * 30)), [])          # เส้นประที่ฟอนต์ถอดเป็นรหัส glyph
+        self.assertEqual(self._found(self._page(title_dots=True)), [])
+        self.assertEqual(self._found(self._page(missing={("L", 1)}, title_dots=True)), [("L", False)])
+
+    def test_a_page_whose_dots_cannot_be_read_is_not_judged(self):
+        page = self._page()
+        page._words = [w for w in page._words if w["text"] != self.DOTS]
+        self.assertEqual(self._found(page), [])
+
+    def test_a_box_in_the_middle_of_a_column(self):
+        found = checker_module.signature_boxes_without_dots(self._page(missing={("R", 2), ("L", 4)}))
+        self.assertEqual([(side, text.split()[-1]) for side, text, _image in found], [("L", "Dean"), ("R", "Co-advisor")])
+
+    def test_box_names(self):
+        role = checker_module.signature_box_role
+        self.assertEqual(role("PRANEE MADEUP Candidate", 1), "นักศึกษา (Candidate)")
+        self.assertEqual(role("ศ. สมมุติ ตัวอย่าง คณบดีบัณฑิตวิทยาลัย", 2), "คณบดี")
+        self.assertEqual(role("PRANEE MADEUP Program Director", 1), "ประธานหลักสูตร")
+        self.assertEqual(role("ผู้อำนวยการสถาบันสมมุติ", 2), "ผู้อำนวยการ")
+        self.assertEqual(role("PRANEE MADEUP Co-advisor", 1), "อาจารย์ที่ปรึกษา")
+        self.assertEqual(role("PRANEE MADEUP Member", 2), "กรรมการสอบ")
+        self.assertEqual(role("PRANEE MADEUP, Ph.D.", 1), "อาจารย์ที่ปรึกษา")     # ไม่มีป้าย: ตามหน้าลงนาม
+        self.assertEqual(role("PRANEE MADEUP, Ph.D.", 2), "กรรมการสอบ")
+
+    def _report(self, pages):
+        class _Pdf:
+            def __init__(self):
+                self.pages = pages
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        rep = Report()
+        with mock.patch.object(checker_module.pdfplumber, "open", return_value=_Pdf()):
+            checker_module._report_signature_no_dots(rep, "x.pdf", list(range(len(pages))), lambda i: f"หน้า {'กข'[i]}")
+        return rep.zones["RED"]
+
+    def test_one_item_per_page_and_the_wording(self):
+        items = self._report([self._page(missing={("L", 1)}, image_for={("L", 1)}),
+                              self._page(missing={("L", 1), ("L", 4)})])
+        self.assertEqual([(i["location"], i["found"], i["expected"]) for i in items], [
+            ("หน้าลงนาม 1 (หน้า ก) ช่องนักศึกษา (Candidate)", "ไม่มีเส้นประเหนือชื่อ พบลายมือชื่อแทน",
+             "ต้องเป็นเส้นประตาม template และไม่ต้องลงลายมือชื่อ"),
+            ("หน้าลงนาม 2 (หน้า ข) ช่องนักศึกษา (Candidate) และช่องคณบดี", "ไม่มีเส้นประเหนือชื่อ",
+             "ต้องมีเส้นประเหนือชื่อตาม template")])
+        self.assertEqual({i["rule_id"] for i in items}, {"FRONT.SIGNATURE_NO_DOTS"})
+        # หมวด/ส่วนสรุป/ชีทเหมือนข้ออื่นของหน้าลงนาม (ชีทนับหน้าลงนามเป็น Cover ตามที่เจ้าหน้าที่กำหนด)
+        self.assertEqual(checker_module.summary_section(items[0]), "หน้าลงนาม")
+        self.assertEqual(checker_module.classify(items[0]), "โครงสร้างเล่ม")
+        self.assertEqual(checker_module.sheet_columns_of(items[0]), {"Cover"})
+        self.assertEqual(self._report([self._page(), self._page()]), [])
+        from ethesis_rules import RULE_CATALOG
+        self.assertEqual(RULE_CATALOG["FRONT.SIGNATURE_NO_DOTS"]["failure_zone"], "RED")
+        self.assertEqual(checker_module.SIG_NO_DOTS_ZONE, "RED")
+        source = inspect.getsource(checker_module.run_check)
+        self.assertIn("_report_signature_no_dots(rep, pdf_path, sig_pages, page_ref)", source)
+        # หน้าลงนามที่เป็นภาพสแกนทั้งหน้าถูกตัดออกจาก sig_pages ก่อนถึงข้อนี้ (มีข้อของตัวเอง)
+        self.assertLess(source.index("sig_pages[:] = [i for i in sig_pages if i not in scanned_sig]"),
+                        source.index("_report_signature_no_dots(rep, pdf_path, sig_pages, page_ref)"))
+
+    def test_english(self):
+        from tools.check_i18n import load_tr, tr_en
+        _block, pairs = load_tr()
+        cases = {
+            "หน้าลงนาม 1 (หน้า I) ช่องนักศึกษา (Candidate)": "Signature page 1 (page I), Candidate box",
+            "หน้าลงนาม 2 (หน้า II) ช่องนักศึกษา (Candidate) และช่องคณบดี":
+                "Signature page 2 (page II), Candidate and Dean boxes",
+            "หน้าลงนาม 2 (หน้า ข) ช่องนักศึกษา (Candidate), ช่องกรรมการสอบ และช่องประธานหลักสูตร":
+                "Signature page 2 (page ข), Candidate, Examination committee and Program Director boxes",
+            "หน้าลงนาม 1 (หน้าไม่ระบุเลข (แผ่นที่ 2 ของไฟล์)) ช่องอาจารย์ที่ปรึกษา":
+                "Signature page 1 (page with no page number (sheet 2 of the file)), Advisor box",
+            "ไม่มีเส้นประเหนือชื่อ พบลายมือชื่อแทน":
+                "There is no dotted line above the name; a handwritten signature is used instead",
+            "ต้องเป็นเส้นประตาม template และไม่ต้องลงลายมือชื่อ":
+                "Use the dotted line as in the template; do not add a handwritten signature",
+            "ไม่มีเส้นประเหนือชื่อ": "There is no dotted line above the name",
+            "ต้องมีเส้นประเหนือชื่อตาม template": "There must be a dotted line above the name, as in the template",
+            "ลบลายมือชื่อออก แล้วใส่เส้นประเหนือชื่อตาม template":
+                "Remove the handwritten signature and put a dotted line above the name as in the template",
+            "ใส่เส้นประเหนือชื่อตาม template": "Put a dotted line above the name as in the template",
+        }
+        for thai, english in cases.items():
+            self.assertEqual(tr_en(thai, pairs), english, thai)

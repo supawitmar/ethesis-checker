@@ -919,6 +919,23 @@ RULE_CATALOG = {
                        "\"ต้องไม่มีเส้นประในตำแหน่งนั้น ๆ\" จำนวนเส้นต้องเท่าผู้ลงนามที่ได้รับอนุมัติ · ข้อเดียวต่อหน้าลงนาม "
                        "บอกคอลัมน์และแถว · ช่องสถาบัน (คณบดี/ประธานหลักสูตร) และเส้นประใต้ชื่อเรื่องไม่นับ",),
     },
+    "FRONT.SIGNATURE_NO_DOTS": {
+        "title": "ทุกช่องบนหน้าลงนามต้องมีเส้นประเหนือชื่อ ไม่ลงลายมือชื่อ",
+        "title_en": "Every signature box needs a dotted line above the name, with no handwritten signature",
+        "checks": (
+            "ทุกช่องบนหน้าลงนาม (นักศึกษา อาจารย์ที่ปรึกษา กรรมการสอบ คณบดี ประธานหลักสูตร/ผู้อำนวยการ) ต้องมีเส้นประเหนือชื่อ "
+            "ตาม template — ข้อเดียวต่อหน้า ระบุทุกช่องที่ขาด · มีรูปภาพวางแทนเส้นประ = พบลายมือชื่อแทน"
+        ),
+        "checks_en": (
+            "Every box on the signature pages (candidate, advisors, examination committee, dean, program director/"
+            "director) must have a dotted line above the name as in the template. One item per page, naming every "
+            "box without one; a picture placed where the dotted line should be is reported as a handwritten signature"
+        ),
+        "basis": "template หน้าลงนาม + กติกาปฏิบัติงาน (เจ้าของอนุมัติสเปก 2.3)",
+        "failure_zone": "RED",
+        "references": ("กติกาปฏิบัติงาน (อัปเดต 2.3): เจ้าของอนุมัติ \"แดง\" — ช่องลงนามที่ไม่มีเส้นประเหนือชื่อ หรือมีรูปลายมือชื่อ"
+                       "แทน · ข้อเดียวต่อหน้าลงนาม รวมทุกช่องที่ขาด · หน้าลงนามที่เป็นภาพสแกนทั้งหน้ามีข้อของตัวเอง ไม่แจ้งซ้ำ",),
+    },
     "FRONT.LIST_HEADER_ONLY": {
         "title": "หน้าสารบัญตาราง/รูปภาพที่มีแต่หัวคอลัมน์ ไม่มีรายการ",
         "title_en": "List-of-tables/figures pages with only column headers",

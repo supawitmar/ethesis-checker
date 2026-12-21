@@ -61,6 +61,8 @@ SIG_LABEL_ZONE = rule_zone("PAGE.SIGNATURE_LABEL", "ORANGE")
 # อัปเดต 1.11 (เจ้าของ 25 พ.ย. 2569 "ก ข แดง ง ส้ม"): เส้นประลงนามล้น · หน้าสารบัญตาราง/รูปภาพมีแต่หัวคอลัมน์ = แดง
 # ข้อความท้ายกระดาษซ้ำ = ส้ม
 SIG_DOTS_ZONE = rule_zone("PAGE.SIGNATURE_DOTS", "RED")
+# อัปเดต 2.3 (เจ้าของอนุมัติ "แดง"): ช่องลงนามที่ไม่มีเส้นประเหนือชื่อ หรือมีลายมือชื่อแทน
+SIG_NO_DOTS_ZONE = rule_zone("FRONT.SIGNATURE_NO_DOTS", "RED")
 LIST_HEADER_ONLY_ZONE = rule_zone("FRONT.LIST_HEADER_ONLY", "RED")
 FOOTER_TEXT_ZONE = rule_zone("PAGE.FOOTER_TEXT", "ORANGE")
 # อัปเดต 1.11.1: เส้นประใต้ชื่อเรื่องบนหน้าลงนาม — แดง (เจ้าของยืนยัน 25 พ.ย. 2569 "แดง") เหมือนข้อบทคัดย่อ
@@ -2902,6 +2904,144 @@ def _report_signature_blank_lines(rep, pdf_path, sig_pages, page_ref):
                     signature_blank_line_text(found[idx]),
                     "ต้องมีเส้นลงนามเท่าจำนวนผู้ลงนามที่ได้รับอนุมัติ",
                     "ลบเส้นลงนามที่ไม่มีชื่อออก", "FRONT.SIGNATURE_BLANK_LINE")
+
+
+# ช่องถัดไปในคอลัมน์เดียวกันห่างจากบรรทัดก่อนหน้าเกินนี้ (บรรทัดในช่องเดียวกันห่าง ~14 pt ช่องถัดไปห่าง 40 pt ขึ้นไป) — อัปเดต 2.3
+_SIG_BOX_GAP = 36
+
+
+def _sig_word_side(w, mid):
+    x0 = float(w['x0'])
+    x1 = float(w.get('x1', x0 + 5 * len(w.get('text', ''))))
+    return 'R' if (x0 + x1) / 2 >= mid else 'L'
+
+
+def signature_box_role(text, page_position):
+    """ชื่อช่องลงนามจากป้ายในช่อง (อัปเดต 2.3) — ไม่มีป้าย: หน้าลงนาม 1 = อาจารย์ที่ปรึกษา หน้าลงนาม 2 = กรรมการสอบ"""
+    t = re.sub(r'\s+', '', text or '')
+    if re.search(r'Candidate|ผู้วิจัย|นักศึกษา', t, re.I):
+        return "นักศึกษา (Candidate)"
+    if re.search(r'Dean|คณบด', t, re.I):
+        return "คณบดี"
+    if re.search(r'Program(?:me)?(?:Director|Chair)|ประธานหลักสูตร', t, re.I):
+        return "ประธานหลักสูตร"
+    if re.search(r'Director|อ[ำา]นวยการ', t, re.I):
+        return "ผู้อำนวยการ"
+    if re.search(r'advisor|ที่ปรึกษา', t, re.I):
+        return "อาจารย์ที่ปรึกษา"
+    if re.search(r'Chair|Member|กรรมการ', t, re.I):
+        return "กรรมการสอบ"
+    return "อาจารย์ที่ปรึกษา" if page_position == 1 else "กรรมการสอบ"
+
+
+def signature_boxes_without_dots(pdf_page):
+    """[(ฝั่ง 'L'/'R', ข้อความในช่อง, มีรูปภาพแทนเส้นประไหม)] ของช่องลงนามที่ไม่มีเส้นประเหนือชื่อ (อัปเดต 2.3 เจ้าของ "แดง")
+
+    เล่มจริง: ช่อง Candidate ทางซ้ายไม่มีเส้นประ มีรูปลายมือชื่อวางแทน ทั้งหน้าลงนาม 1 และ 2 · ช่องอื่นมีเส้นประครบ
+    - ช่อง = กลุ่มบรรทัดข้อความในคอลัมน์เดียวกัน (ห่างกันไม่เกิน _SIG_BOX_GAP) ใต้เส้นประลงนามเส้นแรกของหน้า
+    - ช่องที่บรรทัดก่อนหน้าในคอลัมน์เดียวกันเป็นเส้นประ = มีเส้นประ · เส้นประที่ล้น/ตัดบรรทัด (1.8.3/1.11) และเส้นประที่ฟอนต์ถอด
+      เป็นรหัส glyph (_sig_is_dotted) นับเป็นเส้นประ · เส้นประคร่อมกึ่งกลางหน้า (ใต้ชื่อเรื่อง 1.11.1) ไม่ใช่จุดเริ่มของช่อง
+    - คอลัมน์ที่อ่านเส้นประไม่ได้เลยสักเส้น = ไม่ฟันธง (อาจเป็นฟอนต์ที่ถอดไม่ได้) · เลขหน้าไม่ใช่ช่อง · ข้อความในแถบท้ายกระดาษ
+      (_FOOTER_BAND ของข้อท้ายกระดาษ 1.11 — เล่มจริงมีข้อความประทับท้ายกระดาษ "…15…79…" ทุกหน้า) ไม่ใช่ช่อง
+    - รูปภาพในคอลัมน์เดียวกันที่ขอบล่างอยู่เหนือบรรทัดแรกของช่องไม่เกิน 45 pt = ลายมือชื่อแทนเส้นประ
+    หน้าลงนามที่เป็นภาพสแกนทั้งหน้าไม่ถึงตรงนี้ (run_check ตัดออกจาก sig_pages แล้ว มีข้อของตัวเอง)
+    """
+    lines, sides = _sig_dot_layout(pdf_page)
+    if not lines:
+        return []
+    mid = lines[0]['mid']
+
+    def own_dots(line):
+        found = set()
+        for w in line['words']:
+            x0 = float(w['x0'])
+            x1 = float(w.get('x1', x0 + 5 * len(w.get('text', ''))))
+            if _sig_is_dotted(w['text']) and not x0 < mid - 10 < mid + 10 < x1:
+                found.add(_sig_word_side(w, mid))
+        return found
+
+    dotted = [own_dots(line) & side for line, side in zip(lines, sides)]
+    first = next((i for i, d in enumerate(dotted) if d), None)
+    if first is None:
+        return []
+    zone_top = lines[first]['top'] - 10
+    footer_top = float(getattr(pdf_page, 'height', 842) or 842) - _FOOTER_BAND
+    images = list(getattr(pdf_page, 'images', None) or [])
+    found = []
+    for side in ('L', 'R'):
+        if not any(side in d for d in dotted):
+            continue
+        blocks, block, prev_top, after_dots = [], [], None, False
+        for i, line in enumerate(lines):
+            if line['top'] < zone_top or line['top'] >= footer_top:
+                continue
+            if side in dotted[i] or side in sides[i]:
+                if block:
+                    blocks.append((block, after_dots))
+                block, after_dots, prev_top = [], True, line['top']
+                continue
+            text = ' '.join(w['text'] for w in line['words']
+                            if _sig_word_side(w, mid) == side and not _sig_is_dotted(w['text'])).strip()
+            if not text or _PAGE_LABEL_LINE.fullmatch(soft(text).strip('()')):
+                continue
+            if prev_top is not None and line['top'] - prev_top > _SIG_BOX_GAP:
+                if block:
+                    blocks.append((block, after_dots))
+                    block = []
+                after_dots = False
+            block.append((line['top'], text))
+            prev_top = line['top']
+        if block:
+            blocks.append((block, after_dots))
+        left, right = (0.0, mid) if side == 'L' else (mid, float('inf'))
+        for block, has_dots in blocks:
+            if has_dots:
+                continue
+            top = block[0][0]
+            image = any(float(im.get('x1', 0)) > left and float(im.get('x0', 0)) < right
+                        and top - 45 <= float(im.get('bottom', -1e9)) <= top + 6 for im in images)
+            found.append((side, ' '.join(text for _top, text in block), image))
+    return found
+
+
+def signature_no_dots_boxes_text(boxes, page_position):
+    """ชื่อช่องในตำแหน่ง เช่น "ช่องนักศึกษา (Candidate) และช่องคณบดี" (อัปเดต 2.3) — ชื่อซ้ำรวมเป็นชื่อเดียว"""
+    names = []
+    for _side, text, _image in boxes:
+        name = "ช่อง" + signature_box_role(text, page_position)
+        if name not in names:
+            names.append(name)
+    return " และ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+def _report_signature_no_dots(rep, pdf_path, sig_pages, page_ref):
+    """ช่องลงนามที่ไม่มีเส้นประเหนือชื่อ — แดง ข้อเดียวต่อหน้าลงนาม รวมทุกช่องของหน้า (อัปเดต 2.3) · ดู signature_boxes_without_dots"""
+    if not sig_pages:
+        return
+    found = {}
+    try:
+        with pdfplumber.open(pdf_path) as _pl:
+            for idx in sig_pages[:2]:
+                if 0 <= idx < len(_pl.pages):
+                    found[idx] = signature_boxes_without_dots(_pl.pages[idx])
+    except Exception:
+        return
+    for idx in sig_pages[:2]:
+        boxes = found.get(idx)
+        if not boxes:
+            continue
+        position = signature_page_position(sig_pages, idx)
+        where = f"{position} ({page_ref(idx)}) " + signature_no_dots_boxes_text(boxes, sig_pages.index(idx) + 1)
+        if any(image for _side, _text, image in boxes):
+            rep.add(SIG_NO_DOTS_ZONE, "front_matter", where,
+                    "ไม่มีเส้นประเหนือชื่อ พบลายมือชื่อแทน",
+                    "ต้องเป็นเส้นประตาม template และไม่ต้องลงลายมือชื่อ",
+                    "ลบลายมือชื่อออก แล้วใส่เส้นประเหนือชื่อตาม template", "FRONT.SIGNATURE_NO_DOTS")
+        else:
+            rep.add(SIG_NO_DOTS_ZONE, "front_matter", where,
+                    "ไม่มีเส้นประเหนือชื่อ",
+                    "ต้องมีเส้นประเหนือชื่อตาม template",
+                    "ใส่เส้นประเหนือชื่อตาม template", "FRONT.SIGNATURE_NO_DOTS")
 
 
 # หัวคอลัมน์ของสารบัญตาราง/รูปภาพ (ไทย/อังกฤษ) — หน้าต่อที่มีแค่คำพวกนี้กับเลขหน้า = ไม่มีรายการ (อัปเดต 1.11)
@@ -13178,6 +13318,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     _report_signature_page_count(rep, sig_pages, scanned_sig, front_label_style)
     _report_signature_dot_overflow(rep, pdf_path, sig_pages, page_ref)    # อัปเดต 1.11 (เจ้าของ 25 พ.ย. 2569)
     _report_signature_blank_lines(rep, pdf_path, sig_pages, page_ref)     # อัปเดต 1.27 (เจ้าของ 11 ธ.ค. 2569)
+    _report_signature_no_dots(rep, pdf_path, sig_pages, page_ref)         # อัปเดต 2.3 (เจ้าของอนุมัติ "แดง")
     _report_signature_title_dots(rep, pages, sig_pages, page_ref)         # อัปเดต 1.11.1 (เจ้าของ 25 พ.ย. 2569)
     sig_label_reported = _report_signature_page_labels(
         rep, sig_pages, pages, page_ref, label_style=front_label_style)
