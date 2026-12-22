@@ -13048,6 +13048,47 @@ def _drop_last_heading(page_text, heading):
     return '\n'.join(lines[:at[-1]] + lines[at[-1] + 1:]) if at else page_text
 
 
+# ขอบการสแกนส่วนนำ (อัปเดต 2.4.1) — เดิมตายตัว 20 แผ่นแรก เล่มจริงส่วนนำยาว 31 แผ่น (LIST OF FIGURES 14 แผ่น) หน้า
+# LIST OF ABBREVIATIONS แผ่นที่ 28 จึงไม่ถูกจำแนก แล้วแดงว่า "สารบัญระบุหัวข้อ LIST OF ABBREVIATIONS แต่ไม่พบส่วนดังกล่าวในเล่ม"
+# ตอนนี้สแกนถึงแผ่นก่อนบทที่ 1 · ไม่สั้นกว่า 20 แผ่นเดิม (เล่มที่บทที่ 1 อยู่ก่อนแผ่น 20 ได้ผลเหมือนเดิมทุกข้อ)
+# · หาบทที่ 1 ไม่เจอ = 20 แผ่นเดิม (ไม่มีจุดยึด ห้ามเดาเข้าไปในเนื้อหา) · ค้นหาบทที่ 1 ไม่เกิน FRONT_SCAN_MAX แผ่น
+FRONT_SCAN_MIN = 20
+FRONT_SCAN_MAX = 80
+
+
+def first_chapter_page(pages, limit):
+    """ดัชนีแผ่นแรกที่ขึ้นบทที่ 1 (หัวบท 2 บรรทัด "CHAPTER 1"/"บทที่ 1" + ชื่อบท หรือบรรทัดเดียว) ภายใน limit แผ่น — None ถ้าไม่พบ
+
+    ข้ามหน้าสารบัญ/หน้ารายการ (บรรทัด "CHAPTER 1 INTRODUCTION ..... 1" ไม่ใช่หัวบท) · กติกาเดียวกับที่ run_check หาหัวบทในเนื้อหา
+    · ชื่อบทที่มีเลขหน้าท้ายบรรทัด ("INTRODUCTION 1" ใต้ "CHAPTER 1") คือบรรทัดสารบัญ — หน้าสารบัญต่อที่ไม่มีหัวข้อและมีรายการน้อย
+    looks_like_contents_page ไม่จับ · พลาดทางนี้ = หาบทที่ 1 ไม่เจอ ได้ 20 แผ่นเดิม ไม่ใช่สแกนเลยเข้าไปในเนื้อหา
+    """
+    def toc_like(line):
+        return _strip_toc_page_number(line).strip() != soft(line)
+
+    for i in range(1, min(limit, len(pages))):
+        if front_section_kind(pages[i])[0] in ("toc", "list") or looks_like_contents_page(pages[i]):
+            continue
+        tls = top_lines(pages[i], BODY_RULES['heading_scan_lines'])
+        for j, line in enumerate(tls):
+            if chapter_line_in_sentence(line, _previous_content_line(tls, j)) or is_continuation_heading(line):
+                continue
+            if _chapter_match(line) == 1 and j + 1 < len(tls) and not re.match(r'\d', tls[j + 1]) \
+                    and not is_continuation_heading(tls[j + 1]) and not toc_like(tls[j + 1]):
+                return i
+            hit = one_line_chapter(line)
+            if hit and hit[0] == 1 and not toc_like(line):
+                return i
+    return None
+
+
+def front_scan_limit(pages):
+    """จำนวนแผ่นต้นเล่มที่จำแนกเป็นส่วนนำ: ถึงแผ่นก่อนบทที่ 1 แต่ไม่น้อยกว่า FRONT_SCAN_MIN (อัปเดต 2.4.1)"""
+    floor = min(len(pages), FRONT_SCAN_MIN)
+    first = first_chapter_page(pages, FRONT_SCAN_MAX)
+    return max(floor, first) if first is not None else floor
+
+
 def move_stranded_front_headings(pages, limit):
     """ย้ายหัวข้อที่ค้างท้ายหน้าไปไว้บนสุดของหน้ารายการ (แก้ใน pages) → [(หน้าที่หัวข้อค้าง, หน้ารายการ, หัวข้อ)] (อัปเดต 1.26)
 
@@ -13485,7 +13526,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
 
     # ---------- แผนที่ section ส่วนนำ (จากหัวเรื่องบนหน้าเท่านั้น) ----------
     _p("ระบุตำแหน่ง section ส่วนนำ")
-    front_limit = min(n, 20)
+    front_limit = front_scan_limit(pages)          # อัปเดต 2.4.1: ถึงแผ่นก่อนบทที่ 1 (ไม่น้อยกว่า 20 แผ่นเดิม)
     # หัวข้อสารบัญ/สารบัญตาราง/สารบัญรูปภาพที่ค้างท้ายหน้า ย้ายไปหน้ารายการก่อนจำแนกหน้า (อัปเดต 1.26) — ส้มรายหัวข้อหลังรู้เลขหน้า
     stranded_headings = move_stranded_front_headings(pages, front_limit)
     sig_pages, abs_th_pages, abs_en_pages, ack_pages, toc_pages, list_pages = [], [], [], [], [], []

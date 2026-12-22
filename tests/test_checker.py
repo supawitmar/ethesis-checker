@@ -19358,3 +19358,86 @@ class Update24StudentNameDashes(unittest.TestCase):
         items = self._name_items("Somchai Exampleson", "Somchai Exam-pleson")
         self.assertEqual(len(items), 5)
         self.assertNotIn("ไม่พบชื่อผู้เขียน", " ".join(found for _rule, _location, found in items))
+
+
+class Update241FrontMatterLongerThan20Pages(unittest.TestCase):
+    """อัปเดต 2.4.1 (เจ้าของสั่ง): ส่วนนำที่ยาวเกิน 20 แผ่น — หน้า LIST OF ABBREVIATIONS หลังแผ่นที่ 20 ต้องนับเป็นหน้ารายการ
+    ไม่ใช่แดง "สารบัญระบุหัวข้อ … แต่ไม่พบส่วนดังกล่าวในเล่ม" · ขอบการสแกนส่วนนำ = แผ่นก่อนบทที่ 1 (ไม่น้อยกว่า 20 แผ่นเดิม)
+    · หาบทที่ 1 ไม่เจอ = 20 แผ่นเดิม · เนื้อหาสมมุติทั้งหมด"""
+
+    BODY = Update115OneLineChapterHeading.BODY
+    FIGURE_PAGES = 20                          # สารบัญ 1 แผ่น + LIST OF FIGURES 20 แผ่น → หน้าคำย่อเป็นแผ่นที่ 22
+
+    def _pages(self, abbreviation_heading="LIST OF ABBREVIATIONS"):
+        roman = ["iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv", "xvi", "xvii",
+                 "xviii", "xix", "xx", "xxi", "xxii", "xxiii", "xxiv", "xxv"]
+        toc = [(300, 800, roman[0], 12, False), (230, 770, "TABLE OF CONTENTS", 12, True),
+               (72, 740, f"LIST OF FIGURES {roman[1]}", 12, False),
+               (72, 724, f"LIST OF ABBREVIATIONS {roman[1 + self.FIGURE_PAGES]}", 12, False),
+               (72, 708, "CHAPTER 1 INTRODUCTION 1", 12, False), (72, 692, "CHAPTER 2 METHODS 2", 12, False)]
+        pages = [toc]
+        for k in range(self.FIGURE_PAGES):
+            lines = [(300, 800, roman[1 + k], 12, False)]
+            if k == 0:
+                lines.append((240, 770, "LIST OF FIGURES", 12, True))
+            lines += [(72, 740 - 16 * r, f"Figure {k + 1}.{r + 1} A made-up picture of item {r + 1} {k + 1}", 12, False)
+                      for r in range(3)]
+            pages.append(lines)
+        pages.append([(300, 800, roman[1 + self.FIGURE_PAGES], 12, False), (220, 770, abbreviation_heading, 12, True),
+                      (72, 740, "MU    Made-up University", 12, False), (72, 724, "XYZ   A made-up acronym", 12, False)])
+        for number, (head, title) in enumerate((("CHAPTER 1", "INTRODUCTION"), ("CHAPTER 2", "METHODS")), start=1):
+            pages.append([(300, 800, str(number), 12, False), (255, 770, head, 14, True), (240, 752, title, 14, True),
+                          *[(72, 720 - 16 * k, self.BODY, 12, False) for k in range(3)]])
+        return pages
+
+    def _toc_items(self, abbreviation_heading="LIST OF ABBREVIATIONS"):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_styled_lines(self._pages(abbreviation_heading)))
+            result = checker_module.run_check(str(path), {"program_language": "international", "doc_type": "THESIS"},
+                                              "free", skip_identity_check=True)
+        return [dict(i, zone=zone) for zone in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][zone]
+                if i["rule_id"].startswith("FRONT.")]
+
+    def test_the_list_page_after_page_20_is_found(self):
+        items = self._toc_items()
+        self.assertFalse([i for i in items if "ไม่พบส่วนดังกล่าว" in str(i["found"])], items)
+
+    def test_a_missing_list_page_is_still_red(self):
+        """ควบคุมเชิงลบ — หน้าที่ไม่ใช่หน้าคำย่อยังแดง "ไม่พบส่วนดังกล่าว" เหมือนเดิม"""
+        items = self._toc_items("MADE-UP HEADING")
+        self.assertTrue([i for i in items if i["rule_id"] == "FRONT.TOC_CONTENT" and "LIST OF ABBREVIATIONS" in str(i["found"])],
+                        items)
+
+    def test_the_scan_stops_before_chapter_1(self):
+        limit = checker_module.front_scan_limit
+        body = "Made-up body text of the study."
+        front = ["MADE-UP COVER"] + [f"{k}\nA made-up front page" for k in range(1, 30)]
+        chapter = ["1\nCHAPTER 1\nINTRODUCTION\n" + body, "2\nLIST OF ABBREVIATIONS\nUsed in this made-up chapter\n" + body]
+        self.assertEqual(limit(front + chapter), 30)                    # แผ่นก่อนบทที่ 1 — หน้าในบทไม่ถูกสแกน
+        short = ["MADE-UP COVER", "i\nA made-up front page", "1\nCHAPTER 1\nINTRODUCTION\n" + body] + \
+                [f"{k}\n{body}" for k in range(2, 40)]
+        self.assertEqual(limit(short), 20)                              # บทที่ 1 อยู่ก่อนแผ่น 20 = 20 แผ่นเดิม
+        self.assertEqual(limit(front + [f"{k}\n{body}" for k in range(1, 40)]), 20)   # หาบทที่ 1 ไม่เจอ = 20 แผ่นเดิม
+        self.assertEqual(limit(["MADE-UP COVER", "i\nA made-up page"]), 2)
+
+    def test_toc_lines_are_not_chapter_1(self):
+        toc = "TABLE OF CONTENTS\n" + "\n".join(f"CHAPTER {k} MADE-UP TITLE {k} ........ {k}" for k in range(1, 7))
+        self.assertIsNone(checker_module.first_chapter_page(["MADE-UP COVER", toc, toc], 80))
+        one_line = "1\nCHAPTER 1 INTRODUCTION\nMade-up body text of the study."
+        self.assertEqual(checker_module.first_chapter_page(["MADE-UP COVER", toc, one_line], 80), 2)
+
+    def test_a_short_toc_page_with_chapter_1_is_not_the_chapter(self):
+        """หน้าสารบัญต่อที่ไม่มีหัวข้อ รายการน้อย มีบรรทัด "CHAPTER 1" (ขอของหัวหน้าทีม) — ไม่ใช่หน้าเริ่มบทที่ 1 ทั้งแบบ
+        เลขบทกับชื่อบทคนละบรรทัด และบรรทัดเดียว · บทที่ 1 จริงอยู่ถัดไป"""
+        body = "Made-up body text of the study."
+        front = ["MADE-UP COVER"] + [f"{k}\nA made-up front page" for k in range(1, 25)]
+        chapter_1 = "1\nCHAPTER 1\nINTRODUCTION\n" + body
+        for toc_page in ("xxv\nCHAPTER 1\nINTRODUCTION 1\nCHAPTER 2\nMETHODS 9",
+                         "xxv\nCHAPTER 1 INTRODUCTION 1\nCHAPTER 2 METHODS 9",
+                         "xxv\nCHAPTER 1\nINTRODUCTION ........ 1"):
+            with self.subTest(toc_page=toc_page):
+                pages = front + [toc_page, chapter_1, f"2\n{body}"]
+                self.assertEqual(checker_module.first_chapter_page(pages, 80), 26)
+                self.assertEqual(checker_module.front_scan_limit(pages), 26)
