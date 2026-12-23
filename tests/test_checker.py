@@ -19441,3 +19441,112 @@ class Update241FrontMatterLongerThan20Pages(unittest.TestCase):
                 pages = front + [toc_page, chapter_1, f"2\n{body}"]
                 self.assertEqual(checker_module.first_chapter_page(pages, 80), 26)
                 self.assertEqual(checker_module.front_scan_limit(pages), 26)
+
+
+def _pdf_with_streams(streams):
+    """PDF เล็ก ๆ ที่แต่ละหน้าเป็น content stream ที่เขียนเอง (ฟอนต์ /F1 Helvetica) — ลำดับการวาดตามที่เขียน (อัปเดต 2.4.2)"""
+    objects = [b"<< /Type /Catalog /Pages 2 0 R >>", None,
+               b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    kids = []
+    for stream in streams:
+        data = stream.encode("ascii")
+        objects.append(b"<< /Length " + str(len(data)).encode("ascii") + b" >>\nstream\n" + data + b"\nendstream")
+        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources "
+                       f"<< /Font << /F1 3 0 R >> >> /Contents {len(objects)} 0 R >>".encode("ascii"))
+        kids.append(f"{len(objects)} 0 R")
+    objects[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(kids)} >>".encode("ascii")
+    pdf, offsets = bytearray(b"%PDF-1.4\n"), []
+    for number, obj in enumerate(objects, start=1):
+        offsets.append(len(pdf))
+        pdf.extend(f"{number} 0 obj\n".encode("ascii") + obj + b"\nendobj\n")
+    xref = len(pdf)
+    pdf.extend(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode("ascii"))
+    pdf.extend("".join(f"{offset:010d} 00000 n \n" for offset in offsets).encode("ascii"))
+    pdf.extend(f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode("ascii"))
+    return bytes(pdf)
+
+
+class Update242CoverNumberUnderWhiteBox(unittest.TestCase):
+    """เลขหน้าบนหน้าปกที่ถูกกล่องทึบสีขาว "วาดทีหลัง" ครอบมิด มองไม่เห็นบนกระดาษ — ไม่ใช่ "หน้าปกมีเลขหน้า"
+    (อัปเดต 2.4.2 เจ้าของสั่ง 22 ธ.ค. 2569 "แก้เป็น 2.4.2") · กล่องขาวที่วาดก่อน (อยู่ใต้ตัวเลข) ตัวเลขยังมองเห็น = ส้มเหมือนเดิม
+    · เนื้อหาสมมุติทั้งหมด"""
+
+    NUMBER = "BT /F1 10 Tf 1 0 0 1 521 795 Tm (i) Tj ET"            # เลขหน้า "i" ที่หัวกระดาษขวาบน (top ≈ 37)
+    BOX = "q 1 1 1 rg 512 789 34 23 re f Q"                       # กล่องขาว x 512–546 top 30–53 ครอบตัวเลขมิด
+    COVER = ("BT /F1 16 Tf 1 0 0 1 150 640 Tm (A MADE-UP STUDY OF EXAMPLE GARDENS) Tj ET "
+             "BT /F1 14 Tf 1 0 0 1 230 520 Tm (MADE-UP NAME) Tj ET "
+             "BT /F1 12 Tf 1 0 0 1 90 400 Tm (A THESIS SUBMITTED IN PARTIAL FULFILLMENT OF THE REQUIREMENTS) Tj ET "
+             "BT /F1 12 Tf 1 0 0 1 190 384 Tm (FOR THE DEGREE OF MASTER OF SCIENCE) Tj ET "
+             "BT /F1 12 Tf 1 0 0 1 200 300 Tm (FACULTY OF GRADUATE STUDIES) Tj ET "
+             "BT /F1 12 Tf 1 0 0 1 220 284 Tm (MAHIDOL UNIVERSITY) Tj ET "
+             "BT /F1 12 Tf 1 0 0 1 280 268 Tm (2026) Tj ET "
+             "BT /F1 12 Tf 1 0 0 1 180 252 Tm (COPYRIGHT OF MAHIDOL UNIVERSITY) Tj ET")
+    BODY = "This made-up paragraph is ordinary body text that runs across the page."
+
+    def _streams(self, cover_header):
+        pages = [cover_header + " " + self.COVER]
+        for label, heading in (("ii", "ACKNOWLEDGEMENTS"), ("iii", "ABSTRACT"), ("iv", "CONTENTS")):
+            pages.append(f"BT /F1 12 Tf 1 0 0 1 530 795 Tm ({label}) Tj ET "
+                         f"BT /F1 14 Tf 1 0 0 1 220 740 Tm ({heading}) Tj ET "
+                         + " ".join(f"BT /F1 12 Tf 1 0 0 1 72 {700 - 16 * k} Tm ({self.BODY}) Tj ET" for k in range(4)))
+        return pages
+
+    def _items(self, cover_header):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.pdf"
+            path.write_bytes(_pdf_with_streams(self._streams(cover_header)))
+            result = checker_module.run_check(str(path), {}, "free", skip_identity_check=True)
+        return sorted((zone, i["rule_id"], str(i["location"]), str(i["found"]))
+                      for zone in ("RED", "ORANGE", "YELLOW") for i in result["issues_by_zone"][zone])
+
+    @staticmethod
+    def _cover_number(items):
+        return [i for i in items if i[3] == "หน้าปกมีเลขหน้า"]
+
+    def _hidden(self, stream):
+        import pdfplumber, io
+        with pdfplumber.open(io.BytesIO(_pdf_with_streams([stream]))) as pdf:
+            page = pdf.pages[0]
+            return [w["text"] for w in checker_module.hidden_header_words(page, page.extract_words())]
+
+    def test_a_number_under_a_later_white_box_is_not_a_cover_number(self):
+        hidden, nothing = self._items(self.NUMBER + " " + self.BOX), self._items("")
+        self.assertEqual([], self._cover_number(hidden))
+        # เลขที่ถูกซ่อนไม่ไปโผล่ในข้ออื่น (ลำดับเลขหน้า หัวกระดาษส่วนนำ ตำแหน่งเลขหน้า) — ผลเท่ากับปกที่ไม่มีเลขเลย
+        self.assertEqual(nothing, hidden)
+
+    def test_a_white_box_under_the_number_keeps_the_orange_item(self):
+        """กล่องขาววาดก่อนตัวเลข (template บางแบบมีแถบขาวที่หัวกระดาษ) — ตัวเลขยังมองเห็น"""
+        items = self._items(self.BOX + " " + self.NUMBER)
+        [item] = self._cover_number(items)
+        self.assertEqual(("ORANGE", "PAGE.NUMBERING", "หน้าปก"), item[:3])
+        self.assertEqual(self._items(self.NUMBER), items)
+
+    def test_a_visible_number_keeps_the_orange_item(self):
+        self.assertEqual(1, len(self._cover_number(self._items(self.NUMBER))))
+
+    def test_only_a_box_that_covers_every_letter_hides_the_word(self):
+        self.assertEqual(["i"], self._hidden(self.NUMBER + " " + self.BOX))
+        self.assertEqual(["i"], self._hidden(self.NUMBER + " q 1 g 512 789 34 23 re f Q"))          # เทา 1 = ขาว
+        self.assertEqual(["i"], self._hidden(self.NUMBER + " q 0 0 0 0 k 512 789 34 23 re f Q"))    # CMYK ขาว
+        self.assertEqual([], self._hidden(self.BOX + " " + self.NUMBER))                            # กล่องอยู่ใต้ตัวเลข
+        self.assertEqual([], self._hidden(self.NUMBER + " q 0.9 g 512 789 34 23 re f Q"))           # เทาอ่อน มองเห็นกล่อง
+        self.assertEqual([], self._hidden(self.NUMBER + " q 1 1 1 rg 512 789 10 23 re f Q"))        # ครอบไม่มิด
+        self.assertEqual([], self._hidden(self.NUMBER + " q 1 1 1 RG 512 789 34 23 re S Q"))        # เส้นขอบ ไม่ทึบ
+        self.assertEqual([], self._hidden(self.NUMBER))
+
+    def test_unreadable_draw_order_falls_back_to_visible(self):
+        """อ่านลำดับการวาดไม่ได้ = ถือว่ามองเห็น (ผลเดิม)"""
+        def broken(*_args, **_kwargs):
+            raise RuntimeError("made-up failure")
+        with mock.patch.object(checker_module, "hidden_header_words", broken):
+            self.assertEqual(1, len(self._cover_number(self._items(self.NUMBER + " " + self.BOX))))
+
+    def test_only_the_cover_is_changed(self):
+        """หน้าอื่นที่เลขหน้าถูกกล่องขาวทับ ยังใช้หัวกระดาษเดิม (เจ้าของสั่งรอบนี้แก้เฉพาะปก)"""
+        header_words, fixed = [["i"], ["ii"]], {0: ["i"], 1: ["ii"]}
+        checker_module.drop_hidden_cover_header(header_words, fixed, {1: ([], [])}, 0)
+        self.assertEqual(([["i"], ["ii"]], {0: ["i"], 1: ["ii"]}), (header_words, fixed))
+        checker_module.drop_hidden_cover_header(header_words, fixed, {0: ([], []), 1: ([], [])}, 0)
+        self.assertEqual(([[], ["ii"]], {0: [], 1: ["ii"]}), (header_words, fixed))

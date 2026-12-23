@@ -2743,6 +2743,103 @@ def cover_page_label(page_labels, header_words, cover_idx):
     return label if label and label in words else ""
 
 
+_WHITE_TOLERANCE = 0.02     # ค่าสีที่นับว่าขาว (1 - 0.02 ขึ้นไป · CMYK 0.02 ลงไป)
+_COVER_TOLERANCE = 0.5      # จุด — กล่องต้องครอบตัวอักษรมิดทุกด้าน (เผื่อปัดเศษ)
+
+
+def _white_filled_shape(obj):
+    """กล่อง/รูปทรงที่เติมสีขาวทึบ (เทา 1 · RGB 1,1,1 · CMYK 0,0,0,0)"""
+    if not getattr(obj, "fill", False):
+        return False
+    color = getattr(obj, "non_stroking_color", None)
+    if isinstance(color, (int, float)):
+        color = (color,)
+    if not isinstance(color, (tuple, list)) or not color or not all(isinstance(c, (int, float)) for c in color):
+        return False
+    if len(color) == 4:
+        return all(c <= _WHITE_TOLERANCE for c in color)
+    return len(color) in (1, 3) and all(c >= 1 - _WHITE_TOLERANCE for c in color)
+
+
+def _white_box(obj):
+    """(x0, y0, x1, y1) ของกล่องเติมขาวทึบ — LTRect หรือ LTCurve ที่เป็นสี่เหลี่ยมแนวตรง · อย่างอื่น = None"""
+    kind = type(obj).__name__
+    if kind not in ("LTRect", "LTCurve") or not _white_filled_shape(obj):
+        return None
+    if kind == "LTCurve":
+        pts = getattr(obj, "pts", None) or ()
+        xs, ys = {round(p[0], 1) for p in pts}, {round(p[1], 1) for p in pts}
+        if len(pts) < 4 or len(xs) != 2 or len(ys) != 2:
+            return None
+    return (obj.x0, obj.y0, obj.x1, obj.y1)
+
+
+def _layout_in_draw_order(objs):
+    """วัตถุใน LTPage เรียงตามลำดับการวาด (กางกลุ่ม LTFigure ออกตามตำแหน่งที่วาด)"""
+    for obj in objs:
+        if type(obj).__name__ == "LTFigure":
+            yield from _layout_in_draw_order(getattr(obj, "_objs", ()))
+        else:
+            yield obj
+
+
+def hidden_header_words(pdf_page, words):
+    """คำในแถบหัวกระดาษที่ถูกกล่องทึบสีขาว "ที่วาดทีหลัง" ครอบมิดทุกตัวอักษร — บนกระดาษมองไม่เห็น (อัปเดต 2.4.2)
+
+    เจ้าของสั่ง (22 ธ.ค. 2569 "แก้เป็น 2.4.2"): เล่มจริงพิมพ์เลขหน้า "i" ที่หัวกระดาษปกแล้ววาดกล่องขาวทับ เปิดไฟล์ไม่เห็นเลข
+    แต่ได้ส้ม "หน้าปกมีเลขหน้า" · ตัดสินจากลำดับการวาดใน LTPage._objs: กล่องขาวที่วาดก่อนตัวอักษร (อยู่ใต้ตัวอักษร
+    ตัวอักษรยังมองเห็น — template บางแบบมีแถบขาวที่หัวกระดาษ) ไม่นับ · คำที่มีตัวอักษรมองเห็นแม้ตัวเดียวไม่นับ
+    คืนรายการคำ (dict จาก extract_words) ที่ถูกซ่อน · ไม่มี / อ่านไม่ได้ = [] (ผู้เรียกจับ exception เอง)
+    """
+    height = float(getattr(pdf_page, "height", 0) or 0)
+    if not height or not words:
+        return []
+    cutoff = header_band_bottom(words, height)
+    band = [w for w in words if float(w.get("top", height)) < cutoff]
+    if not band:
+        return []
+    chars, boxes = [], []
+    for order, obj in enumerate(_layout_in_draw_order(pdf_page.layout._objs)):
+        if type(obj).__name__ == "LTChar":
+            if height - obj.y1 < cutoff and obj.get_text().strip():
+                chars.append((order, obj.x0, obj.y0, obj.x1, obj.y1))
+        else:
+            box = _white_box(obj)
+            if box:
+                boxes.append((order, *box))
+    if not boxes:
+        return []
+    t = _COVER_TOLERANCE
+
+    def hidden(char):
+        order, x0, y0, x1, y1 = char
+        return any(b_order > order and bx0 - t <= x0 and by0 - t <= y0 and x1 <= bx1 + t and y1 <= by1 + t
+                   for b_order, bx0, by0, bx1, by1 in boxes)
+
+    out = []
+    for word in band:
+        top, bottom = height - float(word["bottom"]), height - float(word["top"])    # พิกัด PDF (y ขึ้นบน)
+        inside = [c for c in chars if word["x0"] - t <= (c[1] + c[3]) / 2 <= word["x1"] + t
+                  and top - t <= (c[2] + c[4]) / 2 <= bottom + t]
+        if inside and all(hidden(c) for c in inside):
+            out.append(word)
+    return out
+
+
+def drop_hidden_cover_header(header_words, fixed_band_headers, visible_headers, cover_idx):
+    """หน้าปก: ใช้หัวกระดาษที่ตัดคำที่ถูกกล่องขาวซ่อน (hidden_header_words) — แก้ header_words / fixed_band_headers ในที่
+
+    visible_headers = {ดัชนีหน้า: (header_tokens แถบขยาย, header_tokens แถบ 8% ตายตัว)} ของหน้าต้นเล่มที่มีคำถูกซ่อน
+    เฉพาะหน้าปก (เจ้าของสั่งรอบนี้แก้เฉพาะปก) · เลขที่ถูกซ่อนจึงไม่เป็นเลขหน้าปก ไม่เข้าลำดับเลขหน้า (drop_cover_non_header_label
+    ลบออกจาก page_labels) และไม่เป็นข้อความในหัวกระดาษส่วนนำ
+    """
+    if cover_idx not in visible_headers or not 0 <= cover_idx < len(header_words):
+        return
+    header_words[cover_idx], fixed = visible_headers[cover_idx]
+    if cover_idx in fixed_band_headers:
+        fixed_band_headers[cover_idx] = fixed
+
+
 def drop_cover_non_header_label(page_labels, header_words, cover_idx):
     """ไม่อ่านเลขหน้าจากหน้าปก นอกจากเลขในแถบหัวกระดาษ (cover_page_label) — แก้ page_labels ในที่ (อัปเดต 2.4)
 
@@ -13439,6 +13536,8 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     table_chapter_cells = {}   # ดัชนีหน้า → เลขบทที่ "บทที่ N" เป็นเซลล์ตาราง ไม่ใช่หัวบท (chapter_lines_far_right อัปเดต 1.12.3)
     # หัวกระดาษแบบแถบ 8% ตายตัวของแผ่นที่อาจเป็นหน้าปก (find_cover_page ดู 10 แผ่นแรก · อัปเดต 1.15)
     fixed_band_headers = {}
+    # หัวกระดาษที่ตัดคำที่ถูกกล่องขาววาดทับซ่อนไว้ ของแผ่นที่อาจเป็นหน้าปก (hidden_header_words อัปเดต 2.4.2)
+    visible_cover_headers = {}
     chapter_rows = {}          # ดัชนีหน้า → (แถวข้อความ, ขอบล่างแถบหัวกระดาษ) ของหน้าที่มี "บทที่/CHAPTER" (อัปเดต 1.17)
     number_line_heads = {}     # ดัชนีหน้า → {เลขบท: ข้อความ} ของบรรทัด "บทที่ N" ที่หน้าตาเป็นหัวบท (styled_number_lines อัปเดต 1.17.1)
     one_line_heads = {}        # ดัชนีหน้า → {เลขบท: ข้อความบรรทัด} ของหัวบทบรรทัดเดียวที่หน้าตาเป็นหัวบท (styled_one_line_chapters อัปเดต 1.15)
@@ -13477,6 +13576,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                     drawn_pages.add(_i)
             except Exception:
                 pass
+            _words = []                        # อ่านไม่ได้ = ไม่ใช้คำของแผ่นก่อน (hidden_header_words ด้านล่าง)
             try:
                 _words = _pg.extract_words()
                 header_words.append(header_tokens(_pg, words=_words))
@@ -13513,6 +13613,15 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 del footers[_i:]
                 footers.append([])
                 edge_numbered.add(_i)          # อ่านแถบขอบไม่ได้ = ไม่ฟันธงว่าไม่มีเลขหน้า
+            if _i < 10:
+                try:
+                    _hidden = hidden_header_words(_pg, _words)
+                    if _hidden:
+                        _visible = [w for w in _words if not any(w is h for h in _hidden)]
+                        visible_cover_headers[_i] = (header_tokens(_pg, words=_visible),
+                                                     header_tokens(_pg, words=_visible, widen=False))
+                except Exception:
+                    visible_cover_headers.pop(_i, None)    # อ่านลำดับการวาดไม่ได้ = ถือว่ามองเห็น (ผลเดิม)
             try:
                 _pg.flush_cache()
             except Exception:
@@ -13635,6 +13744,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     page_labels = {i: label for i, text in enumerate(pages)
                    if (label := _extract_page_label(text))}
     merge_rotated_labels(page_labels, rotated_labels, edge_numbered)
+    drop_hidden_cover_header(header_words, fixed_band_headers, visible_cover_headers, cover_idx)
     drop_cover_non_header_label(page_labels, header_words, cover_idx)
     printed = {i: int(label) for i, label in page_labels.items() if label.isdigit()}
 
