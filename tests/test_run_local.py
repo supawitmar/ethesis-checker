@@ -130,13 +130,15 @@ class VenvTests(TempFolder):
         self.req = self.dir / "requirements.txt"
         self.req.write_bytes(b"fastapi==0.115.0\r\n")
         self.calls = []
+        self.envs = []
         # บันทึกการติดตั้ง (.run/install.log อัปเดต 2.0) ต้องไม่ลง .run ของเครื่องจริง
         run_dir = mock.patch.object(run_local, "run_dir", return_value=self.dir / ".run")
         run_dir.start()
         self.addCleanup(run_dir.stop)
 
-    def fake_run(self, command, check):
+    def fake_run(self, command, check, **kwargs):
         self.calls.append(command)
+        self.envs.append(kwargs.get("env"))
         if "venv" in command:
             python = run_local.venv_python(self.venv)
             python.parent.mkdir(parents=True)
@@ -158,8 +160,8 @@ class VenvTests(TempFolder):
 
     def test_a_failed_first_install_stops_and_is_retried_next_time(self):
         """ยังไม่มีแพ็กเกจหลัก (ติดตั้งครั้งแรก) — เปิดระบบไม่ได้จริง ยกข้อผิดพลาดเหมือนเดิม"""
-        def failing(command, check):
-            self.fake_run(command, check)
+        def failing(command, check, **kwargs):
+            self.fake_run(command, check, **kwargs)
             if "pip" in command or "-c" in command:
                 raise subprocess.CalledProcessError(1, command)
         with mock.patch.object(run_local, "say"):
@@ -171,8 +173,8 @@ class VenvTests(TempFolder):
     def test_a_failed_update_install_still_opens_the_system_with_a_warning(self):
         """อัปเดต 2.0: เครื่องที่เคยใช้งาน (มีแพ็กเกจหลักแล้ว) ไม่มีเน็ตตอน requirements เปลี่ยน — เปิดด้วยวิธีเดิม
         เตือนบนหน้าต่างและใน .run/install.log และไม่เขียนลายนิ้วมือ เปิดครั้งหน้าจึงลองติดตั้งใหม่"""
-        def offline(command, check):
-            self.fake_run(command, check)
+        def offline(command, check, **kwargs):
+            self.fake_run(command, check, **kwargs)
             if "pip" in command:
                 raise subprocess.CalledProcessError(1, command)
         log = self.dir / ".run" / run_local.INSTALL_LOG_NAME
@@ -195,6 +197,14 @@ class VenvTests(TempFolder):
         pip = next(call for call in self.calls if "pip" in call)
         self.assertEqual(pip[pip.index("--retries") + 1], "1")
         self.assertEqual(pip[pip.index("--timeout") + 1], "15")
+
+    def test_pip_reads_requirements_as_utf8(self):
+        """อัปเดต 2.4.3: pip 24 ของ Python 3.11 บน Windows ไม่ตั้ง PYTHONUTF8 = อ่าน requirements ด้วย encoding ของเครื่องแล้วพัง"""
+        with mock.patch.object(run_local, "say"), mock.patch.dict(os.environ, {"PYTHONUTF8": "0"}):
+            run_local.ensure_venv(self.venv, self.req, run=self.fake_run, log_folder=self.dir / ".run")
+        env = next(env for call, env in zip(self.calls, self.envs) if "pip" in call)
+        self.assertEqual("1", env["PYTHONUTF8"])
+        self.assertIn("PATH", {k.upper() for k in env})                       # ส่งต่อ environment เดิมครบ ไม่ใช่แค่ตัวเดียว
 
     def test_pending_until_the_install_succeeds(self):
         self.assertTrue(run_local.install_pending(self.venv, self.req))          # ยังไม่เคยติดตั้ง

@@ -1,7 +1,11 @@
-fastapi==0.115.0
-uvicorn[standard]==0.30.6
-pdfplumber==0.11.4
-python-multipart==0.0.9
-jinja2==3.1.4
-# ตัวตัดคำไทย (อัปเดต 2.0) — ใช้พจนานุกรมที่มากับแพ็กเกจ ไม่โหลดอะไรตอนตรวจ · ไม่มี = ระบบใช้วิธีเดิม (thai_words.py)
+# Keep this file ASCII-only: pip 24 on Python 3.11 (Windows) reads it in the locale encoding
+# and crashes on any non-ASCII byte. Notes about each pin: HANDOFF.md section 8.
+fastapi==0.168.4
+# starlette is pinned here because fastapi does not pin it; pip-audit in CI checks this version
+starlette==1.11.2
+uvicorn[standard]==0.58.0
+pdfplumber==0.11.11
+python-multipart==0.0.37
+jinja2==3.1.6
+# Thai word segmentation for thai_words.py; the checker falls back to its own method without it
 pythainlp==5.4.1

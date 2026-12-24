@@ -8,6 +8,9 @@
 # รันเฉพาะด่านที่ไม่ต้องใช้ข้อมูลนักศึกษา
 #   unittest     ตรรกะทุกกฎ + เส้นทางเว็บทั้งหมด (สร้าง PDF ตัวอย่างเอง) + สคริปต์ JS ผ่าน node
 #   check_i18n   --lint ตรวจโครงสร้างตารางคำแปลในหน้ารายงาน
+#   pip-audit    แพ็กเกจใน requirements.txt ต้องไม่มีช่องโหว่ที่เปิดเผยแล้ว (อัปเดต 2.4.3) — เจอ = CI แดง
+#                ให้ขยับรุ่นใน requirements.txt · --ignore-vuln เฉพาะช่องโหว่ที่ยังไม่มีรุ่นแก้และระบบไม่ได้ใช้ส่วนนั้น
+#                (เขียนเหตุผลกำกับ และลบออกเมื่อมีรุ่นแก้)
 #
 # สามด่านที่ต้องใช้วิทยานิพนธ์จริง (tools/regress_books.py, tools/check_i18n.py --corpus,
 # tools/smoke_web.py) ไม่ใส่ที่นี่ — ไม่มีเล่ม ทั้งสามตัว "ข้าม" แล้วจบแบบผ่าน CI จะเขียวทั้งที่
@@ -58,3 +61,10 @@ jobs:
 
       - name: i18n lint
         run: python tools/check_i18n.py --lint
+
+      # GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940) Pillow ImageMath หารด้วย -1 แล้วล่ม — ยังไม่มีรุ่นแก้ (Pillow 13.0.0 คือรุ่นล่าสุด
+      # ณ 23 ธ.ค. 2569) · Pillow มากับ pdfplumber ระบบไม่เรียก ImageMath และไม่เปิดไฟล์ TIFF · ลบบรรทัด ignore เมื่อมีรุ่นแก้
+      - name: pip-audit
+        run: |
+          pip install pip-audit==2.10.1
+          pip-audit -r requirements.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9

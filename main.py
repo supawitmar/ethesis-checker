@@ -32,6 +32,8 @@ from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import MutableHeaders
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 # รันเบื้องหลัง stdout/stderr เป็นไฟล์ log — ถ้าไม่ใช่ UTF-8 (Windows ภาษาอังกฤษ = cp1252) print ภาษาไทยจะ error
 # เจอ 21 ต.ค. 2569 · ตัวเปิดระบบตั้ง PYTHONUTF8 ให้แล้ว นี่คือกันซ้ำเมื่อเปิดด้วยวิธีอื่น (หน้าต่าง console ไม่แตะ)
@@ -539,6 +541,99 @@ async def require_login(request: Request, call_next):
     return await call_next(request)
 
 
+# ---------- ความปลอดภัยของหน้าเว็บ (อัปเดต 2.4.3 · เจ้าของสั่ง 23 ธ.ค. 2569 "ความปลอดภัยเป็น 2.4.3") ----------
+# header ทุกหน้า HTML: ห้ามเว็บอื่นฝังหน้านี้ในกรอบ (กันหลอกให้กดปุ่ม) · โหลดสคริปต์/สไตล์/ฟอนต์ได้เฉพาะจากระบบนี้กับ
+# Google Fonts (ฟอนต์ IBM Plex Sans Thai ทุกหน้า) · ฟอร์มส่งได้เฉพาะกลับมาที่ระบบนี้ · ปิดกล้อง ไมค์ ตำแหน่ง
+# script-src / style-src ยัง 'unsafe-inline' เพราะทุกหน้ามีสคริปต์และ onclick ในหน้า (ย้ายเป็น nonce = งานแยก)
+# รูปหน้าลงนาม (precheck) เสิร์ฟจาก /precheck/.../page/N.png · ไอคอน select เป็น data:image/svg+xml
+CONTENT_SECURITY_POLICY = "; ".join((
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com data:",
+    "img-src 'self' data: blob:",
+    "connect-src 'self'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+))
+HTML_SECURITY_HEADERS = {
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "X-Frame-Options": "DENY",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
+# ทุกคำตอบ (รวม JSON รูป PDF) — ไม่ให้เบราว์เซอร์เดาชนิดไฟล์เอง และไม่ส่งที่อยู่หน้าไปให้เว็บอื่น (รหัสงานอยู่ใน URL)
+COMMON_SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+
+
+class SecurityHeadersMiddleware:
+    """ใส่ security header ตอนเริ่มส่งคำตอบ (ASGI ตรง ไม่อ่านเนื้อหา ไฟล์ใหญ่ส่งแบบ stream ได้เหมือนเดิม)
+    header ที่ปลายทางตั้งเองแล้วไม่ทับ · CSP / X-Frame-Options / Permissions-Policy ใส่เฉพาะ text/html — PDF ที่เปิดดูในแท็บ
+    (/book) ไม่โดน CSP ของหน้าเว็บ"""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                extra = dict(COMMON_SECURITY_HEADERS)
+                if headers.get("content-type", "").lower().startswith("text/html"):
+                    extra.update(HTML_SECURITY_HEADERS)
+                for name, value in extra.items():
+                    if name not in headers:
+                        headers[name] = value
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
+# ชื่อเครื่องที่ยอมรับใน Host header — กันเว็บภายนอกใช้ DNS rebinding ยิงเข้าระบบที่ 127.0.0.1
+# ตั้งต้น: 127.0.0.1 และ localhost ทุกพอร์ต (ระบบในเครื่องฟัง 127.0.0.1 เท่านั้น) + "testserver" ของ TestClient ในเทสต์/smoke
+# (ชื่อคำเดียวไม่มีโดเมน จดทะเบียนสาธารณะไม่ได้ จึงใช้ทำ DNS rebinding ไม่ได้)
+# · บน Render รับ RENDER_EXTERNAL_HOSTNAME ที่แพลตฟอร์มใส่ให้เอง · โฮสต์อื่น / โดเมนของตัวเอง = ตั้ง ALLOWED_HOSTS
+# (คั่นด้วยจุลภาคหรือช่องว่าง รองรับ *.example.org) · ไม่ต้องตั้งอะไรเพิ่มถึงจะเปิดระบบในเครื่องได้
+DEFAULT_ALLOWED_HOSTS = ("127.0.0.1", "localhost", "testserver")
+
+
+def allowed_hosts(env=None):
+    env = os.environ if env is None else env
+    hosts = list(DEFAULT_ALLOWED_HOSTS)
+    for raw in re.split(r"[,\s]+", env.get("ALLOWED_HOSTS", "") or "") + [env.get("RENDER_EXTERNAL_HOSTNAME", "") or ""]:
+        host = raw.strip().lower()
+        host = re.sub(r"^[a-z]+://", "", host).split("/")[0]
+        if host != "*" and not host.startswith("["):
+            host = host.split(":")[0]          # Host header เทียบโดยไม่ดูพอร์ต
+        if host and host not in hosts:
+            hosts.append(host)
+    return hosts
+
+
+class HostCheckMiddleware(TrustedHostMiddleware):
+    """Host แปลก = 400 "Invalid host header" · ยกเว้น /health (อ่านอย่างเดียว ไม่ต้องล็อกอิน) ให้ตัวอัปเดต/ตัวตรวจสุขภาพ
+    ของแพลตฟอร์มเรียกได้เสมอ"""
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope.get("path") == "/health":
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
+
+# ลำดับ: ตัวที่เพิ่มทีหลังอยู่นอกสุด — ตรวจ Host ก่อนทุกอย่าง แล้วจึงใส่ header ให้คำตอบทุกแบบ (รวม redirect ไปหน้าเข้าสู่ระบบ)
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(HostCheckMiddleware, allowed_hosts=allowed_hosts(), www_redirect=False)
+
+
 def _pdf_readability_issue(pdf_path):
     """Return a user-facing issue when the PDF cannot support text-based checks."""
     try:
@@ -681,18 +776,83 @@ def login_page(request: Request, next: str = "/"):
     })
 
 
+# จำกัดการเดารหัสผ่านหน้าเข้าสู่ระบบ (อัปเดต 2.4.3) — แนวเดียวกับรหัสผู้ดูแล (_check_admin_password)
+# ผิดครบ LOGIN_FREE_TRIES ครั้ง = รอ 30 วินาที แล้วเท่าตัวทุกครั้งที่ผิดต่อ สูงสุด 15 นาที (ไม่ล็อกถาวร) · ถูก = นับใหม่
+# ตรวจ "ต้องรอไหม" + เทียบรหัส + นับ ในล็อกเดียวไม่มี await คั่น — คำขอที่เข้ามาพร้อมกันนับครบทุกครั้ง
+# (ของเดิมหน่วง 0.5 วินาทีต่อคำขอ ยิงพร้อมกัน 10 ครั้งเสร็จใน 0.8 วินาที) · ระหว่างรอ ไม่เทียบรหัสเลยแม้รหัสถูก
+# · รหัสที่ใส่ไม่ถูกเขียน log ที่ใด · นับรวมทั้งระบบ (เครื่องเดียวใช้คนเดียว / บน Render IP ที่เห็นเป็นของ proxy)
+LOGIN_FREE_TRIES = 5
+LOGIN_FIRST_WAIT = 30
+LOGIN_MAX_WAIT = 900
+_LOGIN_FAILS = {"count": 0, "until": 0.0}
+_LOGIN_LOCK = threading.Lock()
+
+
+def _seconds_left(until, now):
+    return max(0, int(until - now + 0.999))
+
+
+def login_attempt(password, now=None):
+    """(ถูกไหม, วินาทีที่ต้องรอ) — รอ > 0 ทั้งที่ถูก = ถูกบล็อกอยู่ ไม่ได้เทียบรหัส"""
+    now = time.time() if now is None else now
+    with _LOGIN_LOCK:
+        wait = _seconds_left(_LOGIN_FAILS["until"], now)
+        if wait:
+            return False, wait
+        if hmac.compare_digest(password.encode("utf-8"), APP_PASSWORD.encode("utf-8")):
+            _LOGIN_FAILS.update(count=0, until=0.0)
+            return True, 0
+        _LOGIN_FAILS["count"] += 1
+        if _LOGIN_FAILS["count"] >= LOGIN_FREE_TRIES:
+            _LOGIN_FAILS["until"] = now + min(LOGIN_MAX_WAIT,
+                                              LOGIN_FIRST_WAIT * 2 ** (_LOGIN_FAILS["count"] - LOGIN_FREE_TRIES))
+        return False, 0
+
+
+def login_wait_message(seconds):
+    return f"ใส่รหัสผ่านผิดหลายครั้ง กรุณารอ {seconds} วินาทีแล้วลองใหม่"
+
+
+# กันเว็บภายนอกล็อกเจ้าของออกจากระบบ (อัปเดต 2.4.3) — ตัวนับข้างบนรวมทั้งระบบ เว็บใดก็ได้ที่เปิดในเบราว์เซอร์เดียวกัน
+# ส่งฟอร์มรหัสผิดมาที่ 127.0.0.1 เองได้ จึงปฏิเสธคำขอข้ามเว็บ "ก่อน" นับ/เทียบรหัส (รหัสถูกที่มาข้ามเว็บก็ปฏิเสธ)
+# · ดูจาก Sec-Fetch-Site ที่เบราว์เซอร์ใส่เอง (หน้าเว็บปลอมไม่ได้): same-origin = ฟอร์มของระบบ · none = ผู้ใช้พิมพ์/บุ๊กมาร์ก
+# · ไม่มี header นี้ (เบราว์เซอร์เก่า / TestClient / curl) ทำงานเหมือนเดิม
+# · ห้ามใช้ Origin แทน — Referrer-Policy: no-referrer ทำให้ฟอร์มของระบบเองส่ง "Origin: null"
+LOGIN_CROSS_SITE_MESSAGE = "คำขอเข้าสู่ระบบไม่ได้มาจากหน้านี้ — เปิดหน้าเข้าสู่ระบบของระบบตรวจเล่มแล้วลองใหม่"
+
+
+def is_cross_site(request):
+    site = request.headers.get("sec-fetch-site")
+    return site is not None and site.strip().lower() not in ("same-origin", "none")
+
+
 @app.post("/login", response_class=HTMLResponse)
 async def login(request: Request, password: str = Form(...), next: str = Form("/")):
+    if is_cross_site(request):
+        return templates.TemplateResponse(request=request, name="login.html", context={
+            "error": LOGIN_CROSS_SITE_MESSAGE,
+            "configured": bool(APP_PASSWORD),
+            "next_path": "/",
+        }, status_code=403)
     if not APP_PASSWORD:
         return templates.TemplateResponse(request=request, name="login.html", context={
             "error": "ระบบยังไม่ได้ตั้งค่า APP_PASSWORD",
             "configured": False,
             "next_path": "/",
         }, status_code=503)
-    if not hmac.compare_digest(password, APP_PASSWORD):
-        await asyncio.sleep(0.5)
+    ok, blocked = login_attempt(password)
+    if blocked:
         return templates.TemplateResponse(request=request, name="login.html", context={
-            "error": "รหัสผ่านไม่ถูกต้อง",
+            "error": login_wait_message(blocked),
+            "configured": True,
+            "next_path": _safe_next(next),
+        }, status_code=429, headers={"Retry-After": str(blocked)})
+    if not ok:
+        await asyncio.sleep(0.5)
+        with _LOGIN_LOCK:
+            wait = _seconds_left(_LOGIN_FAILS["until"], time.time())
+        return templates.TemplateResponse(request=request, name="login.html", context={
+            "error": "รหัสผ่านไม่ถูกต้อง" + (f" · {login_wait_message(wait)}" if wait else ""),
             "configured": True,
             "next_path": _safe_next(next),
         }, status_code=401)

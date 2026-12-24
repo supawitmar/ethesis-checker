@@ -71,7 +71,9 @@ def requirements_hash(path=REQUIREMENTS):
 
 # แพ็กเกจที่ระบบขาดไม่ได้ (เปิดเว็บ อ่าน PDF) — ติดตั้งแพ็กเกจใหม่ไม่สำเร็จแต่ตัวพวกนี้มีอยู่แล้ว = เปิดระบบต่อได้
 # ตัวตัดคำไทย (pythainlp อัปเดต 2.0) ไม่อยู่ในรายการ: ไม่มี = ระบบใช้วิธีเดิม (thai_words.py)
-CORE_IMPORTS = "import fastapi, uvicorn, pdfplumber, multipart, jinja2"
+# python-multipart รุ่นใหม่ใช้ชื่อ python_multipart (ชื่อ multipart เหลือไว้เตือนเลิกใช้) รุ่นเก่ามีแต่ multipart — รับทั้งสองแบบ (อัปเดต 2.4.3)
+CORE_IMPORTS = ("import fastapi, uvicorn, pdfplumber, jinja2\n"
+                "try:\n    import python_multipart\nexcept ImportError:\n    import multipart")
 INSTALL_LOG_NAME = "install.log"
 INSTALL_FAILED_NOTE = ("ติดตั้งแพ็กเกจใหม่ไม่สำเร็จ (ตรวจว่าต่ออินเทอร์เน็ต) — เปิดระบบต่อด้วยแพ็กเกจเดิม "
                        "บางอย่างใช้วิธีเดิมไปก่อน เช่น ตัวตัดคำไทยในข้อความสรุป · เปิดครั้งหน้าจะลองติดตั้งใหม่ให้เอง")
@@ -121,8 +123,10 @@ def ensure_venv(venv=VENV, requirements=REQUIREMENTS, run=subprocess.run, log_fo
     say("ติดตั้งแพ็กเกจที่ระบบต้องใช้ (ต้องต่ออินเทอร์เน็ต ใช้เวลาไม่กี่นาที)")
     try:
         # ไม่มีเน็ต = ให้ pip ยอมแพ้เร็ว ไม่ค้างหน้าต่างไว้หลายนาที (ค่าเดิมของ pip ลอง 5 ครั้ง ครั้งละ 15 วินาที)
+        # PYTHONUTF8=1 (อัปเดต 2.4.3): pip 24 ของ Python 3.11 บน Windows อ่าน requirements ด้วย encoding ของเครื่อง (cp874/cp1252)
+        # เจออักษรไทยแล้วพัง → ทุกครั้งตกไปทาง "ติดตั้งไม่สำเร็จ เปิดด้วยแพ็กเกจเดิม" ไม่เคยได้แพ็กเกจใหม่ (ไฟล์ requirements เป็น ASCII แล้ว นี่คือด่านที่สอง)
         run([str(python), "-m", "pip", "install", "--disable-pip-version-check", "--retries", "1", "--timeout", "15",
-             "-r", str(requirements)], check=True)
+             "-r", str(requirements)], check=True, env=dict(os.environ, PYTHONUTF8="1"))
     except (subprocess.CalledProcessError, OSError) as error:
         try:
             run([str(python), "-c", CORE_IMPORTS], check=True)
