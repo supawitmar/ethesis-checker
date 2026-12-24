@@ -43,6 +43,10 @@ class JavaScriptSuites(unittest.TestCase):
         """การนับความพร้อมก่อนตรวจ เมื่อขั้นหนึ่งซ้อนอยู่ในการ์ดของอีกขั้น"""
         self._run("test_form_progress.js")
 
+    def test_form_fold(self):
+        """ชิปความพร้อมพาไปช่องแรกที่ขาด และการพับการ์ดที่กรอกครบ — เปิดเองทุกทางที่ช่องกลับมาขาด (อัปเดต 2.5)"""
+        self._run("test_form_fold.js")
+
     def test_form_dates(self):
         """วันที่ในหน้าแบบฟอร์ม — อ่านกลับเป็นข้อความไทย และวันที่ตรวจเริ่มที่วันนี้ตามเวลาในเครื่อง"""
         self._run("test_form_dates.js")
@@ -67,7 +71,7 @@ class JavaScriptSuites(unittest.TestCase):
         """เพิ่มไฟล์เทสต์ JS ใหม่แล้วลืมผูก = เงียบไปอีกตัว เทสต์นี้กันไว้"""
         # test_ethesis_parser.js ถูกถอดพร้อมวิธี "วางข้อความ" (ก.ย. 2569) — ตัวอ่านข้อมูล eThesis
         # เหลือตัวเดียวฝั่งเซิร์ฟเวอร์ (ethesis_import.py) มีเทสต์ใน test_ethesis_import.py
-        wired = {"test_report_summary.js", "test_form_progress.js",
+        wired = {"test_report_summary.js", "test_form_progress.js", "test_form_fold.js",
                  "test_form_dates.js", "test_sheet_webhook.js", "test_exam_date_variants.js",
                  "test_summary_edit.js", "test_false_alarm.js"}
         found = {p.name for p in TESTS.glob("test_*.js")}

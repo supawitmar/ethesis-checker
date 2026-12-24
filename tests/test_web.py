@@ -892,6 +892,8 @@ const byName = {faculty: 'faculty-field', program: 'program-field',
                 student_name_th: 'name-th', degree_abbr_th: 'abbr-th', title_en: 'title-en',
                 doc_type: 'doc-type'};
 global.Event = class { constructor(type) { this.type = type; } };
+// การพับการ์ด (อัปเดต 2.5) อยู่ท้ายสคริปต์ นอกช่วงที่เทสต์นี้ดึงมา — ไม่มีการ์ดในหน้าจำลองนี้ให้พับ (tests/test_form_fold.js เทสต์แยก)
+global.syncFolds = () => {};
 global.document = {
   getElementById: id => fields[id] || null,
   querySelectorAll: () => [],
@@ -1194,7 +1196,7 @@ class Update161UploadFieldNames(unittest.TestCase):
         html = self.SOURCE.read_text(encoding="utf-8")
         self.assertIn('ข้อมูลนักศึกษา (pdf. จากระบบ) <span class="tag">ไม่บังคับ</span>', html)
         self.assertIn('รูปเล่มอิเล็กทรอนิกส์ <span class="tag req">จำเป็น</span>', html)
-        self.assertIn('<li data-sec="sec-files">รูปเล่มอิเล็กทรอนิกส์</li>', html)
+        self.assertIn('<li data-sec="sec-files"><button type="button">รูปเล่มอิเล็กทรอนิกส์</button></li>', html)
         self.assertIn("ไฟล์ผลตรวจ Turnitin", html)
 
     def test_no_text_still_calls_them_by_the_old_names(self):
@@ -1319,7 +1321,7 @@ class AnIncompleteFormIsNeverChecked(unittest.TestCase):
         self.assertIn('name="submitted_date"', block)
         self.assertEqual(block.count('type="date"'), 3)
         self.assertEqual(block.count(" required"), 3)
-        self.assertIn('<li data-sec="sec-dates">วันดำเนินการ</li>', self.html)
+        self.assertIn('<li data-sec="sec-dates"><button type="button">วันดำเนินการ</button></li>', self.html)
 
     def test_the_working_dates_live_inside_the_first_card(self):
         """เจ้าหน้าที่สั่ง (ก.ย. 2569) "ย้ายเข้ามารวมกับหัวข้อที่ 1 แต่ลำดับใน checklist ยังคงเหมือนเดิม"
@@ -1548,6 +1550,8 @@ const select = {tagName: 'SELECT', options: opts, selectedIndex: 0,
   classList: {add() {}, remove() {}}, dispatchEvent() {}};
 const fields = {'ethesis-doc-type': {value: ''}, 'doc-type-note': {hidden: true, textContent: ''}};
 global.Event = class { constructor(type) { this.type = type; } };
+// การพับการ์ด (อัปเดต 2.5) อยู่ท้ายสคริปต์ นอกช่วงที่เทสต์นี้ดึงมา — ไม่มีการ์ดในหน้าจำลองนี้ให้พับ (tests/test_form_fold.js เทสต์แยก)
+global.syncFolds = () => {};
 global.document = {
   getElementById: id => fields[id] || null,
   querySelectorAll: () => [],
@@ -1959,6 +1963,30 @@ class SavingTheResultToTheSheet(unittest.TestCase):
         self.assertEqual(sent["decision"], "เสร็จสิ้น")
         self.assertEqual(sent["pass_or_not"], 0)
         self.assertEqual(set(sent["flags"].values()), {False})
+
+    def test_the_release_number_is_sent_for_the_new_column(self):
+        """อัปเดต 2.5: คอลัมน์ "รุ่นระบบ" — ส่งเลขรุ่นเป็นข้อความ (2.10 ต้องไม่กลายเป็น 2.1) ไม่มีเลขรุ่นใช้เลข commit"""
+        with mock.patch.object(main, "APP_RELEASE", "2.10"), mock.patch.object(main, "APP_VERSION", "abc1234"):
+            response, sent = self._save()
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(sent["app_release"], "2.10")
+        self.assertIsInstance(sent["app_release"], str)
+        with mock.patch.object(main, "APP_RELEASE", ""), mock.patch.object(main, "APP_VERSION", "abc1234"):
+            _response, sent = self._save()
+        self.assertEqual(sent["app_release"], "abc1234")
+
+    def test_a_tab_without_the_release_column_still_saves(self):
+        """สคริปต์ในชีทบอกว่าแท็บนี้ไม่มีหัว "รุ่นระบบ" — บันทึกสำเร็จ และหน้ารายงานได้ชื่อช่องที่ข้ามไปบอกเจ้าหน้าที่"""
+        response, _sent = self._save(answer={"ok": True, "tab": "ธค69", "row": 12, "missing": ["รุ่นระบบ"]})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["missing"], ["รุ่นระบบ"])
+
+    def test_an_old_sheet_script_that_ignores_the_release_still_saves(self):
+        """ระบบใหม่ + สคริปต์ในชีทรุ่นเก่า (ไม่รู้จัก app_release ตอบแบบเดิม ไม่มี missing) — บันทึกสำเร็จเหมือนเดิม"""
+        response, sent = self._save(answer={"ok": True, "tab": "กย69", "row": 12, "script_version": "2026-09-27.2"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("app_release", sent)
+        self.assertTrue(response.json()["stale_script"])          # เตือนให้ deploy สคริปต์ใหม่ตามเดิม
 
     def test_the_defects_decide_which_columns_are_ticked(self):
         _response, sent = self._save(red=[("หน้าปก", "ชื่อเรื่องไม่ตรง", "FORM.APPROVED_MATCH")])

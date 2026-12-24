@@ -39,7 +39,7 @@
   .brand-name { font-weight:700; font-size:1.02rem; color:var(--navy); line-height:1.2; }
   .brand-sub { font-size:.78rem; color:var(--ink-3); }
   .ver-badge { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:99px; vertical-align:2px;
-       font-size:.7rem; font-weight:600; color:var(--gold-ink); background:var(--gold-soft); border:1px solid var(--gold-line); }
+       font-size:.75rem; font-weight:600; color:var(--gold-ink); background:var(--gold-soft); border:1px solid var(--gold-line); }
   /* ---- แถบมีอัปเดตใหม่ (เจ้าของขอ 16 ต.ค. 2569 ให้เหมือนระบบปรับเอกสาร) ---- */
   .update-bar { display:flex; align-items:center; gap:14px; margin:0 0 18px; padding:14px 18px; border-radius:var(--radius);
        background:#fff; border:1px solid var(--navy-3); box-shadow:var(--shadow); }
@@ -85,7 +85,7 @@
        border:1px solid #d0def5; }
   .hint { font-size:.8rem; color:var(--ink-3); margin:8px 0 0; }
   .hint b { color:var(--ink-2); }
-  .tag { display:inline-block; margin-left:6px; padding:1px 8px; border-radius:99px; font-size:.7rem;
+  .tag { display:inline-block; margin-left:6px; padding:1px 8px; border-radius:99px; font-size:.75rem;
        font-weight:600; vertical-align:2px; background:#eef1f5; color:var(--ink-3); }
   .tag.req { background:#fdeeee; color:#b23a3a; }
 
@@ -94,7 +94,9 @@
   input, select, textarea { width:100%; padding:10px 12px; min-height:44px; border:1px solid var(--line-2);
        border-radius:10px; font-size:.92rem; color:var(--ink); background-color:#fff;
        transition:border-color .15s, box-shadow .15s, background-color .15s; }
-  input::placeholder, textarea::placeholder { color:#a9b3bf; }
+  /* ตัวอย่างในช่อง (อัปเดต 2.5) ขึ้นต้นด้วย "เช่น " ทุกช่อง สีจางกว่าตัวที่พิมพ์ (#16212e) ชัดเจน แต่ยังอ่านได้ —
+     #636e7a เทียบพื้นขาว 5.2:1 · พื้นช่องที่ขาด #fffafa 5.0:1 · พื้นช่องสีเขียว 4.7:1 (เกณฑ์ 4.5:1) · ของเดิม #a9b3bf ได้แค่ 2.1:1 */
+  input::placeholder, textarea::placeholder { color:#636e7a; opacity:1; }
   input:hover, select:hover, textarea:hover { border-color:#afc2e0; }
   input:focus, select:focus, textarea:focus { outline:none; border-color:var(--navy-3); box-shadow:var(--ring); }
   /* แถบหัวหน้า (ปักบน) กับแถบปุ่มตรวจเล่ม (ปักล่าง) บังช่องที่เพิ่งโฟกัสด้วยปุ่ม Tab —
@@ -194,10 +196,10 @@
   .block-title { font-size:.9rem; font-weight:700; color:var(--navy); margin:0; }
   .degree-grid { display:grid; grid-template-columns:150px minmax(0,1fr) minmax(0,1fr); gap:10px 12px;
        align-items:center; margin-top:12px; }
-  .dg-head { font-size:.74rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase;
+  .dg-head { font-size:.75rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase;
        color:var(--ink-3); }
   .dg-row { font-size:.84rem; font-weight:600; color:var(--ink-2); line-height:1.3; }
-  .dg-row small { display:block; font-weight:400; font-size:.74rem; color:var(--ink-3); }
+  .dg-row small { display:block; font-weight:400; font-size:.75rem; color:var(--ink-3); }
   .dg-cell { display:block; margin:0; font-weight:400; }
   .dg-lang { display:none; }
   /* ระบบไม่มีตัวย่อของปริญญาที่นำเข้า (อัปเดต 1.8.2) — บอกใต้ช่องว่าทำไมช่องว่าง */
@@ -213,7 +215,7 @@
   .cm-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:6px; }
   .cm-no { width:16px; color:var(--ink-3); flex:none; }
   .cm-th { flex:0 1 auto; min-width:0; color:var(--navy); font-weight:600; }
-  .cm-role { flex:1 1 auto; font-size:.74rem; color:var(--ink-3); }
+  .cm-role { flex:1 1 auto; font-size:.75rem; color:var(--ink-3); }
 
   /* ---- แถบล่าง: ความพร้อมก่อนตรวจ + ปุ่มตรวจเล่ม (ปักล่างจอทุกขนาด) ----
      sticky ภายในฟอร์ม: ลอยอยู่ล่างจอระหว่างกรอก พอเลื่อนถึงท้ายฟอร์มก็วางต่อท้ายการ์ดสุดท้าย */
@@ -232,6 +234,14 @@
        border-radius:50%; border:2px solid var(--line-2); background:#fff; box-sizing:border-box; }
   .progress li { cursor:pointer; }
   .progress li:hover { border-color:#afc2e0; }
+  /* ชิปเป็นปุ่มจริง (อัปเดต 2.5) — กดด้วยแป้นพิมพ์ได้ (Tab แล้ว Enter/Space) กรอบโฟกัสรอบทั้งชิป
+     ตัวปุ่มไม่มีหน้าตาของตัวเอง หน้าตาทั้งหมดยังอยู่ที่ li (updateProgress/markMissing ใส่คลาสที่ li เหมือนเดิม)
+     ::after ขยายพื้นที่กดให้เต็มชิป */
+  .progress li > button { background:none; border:0; padding:0; margin:0; font:inherit; color:inherit;
+       cursor:pointer; white-space:nowrap; }
+  .progress li > button::after { content:""; position:absolute; inset:-1px; border-radius:99px; }
+  .progress li > button:focus-visible { outline:none; }
+  .progress li > button:focus-visible::after { box-shadow:var(--ring); }
   .progress li.done { color:#1f5a34; background:var(--ok-bg); border-color:#cde8d6; }
   .progress li.missing { color:#8c2f2f; background:#fdf0ef; border-color:#f0b9b3; }
   .progress li.missing::before { border-color:#d0605a; }
@@ -249,6 +259,21 @@
   .primary:hover { filter:brightness(1.08); }
   .primary:active { transform:translateY(1px); }
   .primary:focus-visible { outline:none; box-shadow:var(--ring); }
+  /* พับการ์ดที่กรอกครบแล้ว (อัปเดต 2.5) — ปุ่มที่หัวการ์ดขึ้นเมื่อช่องบังคับในการ์ดผ่านครบ ไม่พับเอง
+     พับแล้วเหลือหัวการ์ด ป้าย "กรอกครบแล้ว" และปุ่ม "แสดง" (กดที่หัวการ์ดก็เปิดได้)
+     !important เพราะกล่องรายชื่อกรรมการตั้ง display ไว้ใน style ของตัวเอง */
+  .fold-ctl { margin-left:auto; flex:none; display:flex; align-items:center; gap:8px; }
+  .fold-done { padding:3px 10px; border-radius:99px; font-size:.8rem; font-weight:600; white-space:nowrap;
+       color:#1f5a34; background:var(--ok-bg); border:1px solid #cde8d6; }
+  .fold-done[hidden], .fold-btn[hidden] { display:none; }
+  .fold-btn { min-height:36px; padding:6px 14px; border-radius:99px; font-size:.8rem; font-weight:600;
+       color:var(--navy); background:#fff; border:1px solid var(--line-ctl); cursor:pointer; white-space:nowrap;
+       transition:background .15s, border-color .15s; }
+  .fold-btn:hover { background:var(--navy-soft); border-color:#afc2e0; }
+  .fold-btn:focus-visible { outline:none; box-shadow:var(--ring); }
+  .panel.folded > :not(.panel-head) { display:none !important; }
+  .panel.folded .panel-head { margin-bottom:0; cursor:pointer; align-items:center; }
+  .panel.folded .panel-head .hint { display:none; }
   .final-notes { font-size:.82rem; color:var(--ink-2); line-height:1.6; padding:16px 20px;
        background:#f7f9fd; box-shadow:none; }
   .final-notes p { margin:0 0 8px; }
@@ -273,6 +298,7 @@
   @media (max-width:860px) {
     .progress li { font-size:0; padding:0; width:14px; height:14px; border:0; background:none; }
     .progress li::before { left:0; }
+    .progress li > button::after { inset:-6px -3px; }
     .progress { flex:none; gap:6px; }
     .action-card { gap:12px; }
     .primary { flex:1; }
@@ -292,7 +318,7 @@
     .dg-head { display:none; }
     .dg-row { margin-top:10px; }
     .dg-cell { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-    .dg-lang { display:block; flex:none; width:26px; font-size:.72rem; font-weight:700; color:var(--ink-3); }
+    .dg-lang { display:block; flex:none; width:26px; font-size:.75rem; font-weight:700; color:var(--ink-3); }
     .dg-cell input { flex:1 1 0; min-width:0; }
     .abbr-hint { flex:0 0 calc(100% - 34px); margin:0 0 0 34px; }
   }
@@ -482,9 +508,9 @@
       <div class="panel-head"><span class="step" aria-hidden="true">3</span>
         <div><h2>ชื่อเรื่อง (ตาม บฑ.1)</h2></div></div>
       <label for="title-en" style="margin-top:0">ชื่อเรื่องภาษาอังกฤษ</label>
-      <textarea name="title_en" id="title-en" rows="2" placeholder="THESIS TITLE ..." required></textarea>
+      <textarea name="title_en" id="title-en" rows="2" placeholder="เช่น THESIS TITLE ..." required></textarea>
       <label for="title-th">ชื่อเรื่องภาษาไทย <span class="tag">จำเป็นสำหรับหลักสูตรไทย</span></label>
-      <textarea name="title_th" id="title-th" rows="2" placeholder="หัวข้อภาษาไทย ..."></textarea>
+      <textarea name="title_th" id="title-th" rows="2" placeholder="เช่น หัวข้อภาษาไทย ..."></textarea>
     </section>
 
     <section class="panel" id="sec-student">
@@ -492,9 +518,9 @@
         <div><h2>นักศึกษาและปริญญา</h2>
           <p class="hint">ช่องที่ระบบเติมจาก eThesis (สีเขียว) แก้ไขได้ทุกช่อง กรุณาตรวจทานก่อนตรวจเล่ม</p></div></div>
       <div class="grid-3">
-        <div><label for="student-id">รหัสนักศึกษา</label><input name="student_id" id="student-id" placeholder="6xxxxxx" required></div>
-        <div><label for="student-name">ชื่อ-นามสกุล (อังกฤษ)</label><input name="student_name" id="student-name" placeholder="FIRSTNAME LASTNAME" required></div>
-        <div><label for="student-name-th">ชื่อ-นามสกุล (ไทย) <span class="tag">หลักสูตรไทย</span></label><input name="student_name_th" id="student-name-th" placeholder="ชื่อ นามสกุล (ต่างชาติใช้ชื่ออังกฤษ)"></div>
+        <div><label for="student-id">รหัสนักศึกษา</label><input name="student_id" id="student-id" placeholder="เช่น 6xxxxxx" required></div>
+        <div><label for="student-name">ชื่อ-นามสกุล (อังกฤษ)</label><input name="student_name" id="student-name" placeholder="เช่น FIRSTNAME LASTNAME" required></div>
+        <div><label for="student-name-th">ชื่อ-นามสกุล (ไทย) <span class="tag">หลักสูตรไทย</span></label><input name="student_name_th" id="student-name-th" placeholder="เช่น ชื่อ นามสกุล (ต่างชาติใช้ชื่ออังกฤษ)"></div>
       </div>
 
       <div class="degree-block">
@@ -503,21 +529,21 @@
         <div class="degree-grid" role="group" aria-label="ชื่อปริญญาตามตำแหน่งที่ใช้ตรวจ">
           <div class="dg-head">ตำแหน่ง</div><div class="dg-head">อังกฤษ</div><div class="dg-head">ไทย</div>
           <div class="dg-row">หน้าปก<small>ต้นฉบับจาก eThesis</small></div>
-          <label class="dg-cell"><span class="dg-lang">EN</span><input name="degree_cover_en" id="degree-cover-en" aria-label="ชื่อปริญญาหน้าปก (อังกฤษ)" placeholder="MASTER OF ENGINEERING (CIVIL ENGINEERING)"></label>
-          <label class="dg-cell"><span class="dg-lang">TH</span><input name="degree_cover_th" id="degree-cover-th" aria-label="ชื่อปริญญาหน้าปก (ไทย)" placeholder="วิศวกรรมศาสตรมหาบัณฑิต (วิศวกรรมอุตสาหการสมาร์ต)"></label>
+          <label class="dg-cell"><span class="dg-lang">EN</span><input name="degree_cover_en" id="degree-cover-en" aria-label="ชื่อปริญญาหน้าปก (อังกฤษ)" placeholder="เช่น MASTER OF ENGINEERING (CIVIL ENGINEERING)"></label>
+          <label class="dg-cell"><span class="dg-lang">TH</span><input name="degree_cover_th" id="degree-cover-th" aria-label="ชื่อปริญญาหน้าปก (ไทย)" placeholder="เช่น วิศวกรรมศาสตรมหาบัณฑิต (วิศวกรรมอุตสาหการสมาร์ต)"></label>
           <div class="dg-row">หน้าลงนาม<small>อังกฤษ Sentence case · ไทยคงเดิม</small></div>
-          <label class="dg-cell"><span class="dg-lang">EN</span><input name="degree_sig_en" id="degree-sig-en" aria-label="ชื่อปริญญาหน้าลงนาม (อังกฤษ)" placeholder="Master of Engineering (Civil Engineering)"></label>
-          <label class="dg-cell"><span class="dg-lang">TH</span><input name="degree_sig_th" id="degree-sig-th" aria-label="ชื่อปริญญาหน้าลงนาม (ไทย)" placeholder="วิศวกรรมศาสตรมหาบัณฑิต (วิศวกรรมอุตสาหการสมาร์ต)"></label>
+          <label class="dg-cell"><span class="dg-lang">EN</span><input name="degree_sig_en" id="degree-sig-en" aria-label="ชื่อปริญญาหน้าลงนาม (อังกฤษ)" placeholder="เช่น Master of Engineering (Civil Engineering)"></label>
+          <label class="dg-cell"><span class="dg-lang">TH</span><input name="degree_sig_th" id="degree-sig-th" aria-label="ชื่อปริญญาหน้าลงนาม (ไทย)" placeholder="เช่น วิศวกรรมศาสตรมหาบัณฑิต (วิศวกรรมอุตสาหการสมาร์ต)"></label>
           <div class="dg-row">บทคัดย่อ<small>แบบย่อ</small></div>
-          <label class="dg-cell"><span class="dg-lang">EN</span><input name="degree_abbr_en" id="degree-abbr-en" aria-label="ชื่อปริญญาแบบย่อในบทคัดย่อ (อังกฤษ)" aria-describedby="degree-abbr-en-hint" placeholder="M.Eng. (CIVIL ENGINEERING)"><small class="abbr-hint" id="degree-abbr-en-hint" hidden>ระบบไม่มีตัวย่อของปริญญานี้ กรุณากรอกตัวย่อตามหลักสูตร</small></label>
-          <label class="dg-cell"><span class="dg-lang">TH</span><input name="degree_abbr_th" id="degree-abbr-th" aria-label="ชื่อปริญญาแบบย่อในบทคัดย่อ (ไทย)" aria-describedby="degree-abbr-th-hint" placeholder="วศ.ม. (วิศวกรรมอุตสาหการสมาร์ต)"><small class="abbr-hint" id="degree-abbr-th-hint" hidden>ระบบไม่มีตัวย่อของปริญญานี้ กรุณากรอกตัวย่อตามหลักสูตร</small></label>
+          <label class="dg-cell"><span class="dg-lang">EN</span><input name="degree_abbr_en" id="degree-abbr-en" aria-label="ชื่อปริญญาแบบย่อในบทคัดย่อ (อังกฤษ)" aria-describedby="degree-abbr-en-hint" placeholder="เช่น M.Eng. (CIVIL ENGINEERING)"><small class="abbr-hint" id="degree-abbr-en-hint" hidden>ระบบไม่มีตัวย่อของปริญญานี้ กรุณากรอกตัวย่อตามหลักสูตร</small></label>
+          <label class="dg-cell"><span class="dg-lang">TH</span><input name="degree_abbr_th" id="degree-abbr-th" aria-label="ชื่อปริญญาแบบย่อในบทคัดย่อ (ไทย)" aria-describedby="degree-abbr-th-hint" placeholder="เช่น วศ.ม. (วิศวกรรมอุตสาหการสมาร์ต)"><small class="abbr-hint" id="degree-abbr-th-hint" hidden>ระบบไม่มีตัวย่อของปริญญานี้ กรุณากรอกตัวย่อตามหลักสูตร</small></label>
         </div>
       </div>
 
       <div class="degree-block">
         <div class="grid-2">
-          <div><label for="exam-date">วันที่สอบผ่าน</label><input name="exam_date" id="exam-date" placeholder="29 June 2026 / 29 มิถุนายน 2569" required></div>
-          <div><label for="cover-year">ปีบนหน้าปก</label><input name="year" id="cover-year" placeholder="2026 / 2569" required></div>
+          <div><label for="exam-date">วันที่สอบผ่าน</label><input name="exam_date" id="exam-date" placeholder="เช่น 29 June 2026 / 29 มิถุนายน 2569" required></div>
+          <div><label for="cover-year">ปีบนหน้าปก</label><input name="year" id="cover-year" placeholder="เช่น 2026 / 2569" required></div>
         </div>
       </div>
 
@@ -550,11 +576,11 @@
     <div class="action-card">
       <div class="side-title">ความพร้อมก่อนตรวจ <span id="progress-count">0/5</span></div>
       <ol class="progress" id="progress">
-        <li data-sec="sec-files">รูปเล่มอิเล็กทรอนิกส์</li>
-        <li data-sec="sec-type">โหมดการตรวจ</li>
-        <li data-sec="sec-title">ชื่อเรื่อง</li>
-        <li data-sec="sec-student">นักศึกษาและปริญญา</li>
-        <li data-sec="sec-dates">วันดำเนินการ</li>
+        <li data-sec="sec-files"><button type="button">รูปเล่มอิเล็กทรอนิกส์</button></li>
+        <li data-sec="sec-type"><button type="button">โหมดการตรวจ</button></li>
+        <li data-sec="sec-title"><button type="button">ชื่อเรื่อง</button></li>
+        <li data-sec="sec-student"><button type="button">นักศึกษาและปริญญา</button></li>
+        <li data-sec="sec-dates"><button type="button">วันดำเนินการ</button></li>
       </ol>
       <button type="submit" class="primary">🔍 ตรวจเล่ม</button>
     </div>
@@ -652,6 +678,8 @@ function clearImportedFields() {
   examDateVariants = null;
   updateAbbrHints();
   updateDocTypeNote();
+  // ช่องที่เพิ่งล้างว่างลง — การ์ดที่พับไว้และมีช่องบังคับที่ล้างไปจะเปิดเอง (อัปเดต 2.5) ให้เห็นค่าใหม่ที่นำเข้า
+  syncFolds();
 }
 
 // ชื่อปริญญาที่ระบบไม่มีตัวย่อ (อัปเดต 1.8.2 เจ้าของสั่ง 28 ต.ค. 2569 "เจ้าหน้าที่จะ input เข้าไปให้ ให้ระบบอ่านค่า
@@ -747,6 +775,7 @@ function applyParsed(parsed) {
   const abbrTh = document.querySelector('[name="degree_abbr_th"]');
   if (abbrTh) abbrTh.dispatchEvent(new Event('change', {bubbles:true}));
   updateDocTypeNote();
+  syncFolds();
   return filled;
 }
 
@@ -905,6 +934,8 @@ function updateConditionalRequirements() {
   // มีชื่อปริญญาภาษาไหน ตัวย่อภาษานั้นก็ต้องกรอก (อัปเดต 1.8.2 — ระบบไม่มีตัวย่อ ช่องจึงว่างหลังนำเข้า)
   document.querySelector('[name="degree_abbr_en"]').required = true;
   document.querySelector('[name="degree_abbr_th"]').required = requiresThai || hasDegreeName('th');
+  // ช่องที่เพิ่งกลายเป็นช่องบังคับ (เช่น เปลี่ยนเป็นหลักสูตรไทย ชื่อเรื่องภาษาไทยต้องกรอก) อยู่ในการ์ดที่พับไว้ = เปิดการ์ดนั้น
+  syncFolds();
 }
 
 document.getElementById('program-language').addEventListener('change', updateConditionalRequirements);
@@ -968,6 +999,7 @@ function applyRestore(r) {
   setStatus('ok', 'ถอยกลับมาแก้ไขแล้ว — ข้อมูลที่กรอกและไฟล์ที่อัปโหลดไว้ยังอยู่ครบ เปลี่ยนเฉพาะไฟล์หรือช่องที่ผิด แล้วกดตรวจเล่มอีกครั้ง');
 }
 function resetCheckForm() {
+  unfoldAll();     // เข้าหน้าใหม่/ถอยกลับมาแก้ไข = การ์ดเปิดทุกใบ (อัปเดต 2.5)
   ['ethesis-pdf', 'book-pdf', 'turnitin-pdf'].forEach(function(id){ setKeptFile(id, null); });
   document.getElementById('restore-token').value = '';
   document.getElementById('form-state').value = '';
@@ -1068,6 +1100,7 @@ function updateProgress() {
   });
   const count = document.getElementById('progress-count');
   if (count) count.textContent = done + '/' + items.length;
+  syncFolds();
 }
 ['input', 'change'].forEach(function(ev){
   document.getElementById('f').addEventListener(ev, updateProgress);
@@ -1101,12 +1134,14 @@ function markMissing(fields, jump) {
   msg.hidden = false;
   if (jump) {
     const first = fields[0];
+    openFoldFor(first);
     const target = first.type === 'file' ? first.closest('.drop') : first;
     target.scrollIntoView({behavior: 'smooth', block: 'center'});
     if (first.type !== 'file') first.focus({preventScroll: true});
   }
 }
 function readyToCheck() {
+  syncFolds();
   const fields = missingFields();
   markMissing(fields, true);
   return fields.length === 0;
@@ -1115,6 +1150,7 @@ function readyToCheck() {
 let invalidBatch = null;
 document.getElementById('f').addEventListener('invalid', function(e){
   e.preventDefault();
+  openFoldFor(e.target);
   if (invalidBatch) return;
   invalidBatch = setTimeout(function(){ invalidBatch = null; readyToCheck(); }, 0);
 }, true);
@@ -1279,12 +1315,107 @@ showDateEchoes();
   else window.addEventListener('resize', update);
 })();
 
-// กดชิปแล้วเลื่อนไปที่ขั้นนั้น
-document.querySelectorAll('#progress li').forEach(function(li){
-  li.addEventListener('click', function(){
-    const sec = document.getElementById(li.dataset.sec);
-    if (sec) sec.scrollIntoView({behavior: 'smooth', block: 'start'});
+// ---- พับการ์ดที่กรอกครบแล้ว (อัปเดต 2.5 หัวหน้าทีมสั่ง) ----
+// การ์ดที่ช่องบังคับผ่านครบทุกช่อง (การ์ดขั้นที่ 1 นับบล็อกวันดำเนินการที่ซ้อนอยู่ข้างในด้วย) พับได้จากปุ่มที่หัวการ์ด
+// ไม่พับเองเด็ดขาด · พับแล้วเหลือหัวการ์ด ป้าย "กรอกครบแล้ว" และปุ่ม "แสดง"
+// ห้ามซ่อนช่องบังคับที่ยังไม่ผ่าน — ช่องในการ์ดที่พับไว้กลับมาขาด/ผิดเมื่อไหร่ การ์ดนั้นเปิดเองทันที (syncFolds) ซึ่งถูกเรียกจาก
+//   updateProgress (ทุกครั้งที่พิมพ์/เลือก/วางไฟล์) · updateConditionalRequirements (เปลี่ยนหลักสูตร) ·
+//   clearImportedFields + applyParsed (นำเข้า eThesis/MIS) · readyToCheck + ตัวดัก invalid (กดตรวจเล่ม) ·
+//   resetCheckForm (เข้าหน้า/ถอยกลับมาแก้ไข อัปเดต 1.13 = เปิดทุกใบ)
+// ฟังก์ชันชุดนี้อ่าน DOM อย่างเดียว ไม่ใช้ตัวแปร const/let ระดับนอก เพราะ updateConditionalRequirements() ถูกเรียกตั้งแต่ต้นสคริปต์
+function foldCards() {
+  return Array.from(document.querySelectorAll('section.panel[id]'));
+}
+function foldComplete(card) {
+  const fields = Array.from(card.querySelectorAll('input[required], select[required], textarea[required], input[data-kept]'));
+  return fields.length > 0 && fields.every(function(f){ return f.dataset.kept === '1' || f.validity.valid; });
+}
+function setFolded(card, folded) {
+  card.classList.toggle('folded', folded);
+  const btn = card.querySelector('.fold-btn');
+  if (btn) {
+    const word = folded ? 'แสดง' : 'พับเก็บ';
+    btn.textContent = word;
+    btn.setAttribute('aria-expanded', folded ? 'false' : 'true');
+    btn.setAttribute('aria-label', word + ' ขั้น ' + (btn.dataset.title || ''));
+  }
+  const done = card.querySelector('.fold-done');
+  if (done) done.hidden = !folded;
+}
+function syncFolds() {
+  foldCards().forEach(function(card){
+    const complete = foldComplete(card);
+    if (!complete && card.classList.contains('folded')) setFolded(card, false);
+    const btn = card.querySelector('.fold-btn');
+    if (btn) btn.hidden = !complete;
   });
+}
+function unfoldAll() {
+  foldCards().forEach(function(card){
+    if (card.classList.contains('folded')) setFolded(card, false);
+  });
+}
+function openFoldFor(field) {
+  const card = field && field.closest ? field.closest('section.panel.folded') : null;
+  if (card) setFolded(card, false);
+}
+function toggleFold(card) {
+  if (card.classList.contains('folded')) setFolded(card, false);
+  else if (foldComplete(card)) setFolded(card, true);
+  syncFolds();
+}
+function setupFolds() {
+  foldCards().forEach(function(card){
+    const head = card.querySelector('.panel-head');
+    if (!head || head.querySelector('.fold-btn')) return;
+    const done = document.createElement('span');
+    done.className = 'fold-done';
+    done.textContent = '✓ กรอกครบแล้ว';
+    done.hidden = true;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'fold-btn';
+    btn.dataset.title = (head.querySelector('h2') || {}).textContent || '';
+    btn.hidden = true;
+    btn.addEventListener('click', function(){ toggleFold(card); });
+    head.addEventListener('click', function(e){
+      if (card.classList.contains('folded') && !btn.contains(e.target)) setFolded(card, false);
+    });
+    const ctl = document.createElement('div');
+    ctl.className = 'fold-ctl';
+    ctl.appendChild(done);
+    ctl.appendChild(btn);
+    head.appendChild(ctl);
+    setFolded(card, false);
+  });
+  syncFolds();
+}
+setupFolds();
+
+// ---- ชิปความพร้อม (อัปเดต 2.5) — เป็นปุ่มจริง กดหรือ Enter/Space แล้วไปที่ช่องแรกที่ยังขาดของขั้นนั้นและโฟกัสให้ ----
+// ช่องไฟล์เลื่อนไปที่กล่องลากวาง แล้วโฟกัสช่องไฟล์ที่ซ่อนอยู่ (กรอบโฟกัสขึ้นที่กล่อง · Enter/Space เปิดหน้าต่างเลือกไฟล์)
+// ขั้นที่ครบแล้วเลื่อนไปที่ขั้นนั้นเหมือนเดิม — การ์ดที่พับไว้คงพับ เลื่อนไปที่หัวการ์ด (บล็อกวันดำเนินการในการ์ดขั้นที่ 1 ที่พับอยู่ก็เช่นกัน)
+// ลำดับ "ช่องแรก" = ลำดับบนหน้า และนับเฉพาะช่องของขั้นนั้นเอง (stepFields — วันดำเนินการไม่ปนกับไฟล์)
+function firstMissingInStep(sec) {
+  return stepFields(sec).filter(function(f){ return f.dataset.kept !== '1' && !f.validity.valid; })[0] || null;
+}
+function goToStep(li) {
+  const sec = document.getElementById(li.dataset.sec);
+  if (!sec) return null;
+  const first = firstMissingInStep(sec);
+  if (!first) {
+    const shown = sec.closest('section.panel.folded') || sec;
+    shown.scrollIntoView({behavior: 'smooth', block: 'start'});
+    return shown;
+  }
+  openFoldFor(first);
+  const target = first.type === 'file' ? (first.closest('.drop') || first) : first;
+  target.scrollIntoView({behavior: 'smooth', block: 'center'});
+  first.focus({preventScroll: true});
+  return first;
+}
+document.querySelectorAll('#progress li').forEach(function(li){
+  li.addEventListener('click', function(){ goToStep(li); });
 });
 </script>
 <script>

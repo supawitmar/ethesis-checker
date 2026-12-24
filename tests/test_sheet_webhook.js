@@ -29,8 +29,9 @@ function fakeSheet(headers, rows) {
   const wrote = {};
   const clipped = {};
   const heights = [];
+  const formats = {};
   return {
-    grid, wrote, clipped, heights,
+    grid, wrote, clipped, heights, formats,
     getName: () => 'กย69',
     // ของจริงมีสองเมธอด — setRowHeight ไม่ได้ปิด "ปรับสูงอัตโนมัติตามเนื้อหา"
     // ตัวจำลองจึงแยกจดว่าเรียกตัวไหน เพื่อตรึงว่าโค้ดใช้ตัวที่บังคับได้จริง
@@ -50,11 +51,16 @@ function fakeSheet(headers, rows) {
         setWrapStrategy: (how) => {
           clipped[headers[col - 1] || ('คอลัมน์ ' + col)] = how;
         },
+        setNumberFormat: (fmt) => {
+          if (sheetNoFormat) throw new Error('setNumberFormat ใช้ไม่ได้');
+          formats[headers[col - 1] || ('คอลัมน์ ' + col)] = fmt;
+        },
       };
     },
   };
 }
 
+let sheetNoFormat = false;
 let tzSeen = [];
 let parseTz = [];
 let noParseDate = false;
@@ -370,6 +376,46 @@ check('บอกชื่อช่องที่แท็บนี้ไม่�
     check('asText_ กันสูตร ' + text, ctx.asText_(text), "'" + text);
   });
   check('asText_ ข้อความธรรมดาไม่แตะ', ctx.asText_('กรุณาแก้ไข\n1. หน้า 1'), 'กรุณาแก้ไข\n1. หน้า 1');
+}
+
+// ---- ช่อง "รุ่นระบบ" (อัปเดต 2.5) — เลขรุ่นต้องลงเป็นข้อความ 2.10 ห้ามกลายเป็น 2.1 ----
+{
+  const HEADERS_REL = HEADERS_NEW.concat(['รุ่นระบบ']);
+  const relRow = (id, queue) => rowFor(id, queue).concat(['']);
+  let s = fakeSheet(HEADERS_REL, [relRow('6736605 NSCN/M', '20/9/2026')]);
+  let o = run(s, Object.assign({}, SAVE, { app_release: '2.10' }));
+  check('มีหัวรุ่นระบบ บันทึกสำเร็จ', o.ok, true);
+  check('รุ่นระบบเขียนเป็นข้อความ 2.10', s.wrote['รุ่นระบบ'], '2.10');
+  check('รุ่นระบบเป็นชนิดข้อความ ไม่ใช่ตัวเลข', typeof s.wrote['รุ่นระบบ'], 'string');
+  check('ตั้งรูปแบบช่องเป็นข้อความก่อนเขียน', s.formats['รุ่นระบบ'], '@');
+  check('มีหัวรุ่นระบบ ไม่มีช่องตกหล่น', (o.missing || []).length, 0);
+  check('หน้าสถานะบอกว่ามีช่องรุ่นระบบ', runGet(s).release_column, true);
+
+  sheetNoFormat = true;
+  s = fakeSheet(HEADERS_REL, [relRow('6736605 NSCN/M', '20/9/2026')]);
+  o = run(s, Object.assign({}, SAVE, { app_release: '2.10' }));
+  sheetNoFormat = false;
+  check('ตั้งรูปแบบไม่ได้ ใช้ \' นำหน้าให้ชีทเก็บเป็นข้อความ', s.wrote['รุ่นระบบ'], "'2.10");
+  check('ตั้งรูปแบบไม่ได้ก็ยังบันทึกสำเร็จ', o.ok, true);
+
+  // แท็บที่ยังไม่ได้เพิ่มหัว "รุ่นระบบ" — ข้ามช่องนี้ บอกใน missing ส่วนอื่นบันทึกครบ
+  s = fakeSheet(HEADERS_NEW, [rowFor('6736605 NSCN/M', '20/9/2026')]);
+  o = run(s, Object.assign({}, SAVE, { app_release: '2.5' }));
+  check('ไม่มีหัวรุ่นระบบ ยังบันทึกสำเร็จ', o.ok, true);
+  check('ไม่มีหัวรุ่นระบบ บอกใน missing', (o.missing || []).join(','), 'รุ่นระบบ');
+  check('ไม่มีหัวรุ่นระบบ ผลการพิจารณายังลง', s.wrote['ผลการพิจารณา'], 'ส่งกลับแก้ไข');
+  check('ไม่มีหัวรุ่นระบบ ช่องติ๊กยังลง', s.wrote.ToC, true);
+  check('ไม่มีหัวรุ่นระบบ ไม่ไปเขียนช่องอื่นแทน', Object.values(s.wrote).indexOf('2.5'), -1);
+  check('หน้าสถานะบอกว่ายังไม่มีช่องรุ่นระบบ', runGet(s).release_column, false);
+
+  // ระบบรุ่นเก่า (ไม่ส่ง app_release) + สคริปต์ใหม่ — บันทึกได้เหมือนเดิม ไม่แตะช่องรุ่นระบบ ไม่ฟ้องว่าขาด
+  s = fakeSheet(HEADERS_REL, [relRow('6736605 NSCN/M', '20/9/2026')]);
+  o = run(s, SAVE);
+  check('ระบบเก่า + สคริปต์ใหม่ บันทึกสำเร็จ', o.ok, true);
+  check('ระบบเก่าไม่ส่งรุ่น = ไม่แตะช่องรุ่นระบบ', 'รุ่นระบบ' in s.wrote, false);
+  check('ระบบเก่าไม่ส่งรุ่น = ไม่ฟ้องว่าขาด', (o.missing || []).length, 0);
+  s = fakeSheet(HEADERS_NEW, [rowFor('6736605 NSCN/M', '20/9/2026')]);
+  check('ระบบเก่า + แท็บไม่มีหัวรุ่นระบบ ไม่ฟ้อง', (run(s, SAVE).missing || []).length, 0);
 }
 
 if (failures) {

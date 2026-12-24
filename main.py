@@ -6,6 +6,7 @@ Run:  ดับเบิลคลิก เปิดระบบตรวจเ�
 """
 import atexit
 import json
+import logging
 import platform
 import subprocess
 import sys
@@ -89,6 +90,21 @@ STATIC_DIR = BASE / "static"
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 templates = Jinja2Templates(directory=BASE / "templates")
+
+
+class QuietFontBBoxWarning(logging.Filter):
+    """ปิดคำเตือนของ pdfminer ข้อเดียว: "Could not get FontBBox from font descriptor…" (อัปเดต 2.5)
+
+    pdfminer 20260107 (มากับ pdfplumber 0.11.11 รุ่น 2.4.3) เตือนทุกครั้งที่ฟอนต์ในเล่มไม่มีกรอบตัวอักษรที่อ่านได้
+    บางเล่มขึ้นหลายร้อยบรรทัดจน log ของเซิร์ฟเวอร์อ่านไม่ออก · ผลตรวจไม่เปลี่ยน (เทียบ 101 เล่ม รุ่น 2.4.3)
+    ปิดเฉพาะข้อความนี้ คำเตือนอื่นของ pdfminer ยังขึ้นตามเดิม
+    """
+    def filter(self, record):
+        return not str(record.msg).startswith("Could not get FontBBox from font descriptor")
+
+
+logging.getLogger("pdfminer.pdffont").addFilter(QuietFontBBoxWarning())
+
 
 # เวอร์ชันของโค้ดที่ระบบกำลังรันอยู่ — โชว์ท้ายหน้าอัปโหลด/หน้ารายงานและใน /health เพื่อให้
 # เห็นเองว่าระบบจริงตรงกับ commit ล่าสุดที่ push หรือยัง (2 ต.ค. 2569 รายงานบนระบบจริงยังเป็น
@@ -983,21 +999,34 @@ def _rules_admin_view(request):
     return view
 
 
+def admin_attempt(password, now=None):
+    """(ถูกไหม, วินาทีที่ต้องรอ) — แนวเดียวกับ login_attempt (อัปเดต 2.5)
+
+    เดิมดู "ต้องรอไหม" แล้วหน่วง 0.5 วินาทีก่อนนับ คำขอที่ยิงพร้อมกันจึงผ่านด่านรอไปได้ทั้งหมดก่อนตัวแรกจะนับ
+    ตอนนี้ดูการรอ + เทียบรหัส + นับ ในล็อกเดียวไม่มี await คั่น · ระหว่างรอไม่เทียบรหัสเลยแม้รหัสถูก · เวลารอเท่าเดิม
+    """
+    now = time.time() if now is None else now
+    with _ADMIN_LOCK:
+        wait = _ADMIN_FAILS["until"] - now
+        if wait > 0:
+            return False, int(wait) + 1
+        if rule_overrides.password_matches(password):
+            _ADMIN_FAILS.update(count=0, until=0.0)
+            return True, 0
+        _ADMIN_FAILS["count"] += 1
+        if _ADMIN_FAILS["count"] >= 3:
+            _ADMIN_FAILS["until"] = now + min(900, 30 * 2 ** (_ADMIN_FAILS["count"] - 3))
+        return False, 0
+
+
 async def _check_admin_password(password):
     """None = รหัสถูก · ไม่งั้นคำตอบที่ส่งกลับ (ผิด / ต้องรอ) — ใช้ทั้งเปิดโหมดแก้และนำเข้าไฟล์"""
-    with _ADMIN_LOCK:
-        wait = _ADMIN_FAILS["until"] - time.time()
-    if wait > 0:
-        return _admin_error(f"ใส่รหัสผิดหลายครั้ง กรุณารอ {int(wait) + 1} วินาที", 429)
-    if not rule_overrides.password_matches(password):
+    ok, wait = admin_attempt(password)
+    if wait:
+        return _admin_error(f"ใส่รหัสผิดหลายครั้ง กรุณารอ {wait} วินาที", 429)
+    if not ok:
         await asyncio.sleep(0.5)
-        with _ADMIN_LOCK:
-            _ADMIN_FAILS["count"] += 1
-            if _ADMIN_FAILS["count"] >= 3:
-                _ADMIN_FAILS["until"] = time.time() + min(900, 30 * 2 ** (_ADMIN_FAILS["count"] - 3))
         return _admin_error("รหัสผู้ดูแลไม่ถูกต้อง", 401)
-    with _ADMIN_LOCK:
-        _ADMIN_FAILS.update(count=0, until=0.0)
     return None
 
 
@@ -1840,6 +1869,9 @@ async def save_to_sheet(job_id: str, request: Request):
             # ภาษาเดียวกับที่หน้ารายงานเปิดอยู่ (เจ้าหน้าที่คัดลอกฉบับนั้นส่งนักศึกษา)
             "details": _sheet_details(row["details"], payload),
             "overwrite": bool(payload.get("overwrite")),
+            # รุ่นระบบที่บันทึกแถวนี้ (อัปเดต 2.5 เจ้าของเลือก 24 ธ.ค. 2569 = คอลัมน์ "รุ่นระบบ" ท้ายตาราง)
+            # ไม่มีเลขรุ่น (ติดตั้งแบบไม่มีแท็ก) ใช้เลข commit แทน · สคริปต์ในชีทรุ่นเก่าไม่รู้จักคีย์นี้ = ข้ามไปเอง
+            "app_release": APP_RELEASE or APP_VERSION,
         })
     except Exception as err:                      # noqa: BLE001 — ต้องไม่ล้มทั้งหน้า
         message, code = _sheet_failure(err)
