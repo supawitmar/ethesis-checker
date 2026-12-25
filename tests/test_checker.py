@@ -3865,6 +3865,21 @@ class AbstractHeadingsWrittenInEnglishAreRecognised(unittest.TestCase):
                              "ความเป็นมาและความสำคัญของการศึกษา"])
         self.assertEqual(checker_module.front_section_kind(page)[0], "abstract_th")
 
+    def test_the_english_abstract_page_is_found(self):
+        """หัวข้อบนหน้าเขียน ABSTRACT (ENGLISH) แบบเดียวกับในสารบัญของ template (อัปเดต 2.5.1)
+
+        เล่มจริง (25 ธ.ค. 2569) โดนแดง "ไม่พบบทคัดย่อภาษาอังกฤษ" และกิตติกรรมประกาศถูกนับรวมหน้าบทคัดย่อเป็น 3 หน้า
+        """
+        for heading in ("ABSTRACT (ENGLISH)", "ABSTRACT IN ENGLISH", "Abstract (English)", "ABSTRACT (ENGLISH) iv"):
+            page = NEWLINE.join(["iv", "A SAMPLE TITLE FOR TESTING ONLY", "JOHN SAMPLE 1234567 TEST/M", "M.P.H.",
+                                 heading, "This study looks at made-up data."])
+            self.assertEqual(checker_module.front_section_kind(page)[0], "abstract_en", heading)
+
+    def test_a_body_line_or_a_contents_page_is_not_the_english_abstract(self):
+        for page in (["iv", "ABSTRACT ENGLISH POEMS IN CLASS", "text"], ["ABSTRACT (ENGLISH) VERSUS THAI STYLE", "text"],
+                     ["vi", "TABLE OF CONTENTS", "ABSTRACT (ENGLISH) ........ iv", "LIST OF TABLES ........ x"]):
+            self.assertNotEqual(checker_module.front_section_kind(NEWLINE.join(page))[0], "abstract_en", page)
+
     def test_other_english_headings_are_not_swept_in(self):
         """ต้องแคบ ห้ามลากหัวข้ออื่นที่มีคำว่า ABSTRACT เข้ามาด้วย"""
         for line in ("ABSTRACT REASONING IN CHILDREN", "LIST OF ABSTRACTS"):

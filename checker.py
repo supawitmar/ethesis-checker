@@ -13252,7 +13252,8 @@ def front_section_kind(page_text):
         al = alt[j]
         if N_ABSTRACT_TH in (nl, al) or any(x in N_ABSTRACT_TH_EN for x in (nl, al)):
             return "abstract_th", soft(tls[j])
-        if 'ABSTRACT' in (nl, al) or any(re.match(r'^ABSTRACT\(', x) for x in (nl, al)):
+        # norm() ตัดวงเล็บทิ้งแล้ว "ABSTRACT (ENGLISH)" จึงเป็น ABSTRACTENGLISH — เดิมเทียบกับ "ABSTRACT(" ไม่มีวันตรง (2.5.1)
+        if 'ABSTRACT' in (nl, al) or any(x in N_ABSTRACT_EN_EN for x in (nl, al)):
             return "abstract_en", soft(tls[j])
         if nl in N_ACK or al in N_ACK:
             return "ack", soft(tls[j])
