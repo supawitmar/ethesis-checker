@@ -1122,6 +1122,22 @@ var TR = [
   [/^หน้าลงนาม 2 เป็นหน้าของคณะกรรมการสอบ หัวข้อต้องเป็น ("[^"]*")$/g,
    'Signature page 2 is the examination committee page; the heading must be $1'],
   [/^แก้หัวข้อบนหน้านี้เป็น ("[^"]*")$/g, 'Change the heading on this page to $1'],
+  // อัปเดต 2.6: หัวข้อ "Committees" บนหน้าลงนามเล่มอังกฤษ (FRONT.COMMITTEE_HEADING_PLURAL เหลือง ข้อเดียวต่อเล่ม)
+  [/^หัวข้อรายชื่อกรรมการเขียนว่า ("[^"]*") และ ("[^"]*")$/g, 'The committee list headings read $1 and $2'],
+  [/^ต้องใช้ "Committee" ไม่มี s$/g, 'Use "Committee", without the s'],
+  [/^แก้ "Committees" เป็น "Committee"$/g, 'Change "Committees" to "Committee"'],
+  [/^หน้าลงนาม 1 และ 2 \(หน้า ([^\s,()]+), ([^\s,()]+)\)$/g, 'Signature pages 1 and 2 (pages $1, $2)'],
+  [/^หน้าลงนาม 1 และ 2 \((.+)\)$/g, 'Signature pages 1 and 2 ($1)'],
+  // อัปเดต 2.6: บรรทัดประเภทเล่ม/"entitled" เหนือชื่อเรื่องบนหน้าลงนาม (FRONT.SIGNATURE_TYPE_LINES แดง)
+  [/^ไม่มีข้อความ ("[^"]*") และ ("[^"]*") เหนือชื่อเรื่อง \(พบอยู่ท้ายหน้า (\S+)\)$/g, 'The lines $1 and $2 are missing above the title (found at the end of page $3)'],
+  [/^ไม่มีข้อความ ("[^"]*") เหนือชื่อเรื่อง \(พบอยู่ท้ายหน้า (\S+)\)$/g, 'The line $1 is missing above the title (found at the end of page $2)'],
+  [/^ไม่มีข้อความ ("[^"]*") และ ("[^"]*") เหนือชื่อเรื่อง$/g, 'The lines $1 and $2 are missing above the title'],
+  [/^ไม่มีข้อความ ("[^"]*") เหนือชื่อเรื่อง$/g, 'The line $1 is missing above the title'],
+  [/^ต้องอยู่บรรทัดบนสุดของหน้านี้ ตาม template$/g, 'Must be at the top of this page, as in the template'],
+  [/^ย้าย ("[^"]*") และ ("[^"]*") จากท้ายหน้า (\S+) ขึ้นมาไว้เหนือชื่อเรื่องของหน้านี้$/g, 'Move $1 and $2 from the end of page $3 up to above the title on this page'],
+  [/^ย้าย ("[^"]*") จากท้ายหน้า (\S+) ขึ้นมาไว้เหนือชื่อเรื่องของหน้านี้$/g, 'Move $1 from the end of page $2 up to above the title on this page'],
+  [/^พิมพ์ ("[^"]*") และ ("[^"]*") ไว้เหนือชื่อเรื่องของหน้านี้ ตาม template$/g, 'Type $1 and $2 above the title on this page, as in the template'],
+  [/^พิมพ์ ("[^"]*") ไว้เหนือชื่อเรื่องของหน้านี้ ตาม template$/g, 'Type $1 above the title on this page, as in the template'],
   // อัปเดต 1.21: สารบัญเขียนเลขบทแยกบรรทัดกับชื่อบท (FRONT.TOC_CHAPTER_LINES)
   [/^สารบัญ \((.+)\): (บทที่ \d+(?:, บทที่ \d+)*)$/g, 'Table of contents ($1): $2'],
   [/^(บทที่ \d+), (บทที่ \d+(?:, บทที่ \d+)*)$/g, '$1, $2'],
@@ -1167,6 +1183,9 @@ var TR = [
   [/^หัวข้อหน้านี้ต้องเป็น ("[^"]*") ตาม template$/g, 'The heading on this page must read $1, as in the template'],
   [/^แก้หัวข้อเป็น ("[^"]*")$/g, 'Change the heading to $1'],
   [/^หัวข้อหน้านี้เขียนว่า ("[^"]*") (ต่างที่ .+)$/g, 'The heading on this page reads $1; $2'],
+  // อัปเดต 2.6: หัวข้อส่วนที่ใกล้ชื่อตาม template (SECTION.HEADING_NEAR) — หัวข้อไทยที่มีคำเกินมา ต้องเป็นกฎเต็มประโยค
+  // ไม่งั้นกฎเศษคำแปลคำในเครื่องหมายคำพูด ("บทคัดย่อภาษาไทย" กลายเป็น "Thai abstract")
+  [/^หัวข้อหน้านี้เขียนว่า ("[^"]*") มี ("[^"]*") เกินมา$/g, 'The heading on this page reads $1; there is an extra $2'],
   [/หัวข้อหน้านี้เขียนว่า ("[^"]*")/g, 'The heading on this page reads $1'],
   [/^เติมคำว่า "ปริญญา" หน้าชื่อปริญญา$/g, 'Add the word "ปริญญา" (degree) before the degree name'],
   [/^ไม่มีคำว่า "ปริญญา" นำหน้า: (.+)$/g, 'No word "ปริญญา" (degree) before the degree name: $1'],

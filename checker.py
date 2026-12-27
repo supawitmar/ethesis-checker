@@ -78,6 +78,11 @@ TOC_CHAPTER_LINES_ZONE = rule_zone("FRONT.TOC_CHAPTER_LINES", "ORANGE")
 HEADING_NEW_PAGE_ZONE = rule_zone("FRONT.HEADING_NEW_PAGE", "ORANGE")
 # อัปเดต 1.21.1 (เจ้าของ 2 ธ.ค. 2569): หัวข้อส่วนนำ/ส่วนท้ายในสารบัญสะกดผิด = ส้มรอยืนยัน ทุกกรณี (เดิมแดง FRONT.TOC_CONTENT)
 TOC_HEADING_SPELLING_ZONE = rule_zone("FRONT.TOC_HEADING_SPELLING", "ORANGE")
+# อัปเดต 2.6 (เจ้าของอนุมัติ 27 ธ.ค. 2569): หัวข้อส่วนที่ใกล้ชื่อตาม template = ส้มรอยืนยัน แทนแดง "ไม่พบ…" (find_near_headings)
+SECTION_HEADING_NEAR_ZONE = rule_zone("SECTION.HEADING_NEAR", "ORANGE")
+# อัปเดต 2.6 (เจ้าของ 27 ธ.ค. 2569): หน้าลงนามไม่มีบรรทัดประเภทเล่ม/"entitled" เหนือชื่อเรื่อง = แดง · หัวข้อ "Committees" = เหลือง
+SIGNATURE_TYPE_LINES_ZONE = rule_zone("FRONT.SIGNATURE_TYPE_LINES", "RED")
+COMMITTEE_HEADING_PLURAL_ZONE = rule_zone("FRONT.COMMITTEE_HEADING_PLURAL", "YELLOW")
 # ชื่อบทในสารบัญกับในเนื้อหาไม่ตรงกัน: โหมด free = ส้มรอยืนยัน ให้เจ้าหน้าที่ดูด้วยตา · strict = แดง (กฎ FRONT.TOC)
 TOC_TITLE_FREE_ZONE = "ORANGE"
 CHAPTER_NEW_PAGE_ZONE = rule_zone("BODY.CHAPTER_NEW_PAGE", "RED")
@@ -4278,10 +4283,11 @@ def exam_page_advisory_heading(page_text):
 
 
 def _report_exam_page_advisory_heading(rep, sig_pages, pages, page_ref, doc_type):
-    """หน้าลงนาม 2 (ยึดลำดับหน้า) ที่เป็นหน้ากรรมการสอบจริงแต่หัวข้อพิมพ์ "คณะกรรมการที่ปรึกษา…" = แดง เฉพาะเล่มไทย
+    """หน้าลงนาม 2 (ยึดลำดับหน้า) ที่เป็นหน้ากรรมการสอบจริงแต่หัวข้อพิมพ์ "คณะกรรมการที่ปรึกษา…" = แดง
 
     อัปเดต 1.21.3 (เจ้าของ 2 ธ.ค. 2569 "ก. แดง ตามร่าง") — เล่มจริงคัดหัวข้อหน้า ก มาไว้หน้า ข · ประเภทเล่มตามข้อมูลอนุมัติ
-    (ไม่รู้ = ส่วนท้ายของหัวข้อที่พิมพ์) · หัวข้อไทยมีแต่ในเล่มไทย เล่มอังกฤษจึงไม่เข้ากฎนี้
+    (ไม่รู้ = ส่วนท้ายของหัวข้อที่พิมพ์) · เล่มอังกฤษ ("… Advisory Committees" บนหน้ากรรมการสอบ) ตรวจด้วยกฎเดียวกัน
+    ตั้งแต่อัปเดต 2.6 (_report_exam_page_advisory_heading_en)
     """
     for idx in sig_pages[:2]:
         if signature_page_committee(sig_pages, idx) != "exam" or not 0 <= idx < len(pages):
@@ -4295,6 +4301,184 @@ def _report_exam_page_advisory_heading(rep, sig_pages, pages, page_ref, doc_type
                 f'หัวข้อรายชื่อกรรมการเขียนว่า "{printed}"',
                 f'หน้าลงนาม 2 เป็นหน้าของคณะกรรมการสอบ หัวข้อต้องเป็น "{want}"',
                 f'แก้หัวข้อบนหน้านี้เป็น "{want}"', "FRONT.COMMITTEE")
+    # เล่มอังกฤษ (อัปเดต 2.6) — ฟังก์ชันของตัวเอง รหัสกรณีของข้อไทยข้างบนจึงไม่เลื่อน · ขั้นที่ 1 ได้ข้อนี้ด้วย (_signature_box_checks)
+    _report_exam_page_advisory_heading_en(rep, sig_pages, pages, page_ref, doc_type)
+
+# ---------- หน้าลงนามเล่มอังกฤษ (อัปเดต 2.6 เจ้าของอนุมัติ 27 ธ.ค. 2569 "แดง รวมใน 2.6") ----------
+# template อังกฤษทั้ง 12 ไฟล์: หน้าลงนาม 1 "<ประเภท> Advisory Committees" · หน้าลงนาม 2 "<ประเภท> Examination Committees"
+# ชื่อที่ให้แก้เป็นเอกพจน์ "Committee" ตามที่เจ้าของเลือก ("ต้องไม่มี s เป็น Committee") ต่างจาก template ที่พิมพ์พหูพจน์
+_DOC_TYPE_TEMPLATE_EN = {"THESIS": "Thesis", "THEMATIC PAPER": "Thematic paper",
+                         "INDEPENDENT STUDY": "Independent study", "DISSERTATION": "Dissertation"}
+_COMMITTEE_HEADING_EN = re.compile(
+    r"^\s*(THESIS|THEMATIC\s+PAPER|INDEPENDENT\s+STUDY|DISSERTATION)\s+(ADVISORY|EXAMINATION)\s+(COMMITTEES?)\s*$", re.I)
+# ป้ายบทบาทบนหน้ากรรมการสอบ — ต้องเป็นบรรทัดทั้งบรรทัด ("Chair" อยู่ในชื่อคนได้ เช่น Chairat · ในกิตติกรรมประกาศ "the chair of …")
+_EXAM_CHAIR_EN = {"CHAIR", "CHAIRPERSON", "CHAIRMAN"}
+_ADVISOR_ROLE_EN = {"MAJORADVISOR"}
+
+
+def _doc_type_template_en(printed_type):
+    """ชื่อประเภทแบบที่ template หน้าลงนามพิมพ์ ("Thematic paper") จากคำที่เล่มพิมพ์"""
+    key = re.sub(r"\s+", " ", soft(printed_type or "")).strip().upper()
+    return _DOC_TYPE_TEMPLATE_EN.get(key, soft(printed_type or "").strip())
+
+
+def exam_page_advisory_heading_en(page_text):
+    """หัวข้อ "<ประเภท> Advisory Committee(s)" บนหน้ากรรมการสอบจริงของเล่มอังกฤษ — '' ถ้าไม่ใช่กรณีนี้ (อัปเดต 2.6)
+
+    หน้ากรรมการสอบจริง = มีบรรทัดป้ายบทบาท "Chair" และไม่มีบรรทัด "Major Advisor" · หน้าที่สลับกันทั้งหน้า
+    (หน้าที่ปรึกษาจริง มี Major Advisor ไม่มี Chair) ไม่ใช่กรณีนี้ — ยังเป็นรายการม่วง "อาจสลับหน้ากัน" แบบเดิม
+    """
+    lines = (page_text or "").splitlines()
+    keys = {norm(line) for line in lines}
+    if not keys & _EXAM_CHAIR_EN or keys & _ADVISOR_ROLE_EN:
+        return ""
+    for line in lines:
+        match = _COMMITTEE_HEADING_EN.match(line)
+        if match and match.group(2).upper() == "ADVISORY":
+            return soft(line).strip()
+    return ""
+
+
+def _report_exam_page_advisory_heading_en(rep, sig_pages, pages, page_ref, doc_type):
+    """หน้าลงนาม 2 ของเล่มอังกฤษที่เป็นหน้ากรรมการสอบจริงแต่หัวข้อพิมพ์ "… Advisory Committee(s)" = แดง (อัปเดต 2.6)
+
+    กฎเดียวกับเล่มไทย (_report_exam_page_advisory_heading 1.21.3) สี รหัสกฎ และถ้อยคำเดียวกัน · ประเภทเล่มตามข้อมูลอนุมัติ
+    (ไม่รู้ = คำที่พิมพ์ในหัวข้อ) · ชื่อที่ให้แก้เป็นเอกพจน์ "Examination Committee" ตามเจ้าของ
+    """
+    for idx in sig_pages[:2]:
+        if signature_page_committee(sig_pages, idx) != "exam" or not 0 <= idx < len(pages):
+            continue
+        printed = exam_page_advisory_heading_en(pages[idx])
+        if not printed:
+            continue
+        kind_name = _DOC_TYPE_TEMPLATE_EN.get(doc_type or "") or _doc_type_template_en(
+            _COMMITTEE_HEADING_EN.match(printed).group(1))
+        want = f"{kind_name} Examination Committee"
+        rep.add("RED", "front_matter", f"{signature_page_position(sig_pages, idx)} ({page_ref(idx)})",
+                f'หัวข้อรายชื่อกรรมการเขียนว่า "{printed}"',
+                f'หน้าลงนาม 2 เป็นหน้าของคณะกรรมการสอบ หัวข้อต้องเป็น "{want}"',
+                f'แก้หัวข้อบนหน้านี้เป็น "{want}"', "FRONT.COMMITTEE")
+
+
+def _signature_pages_location(sig_pages, idxs, page_ref):
+    """ตำแหน่งของข้อที่เกิดบนหน้าลงนามหลายหน้า — "หน้าลงนาม 1 และ 2 (หน้า i, ii)" · หน้าเดียว = "หน้าลงนาม 1 (หน้า i)" """
+    if len(idxs) == 1:
+        return f"{signature_page_position(sig_pages, idxs[0])} ({page_ref(idxs[0])})"
+    numbers = [signature_page_position(sig_pages, i).split()[-1] for i in idxs]
+    refs = [page_ref(i) for i in idxs]
+    if all(r.startswith("หน้า ") for r in refs):
+        refs = ["หน้า " + ", ".join(r[len("หน้า "):] for r in refs)]
+    return f"หน้าลงนาม {' และ '.join(numbers)} ({', '.join(refs)})"
+
+
+def _report_committee_heading_plural(rep, sig_pages, pages, page_ref, skip=()):
+    """หัวข้อคณะกรรมการบนหน้าลงนามเล่มอังกฤษพิมพ์ "Committees" = เหลือง ข้อเดียวต่อเล่ม (อัปเดต 2.6 เจ้าของ "แจ้งเป็นสีเหลือง")
+
+    template ทางการทั้ง 12 ไฟล์พิมพ์พหูพจน์ แต่เจ้าของเลือกเอกพจน์ — อย่าแก้กลับ · หน้าลงนาม 2 ที่กฎหัวข้อหน้ากรรมการสอบ
+    (_report_exam_page_advisory_heading_en) แจ้งอยู่แล้วไม่นับซ้ำ (ข้อนั้นบอกหัวข้อที่ถูกทั้งบรรทัด) · skip = หน้าที่อ่านข้อความเชื่อไม่ได้
+    """
+    hits = []
+    for idx in sig_pages[:2]:
+        if idx in skip or not 0 <= idx < len(pages) or _has_read_defect(pages[idx]):
+            continue
+        if signature_page_committee(sig_pages, idx) == "exam" and exam_page_advisory_heading_en(pages[idx]):
+            continue
+        for line in pages[idx].splitlines():
+            match = _COMMITTEE_HEADING_EN.match(line)
+            if match and match.group(3).upper() == "COMMITTEES":
+                hits.append((idx, soft(line).strip()))
+                break
+    if not hits:
+        return
+    found = "หัวข้อรายชื่อกรรมการเขียนว่า " + " และ ".join(f'"{printed}"' for _idx, printed in hits)
+    rep.add(COMMITTEE_HEADING_PLURAL_ZONE, "front_matter",
+            _signature_pages_location(sig_pages, [idx for idx, _printed in hits], page_ref), found,
+            'ต้องใช้ "Committee" ไม่มี s', 'แก้ "Committees" เป็น "Committee"', "FRONT.COMMITTEE_HEADING_PLURAL")
+
+
+# ---------- บรรทัดประเภทเล่มเหนือชื่อเรื่องบนหน้าลงนาม (อัปเดต 2.6 เจ้าของอนุมัติ 27 ธ.ค. 2569) ----------
+# template ทั้ง 18 ไฟล์ส่วนนำ: หน้าลงนามทั้งสองหน้าขึ้นด้วยสองบรรทัดเหนือชื่อเรื่อง — "Thesis/Thematic paper/Independent study" +
+# "entitled" · ไทย "วิทยานิพนธ์/สารนิพนธ์/การค้นคว้าอิสระ" + "เรื่อง" · เล่มจริงที่สองบรรทัดนี้เลื่อนไปอยู่ท้ายหน้าก่อน
+_SIG_TYPE_NEAR = 0.7            # บรรทัดสั้นที่ใกล้คำประเภท/entitled เท่านี้ = สะกดผิด (ไม่มีกฎรองรับ) — นับว่ามี ไม่ฟ้อง
+_SIG_TYPE_SHORT = 24
+
+
+def _sig_type_line_kinds(key):
+    """บรรทัดนี้เป็นบรรทัดไหนเหนือชื่อเรื่อง → {"type", "entitled"} (บรรทัดรวม "Thesis entitled" ได้ทั้งสอง) · สะกดผิดนับด้วย"""
+    kinds = set()
+    if key in _SIG_DOC_TYPES:
+        kinds.add("type")
+    if key in _SIG_ENTITLED:
+        kinds.add("entitled")
+    if any(key == t + e for t in _SIG_DOC_TYPES for e in _SIG_ENTITLED):
+        kinds |= {"type", "entitled"}
+    if not kinds and 0 < len(key) <= _SIG_TYPE_SHORT:
+        ratio = lambda words: max(difflib.SequenceMatcher(None, key, w, autojunk=False).ratio() for w in words)
+        if ratio(_SIG_DOC_TYPES) >= _SIG_TYPE_NEAR:
+            kinds.add("type")
+        if ratio(_SIG_ENTITLED) >= _SIG_TYPE_NEAR:
+            kinds.add("entitled")
+    return kinds
+
+
+def signature_type_lines_missing(page_text):
+    """บรรทัดเหนือชื่อเรื่องที่หน้าลงนามนี้ไม่มี → (["type"] / ["entitled"] / ทั้งสอง, เล่มไทยไหม) หรือ None = ไม่ฟ้อง
+
+    ดูทุกบรรทัดก่อนประโยครับรอง ("was submitted…"/"ได้รับการพิจารณา…") — บรรทัดเลขหน้า/หัวกระดาษด้านบนจึงไม่ทำให้พลาด ·
+    ไม่มีประโยครับรอง หรือไม่มีชื่อเรื่องก่อนประโยค = อ่านโครงหน้าไม่ได้ ไม่ฟ้อง · บรรทัดที่พิมพ์ประเภทผิด (FORM.DOC_TYPE แจ้ง)
+    หรือสะกดผิด นับว่ามีบรรทัดนั้น
+    """
+    keys = [norm(line) for line in (page_text or "").splitlines() if line.strip()]
+    sub = next((i for i, k in enumerate(keys) if k.startswith(_SIG_SUBMITTED)), None)
+    if sub is None:
+        return None
+    above = [k for k in keys[:sub] if not _SIG_LABEL_LINE.match(k)]
+    present = set().union(*(_sig_type_line_kinds(k) for k in above)) if above else set()
+    title = [k for k in above if not _sig_type_line_kinds(k)]
+    missing = [kind for kind in ("type", "entitled") if kind not in present]
+    if not missing or not title:
+        return None
+    return missing, keys[sub].startswith(norm("ได้รับการพิจารณา"))
+
+
+# บรรทัดเลขหน้าบนหน้าลงนาม (หลัง norm: i/ii → I/II · ก/ข · เลขอารบิก) — ไม่นับเป็นชื่อเรื่อง
+_SIG_LABEL_LINE = re.compile(r"^(?:[IVX]{1,6}|[ก-ฮ]|\d{1,3})$")
+
+
+def _report_signature_type_lines(rep, sig_pages, pages, page_ref, doc_type, skip=()):
+    """หน้าลงนามที่ไม่มีบรรทัดประเภทเล่ม / "entitled" เหนือชื่อเรื่อง = แดง (อัปเดต 2.6 เจ้าของอนุมัติ 27 ธ.ค. 2569)
+
+    ทั้งสองหน้า ทั้งเล่มไทยและอังกฤษ · บรรทัดที่เลื่อนไปอยู่ท้ายหน้าลงนามก่อนหน้า บอกในวงเล็บ ไม่แจ้งเป็นอีกข้อ ·
+    ไม่รู้ประเภทเล่ม (ไม่มีข้อมูลอนุมัติ และไม่มีคำประเภทบนหน้า) แล้วขาดบรรทัดประเภท = ไม่ฟ้อง · skip = หน้าที่อ่านข้อความเชื่อไม่ได้
+    """
+    for k, idx in enumerate(sig_pages[:2]):
+        if idx in skip or not 0 <= idx < len(pages) or _has_read_defect(pages[idx]):
+            continue
+        hit = signature_type_lines_missing(pages[idx])
+        if not hit:
+            continue
+        missing, thai = hit
+        printed = [t for t, _word in doc_types_printed(pages[idx])]
+        kind = doc_type or (printed[0] if printed else "")
+        if "type" in missing and kind not in DOC_TYPE_NAME_TH:
+            continue
+        words = {"type": (DOC_TYPE_NAME_TH if thai else _DOC_TYPE_TEMPLATE_EN).get(kind, ""),
+                 "entitled": "เรื่อง" if thai else "entitled"}
+        names = " และ ".join(f'"{words[m]}"' for m in missing)
+        moved = False
+        if k == 1 and 0 <= sig_pages[0] < len(pages):
+            # บรรทัดที่ตกไปท้ายหน้าลงนาม 1 (3 บรรทัดสุดท้าย) ต้องเป็นคำเดียวกันทุกตัว — ท้ายหน้าพิมพ์ประเภทอื่น = ไม่บอกวงเล็บ
+            # (คำว่า "ย้าย … จากท้ายหน้า i" จะไม่จริง) · ประเภทผิดบนหน้า i นั้น FORM.DOC_TYPE แจ้งอยู่แล้ว
+            # หน้า i ไม่มีเลขหน้าพิมพ์ ("หน้าไม่ระบุเลข …") = ไม่บอกวงเล็บ ใช้วิธีแก้แบบ "พิมพ์ …"
+            tail = [norm(line) for line in pages[sig_pages[0]].splitlines() if line.strip()][-3:]
+            moved = page_ref(sig_pages[0]).startswith("หน้า ") and all(norm(words[m]) in tail for m in missing)
+        # page_ref(...) อยู่ในข้อความตรง ๆ — หน้ากฎอ่านช่องนี้เป็น "หน้า" แสดงแบบมีวงเล็บได้
+        found = f"ไม่มีข้อความ {names} เหนือชื่อเรื่อง" + (f" (พบอยู่ท้าย{page_ref(sig_pages[0])})" if moved else "")
+        fix = (f"ย้าย {names} จากท้าย{page_ref(sig_pages[0])} ขึ้นมาไว้เหนือชื่อเรื่องของหน้านี้" if moved
+               else f"พิมพ์ {names} ไว้เหนือชื่อเรื่องของหน้านี้ ตาม template")
+        rep.add(SIGNATURE_TYPE_LINES_ZONE, "front_matter",
+                f"{signature_page_position(sig_pages, idx)} ({page_ref(idx)})", found,
+                "ต้องอยู่บรรทัดบนสุดของหน้านี้ ตาม template", fix, "FRONT.SIGNATURE_TYPE_LINES")
 
 
 def _check_signature_heads_without_committees(rep, sig_pages, pages, pdf_path, page_ref, unit=""):
@@ -11339,13 +11523,15 @@ def add_front_bold(rep, loc, parts):
 
 
 def _report_front_bold(rep, pdf_path, pages, page_ref, cover_idx, sig_pages, abstract_pages,
-                       ack_pages, toc_pages, list_pages, stranded=None):
+                       ack_pages, toc_pages, list_pages, stranded=None, printed_headings=None):
     """ตัวหนาส่วนนำ หน้าปก → สารบัญ — ส้ม `FORMAT.FRONT_BOLD` หน้าละข้อ (อัปเดต 1.22 เจ้าของ 2 ธ.ค. 2569)
 
     เจ้าของ: *"เขียนแจ้งให้กระชับและมองเป็นหน้าๆ มากกว่าแจ้งเป็นจุดๆ เช่น หน้าปก ทั้งหน้าไม่เป็นตัวหนา"*
     abstract_pages = [(ชื่อบทคัดย่อ, ดัชนีหน้า)] รวมหน้าต่อ · ไฟล์ที่ไม่มีฟอนต์ชื่อบอกว่าหนาเลยในหน้าส่วนนำ (ตัวหนาเทียม
     หรือชื่อฟอนต์ไม่มีความหมาย) ไม่ฟันธง — ไม่แจ้งข้อนี้ (ข้อสารบัญ FORMAT.BOLD แจ้ง "ตรวจด้วยตา" อยู่แล้ว)
     stranded = {ดัชนีหน้า: หัวข้อที่ค้างท้ายหน้านั้น} (อัปเดต 1.26) — บรรทัดนั้นเป็นของหน้าถัดไป ไม่นับเป็นตัวหนาของหน้านี้
+    printed_headings = {ดัชนีหน้า: บรรทัดหัวข้อที่เล่มพิมพ์จริง} ของหน้าที่หัวข้อใกล้ชื่อตาม template (อัปเดต 2.6) — ข้อความหน้านั้นใน pages
+    ถูกเขียนเป็นชื่อตาม template แล้ว แต่บรรทัดใน PDF ยังเป็นคำที่พิมพ์ จึงหาบรรทัดหัวข้อด้วยคำที่พิมพ์
     ดูทั้งเล่ม ไม่ใช่ทีละหน้า: หน้าปกที่ไม่มีตัวหนาเลยมีฟอนต์ธรรมดาอย่างเดียวเสมอ ถ้าดูทีละหน้าจะไม่เคยแจ้งหน้าปก
     """
     checks = []                                  # (ดัชนีหน้า, ชนิด, ตำแหน่ง, ข้อมูลเสริม)
@@ -11357,12 +11543,15 @@ def _report_front_bold(rep, pdf_path, pages, page_ref, cover_idx, sig_pages, abs
         checks.append((cover_idx, "cover", "หน้าปก", None))
     for k, idx in enumerate(sig_pages):
         checks.append((idx, "signature", f"หน้าลงนาม {k + 1} ({page_ref(idx)})", None))
+    printed_headings = printed_headings or {}
     for idx in ack_pages[:1]:
-        checks.append((idx, "heading", f"กิตติกรรมประกาศ ({page_ref(idx)})", front_section_kind(pages[idx])[1]))
+        checks.append((idx, "heading", f"กิตติกรรมประกาศ ({page_ref(idx)})",
+                       printed_headings.get(idx) or front_section_kind(pages[idx])[1]))
     for label, idx in abstract_pages:
         checks.append((idx, "abstract", f"{label} ({page_ref(idx)})", None))
     for idx in toc_pages[:1]:
-        checks.append((idx, "heading", f"สารบัญ ({page_ref(idx)})", front_section_kind(pages[idx])[1]))
+        checks.append((idx, "heading", f"สารบัญ ({page_ref(idx)})",
+                       printed_headings.get(idx) or front_section_kind(pages[idx])[1]))
     for idx in list_pages:
         heading = front_section_kind(pages[idx])[1]
         if without_continuation(heading) != heading:
@@ -13272,6 +13461,291 @@ def front_section_kind(page_text):
     return "", ""
 
 
+# ---------- หัวข้อส่วนที่ใกล้ชื่อตาม template (อัปเดต 2.6 เจ้าของอนุมัติ 27 ธ.ค. 2569 "ทำเป็น 2.6" "ใช้แบบนี้") ----------
+# หัวข้อของส่วนที่เล่มต้องมีซึ่งสะกดต่างจาก template เล็กน้อย ("ACKNOWLEDGMENTS" "TABLE OF CONTENT" "สารบาญ") เดิมหาหน้าไม่เจอ
+# ได้แดง "ไม่พบ…" พร้อมข้อพ่วง (เล่มจริงที่หาบทคัดย่อไม่เจอได้ "กิตติกรรมประกาศมี 3 หน้า" อีกข้อ เพราะกิตติกรรมประกาศยาวไปถึงหน้าถัดไป)
+# ตอนนี้: ส่วนที่กำลังจะถูกแจ้งว่าไม่พบ ค้นหาหน้าเดียวที่หัวข้อใกล้ชื่อตาม template → ส้มข้อเดียว และหน้านั้นนับเป็นส่วนนั้นทุกกฎ
+# (เขียนบรรทัดหัวข้อในข้อความของหน้าเป็นชื่อตาม template ให้ทุกกฎเห็นเหมือนเล่มที่สะกดตรง) · ไม่ใกล้เลย = แดง "ไม่พบ…" เดิม
+# คำพ้องความหมาย (คำขอบคุณ CURRICULUM VITAE INDEX) ไม่ใกล้พอ ยังแดง "ไม่พบ…" (แจ้งเจ้าของแล้ว)
+NEAR_HEADING_TARGETS = {
+    "ack": ("กิตติกรรมประกาศ", "ACKNOWLEDGEMENTS"),
+    "abstract_th": ("บทคัดย่อ", "บทคัดย่อภาษาไทย", "ABSTRACT (THAI)", "ABSTRACT IN THAI"),
+    "abstract_en": ("ABSTRACT", "บทคัดย่อภาษาอังกฤษ", "ABSTRACT (ENGLISH)", "ABSTRACT IN ENGLISH"),
+    "toc": ("สารบัญ", "TABLE OF CONTENTS"),
+    "references": ("รายการอ้างอิง", "บรรณานุกรม", "REFERENCES", "BIBLIOGRAPHY"),
+    "biography": ("ประวัติผู้วิจัย", "ประวัติผู้เขียน", "BIOGRAPHY"),
+}
+_NEAR_KEYS = {kind: tuple(norm(target) for target in targets) for kind, targets in NEAR_HEADING_TARGETS.items()}
+# คะแนนต่ำสุด (นับ 0.8 เอง: "BIOGRAPHIES" ได้ 0.8 พอดี) — เล่มจริง 8 เล่มทั้งเล่ม บรรทัดที่ไม่ใช่หัวข้อได้สูงสุด 0.65 (วัด 27 ธ.ค. 2569)
+NEAR_HEADING_MIN = 0.8
+_NEAR_KEY_MAX = 40              # หัวข้อยาวกว่านี้คือประโยค ไม่ใช่หัวข้อ
+_NEAR_AFFIX_MAX = 16            # ขึ้นต้น/ลงท้ายด้วยชื่อตาม template และยาวกว่าไม่เกินเท่านี้ ("BIOGRAPHY OF AUTHOR" "THAI ABSTRACT")
+# "สารบัญ" + คำต่อท้าย = หัวข้อหน้ารายการ (สารบัญภาพประกอบ สารบัญแผนภูมิ) ไม่ใช่หน้าสารบัญ — ไม่ใช้กติกาขึ้นต้น/ลงท้ายกับคำนี้
+_NEAR_NO_AFFIX = (norm("สารบัญ"),)
+# คำบอกภาษาตัดสินบทคัดย่อก่อนคะแนน — "THAI ABSTRACT" ลงท้ายด้วย ABSTRACT แต่คือบทคัดย่อไทย
+_NEAR_LANGUAGE_WORDS = (("abstract_th", ("THAI", norm("ไทย"))), ("abstract_en", ("ENGLISH", norm("อังกฤษ"))))
+_NEAR_FRONT_KINDS = ("ack", "abstract_th", "abstract_en", "toc")
+# ชื่อส่วนในตำแหน่งของข้อ (ชื่อเดียวกับข้ออื่นของส่วนนั้น — ข้อความสรุปจัดกลุ่มตามชื่อนี้)
+_NEAR_FRONT_NAMES = {"ack": "กิตติกรรมประกาศ", "abstract_th": "บทคัดย่อไทย", "abstract_en": "บทคัดย่ออังกฤษ",
+                     "toc": "สารบัญ"}
+NearHeading = namedtuple("NearHeading", "kind pages line printed canonical")
+
+
+def _near_word_in(key, word):
+    """คำบอกภาษาอยู่ในหัวข้อไหม — ยอมสะกดผิดหนึ่งตัวในคำยาว ("THIA" "ENGLSH") · คำสั้น ("ไทย") ต้องตรง"""
+    if word in key:
+        return True
+    if len(word) < 4:
+        return False
+    return any(difflib.SequenceMatcher(None, key[start:start + size], word, autojunk=False).ratio() >= 0.75
+               for size in (len(word) - 1, len(word), len(word) + 1)
+               for start in range(max(1, len(key) - size + 1)))
+
+
+def near_heading_kind(line):
+    """บรรทัดนี้เป็นหัวข้อที่ใกล้ชื่อตาม template ของส่วนไหน → (ชนิด, คะแนน, ชื่อตาม template ที่ใกล้ที่สุด) หรือ None
+
+    เทียบหลังตัดเลขหน้าท้ายบรรทัดและคำว่า (ต่อ) · คะแนน = SequenceMatcher หรือกติกาขึ้นต้น/ลงท้ายด้วยชื่อตาม template ·
+    บทคัดย่อที่บอกภาษาไว้ (THAI / ENGLISH / ไทย / อังกฤษ) ได้ภาษานั้น บอกทั้งสองภาษา = ตัดสินไม่ได้ ไม่เดา
+    """
+    key = norm(without_continuation(_strip_toc_page_number(line or "")))
+    if not key or len(key) > _NEAR_KEY_MAX:
+        return None
+    best = (0.0, "", "")
+    for kind, targets in _NEAR_KEYS.items():
+        for target in targets:
+            score = difflib.SequenceMatcher(None, key, target, autojunk=False).ratio()
+            if (key != target and target not in _NEAR_NO_AFFIX and (key.startswith(target) or key.endswith(target))
+                    and len(key) - len(target) <= _NEAR_AFFIX_MAX):
+                score = max(score, 0.8 + 0.19 * len(target) / len(key))
+            if score > best[0]:
+                best = (score, kind, target)
+    score, kind, target = best
+    if score < NEAR_HEADING_MIN:
+        return None
+    if kind in ("abstract_th", "abstract_en"):
+        languages = {lang for lang, words in _NEAR_LANGUAGE_WORDS if any(_near_word_in(key, w) for w in words)}
+        if len(languages) > 1:
+            return None
+        kind = languages.pop() if languages else kind
+    return kind, score, target
+
+
+def near_heading_canonical(kind, target, language, printed):
+    """ชื่อหัวข้อตาม template ของส่วนนี้ ตามภาษาของเล่ม (ไม่รู้ภาษาเล่ม = ยึดอักษรของหัวข้อที่พิมพ์ แบบ expected_biography_heading)"""
+    thai = language == "thai" or (language not in ("international", "thai_english")
+                                  and bool(re.search(r"[ก-๙]", printed or "")))
+    if kind == "ack":
+        return "กิตติกรรมประกาศ" if thai else "ACKNOWLEDGEMENTS"
+    if kind == "toc":
+        return "สารบัญ" if thai else TOC_HEADING_CANONICAL
+    if kind == "abstract_th":
+        return "บทคัดย่อ"
+    if kind == "abstract_en":
+        return "ABSTRACT"
+    if kind == "references":
+        one, other = reference_term_choice(language, printed)
+        return other if target in (norm("บรรณานุกรม"), "BIBLIOGRAPHY") else one
+    return expected_biography_heading(language, printed)
+
+
+def _is_reference_heading_line(line):
+    """หัวข้อรายการอ้างอิงแบบที่ run_check นับ (คำเดียวตรง N_REF หรือหลายคำ) หรือชื่ออื่นที่กฎชื่อผิดแจ้งอยู่แล้ว"""
+    nl = norm(line)
+    terms = sum(1 for group in (('REFERENCES', 'REFERENCE'), ('BIBLIOGRAPHY',), (norm('รายการอ้างอิง'),),
+                                (norm('บรรณานุกรม'),)) if any(w in nl for w in group))
+    return bool(terms and (nl in N_REF or terms > 1)) or is_misnamed_reference_heading(line)
+
+
+def near_heading_wanted(ack_pages, abs_th_pages, abs_en_pages, toc_pages, program_language, pages):
+    """ส่วนที่กำลังจะถูกแจ้งว่า "ไม่พบ" — ค้นหัวข้อใกล้เฉพาะส่วนเหล่านี้
+
+    บทคัดย่อ: แจ้งไม่พบเมื่อมีข้อมูลอนุมัติเท่านั้น — นานาชาติต้องมีอังกฤษ · ไทย/ไทย-อังกฤษ ต้องมีทั้งสองภาษา
+    (เล่มนานาชาติจึงไม่ค้นบทคัดย่อไทย) · ส่วนท้าย: ไม่มีบรรทัดหัวข้อตรง (หรือชื่อผิดที่กฎเดิมแจ้ง) ใน 3 บรรทัดต้นหน้าไหนเลย
+    """
+    wanted = set()
+    if not ack_pages:
+        wanted.add("ack")
+    if not toc_pages:
+        wanted.add("toc")
+    if program_language in ("international", "thai", "thai_english") and not abs_en_pages:
+        wanted.add("abstract_en")
+    if program_language in ("thai", "thai_english") and not abs_th_pages:
+        wanted.add("abstract_th")
+    tops = [top_lines(text, 3) for text in pages]
+    if not any(_is_reference_heading_line(line) for lines in tops for line in lines):
+        wanted.add("references")
+    if not any(is_biography_heading(line, pages[i]) for i, lines in enumerate(tops) for line in lines):
+        wanted.add("biography")
+    return wanted
+
+
+def _looks_like_toc_entry(line):
+    """บรรทัดหน้าตาแบบรายการสารบัญ — มีเลขหน้า (หรือช่วงหน้า) ท้ายบรรทัด หรือมีจุดไข่ปลา"""
+    spaced = space_dot_leader(line)
+    return bool(_TOC_ENTRY_TAIL.search(spaced)) or spaced != soft(line).strip()
+
+
+def _best_near_line(lines, kinds=None):
+    """บรรทัดบนสุดของหน้าที่ใกล้หัวข้อ → (คะแนน, ชนิด, ชื่อตาม template, บรรทัด) หรือ None — บรรทัดบนสุดตัดสินแบบ front_section_kind
+
+    บรรทัดที่มีเลขหน้า/จุดไข่ปลาท้ายบรรทัด ("ACKNOWLEDGMENTS iii" — หัวกระดาษติดมากับหัวข้อ ซึ่ง front_section_kind รับเมื่อสะกดตรง)
+    นับได้เฉพาะเมื่อไม่มีบรรทัดอื่นในส่วนบนของหน้าที่หน้าตาเป็นรายการสารบัญ — หน้าสารบัญต่อที่มีรายการน้อย (ไม่ถึง 5 บรรทัด
+    จึงไม่เข้า looks_like_contents_page) มีบรรทัดแบบเดียวกันหลายบรรทัด ไม่ใช่หน้ากิตติกรรมประกาศ (หัวหน้าทีม 28 ธ.ค. 2569) ·
+    kinds = ดูเฉพาะส่วนเหล่านี้ (หน้ารายการสารบัญ: ดูเฉพาะหัวข้อสารบัญ)
+    """
+    entries = [_looks_like_toc_entry(line) for line in lines]
+    for k, line in enumerate(lines):
+        if entries[k] and any(entries[:k] + entries[k + 1:]):
+            continue
+        hit = near_heading_kind(line)
+        if hit and (kinds is None or hit[0] in kinds):
+            return hit[1], hit[0], hit[2], line
+    return None
+
+
+_NEAR_CONTINUED = re.compile(r"[(\[]\s*(?:ต่?อ|cont)", re.I)
+
+
+def _pick_near_page(candidates):
+    """หน้าเดียวของส่วนหนึ่ง จาก [(ดัชนีหน้า, คะแนน, ชื่อตาม template, บรรทัด)] → ([ดัชนีหน้า], ชื่อตาม template, บรรทัด) หรือ None
+
+    คะแนนสูงสุดหน้าเดียว = หน้านั้น · หลายหน้าคะแนนเท่ากันที่หัวข้อเดียวกันและเป็นหน้าติดกัน = หน้าแรกกับหน้าต่อ
+    (TABLE OF CONTENT / TABLE OF CONTENT (CONT.)) · นอกนั้นเลือกไม่ได้ว่าหน้าไหน = ไม่เลือก คงแดง "ไม่พบ" (ทางที่ปลอดภัย)
+    หน้า "(ต่อ)" เป็นหน้าแรกของส่วนไม่ได้ — หน้าแรกสะกดผิดแต่หน้าต่อสะกดถูก คะแนนหน้าต่อสูงกว่า จึงเลือกจากหน้าที่ไม่ใช่หน้าต่อก่อน
+    """
+    starts = [c for c in candidates if not _NEAR_CONTINUED.search(c[3])]
+    if not starts:
+        return None
+    top = max(score for _i, score, _t, _l in starts)
+    first_at = min(c[0] for c in starts if c[1] == top)
+    best = [c for c in candidates if c[1] == top and c[0] >= first_at]
+    first = best[0]
+    key = norm(without_continuation(_strip_toc_page_number(first[3])))
+    for k, (idx, _score, _target, line) in enumerate(best):
+        if idx != first[0] + k or norm(without_continuation(_strip_toc_page_number(line))) != key:
+            return None
+    return [c[0] for c in best], first[2], first[3]
+
+
+def _rewrite_near_line(page_text, line, canonical, whole):
+    """ข้อความหน้าที่เปลี่ยนบรรทัดหัวข้อเป็นชื่อตาม template — whole=False เปลี่ยนเฉพาะตัวหัวข้อ (เก็บเลขหน้า/(ต่อ) ไว้)"""
+    rows = page_text.split('\n')
+    for k, row in enumerate(rows):
+        if row.strip() == line:
+            core = soft(without_continuation(_strip_toc_page_number(line)))   # เก็บเลขหน้าท้ายบรรทัดไว้เหมือนเล่มที่สะกดตรง
+            if whole or not core or core not in row:
+                rows[k] = canonical
+            else:
+                rows[k] = row.replace(core, canonical, 1)
+            return '\n'.join(rows)
+    return page_text
+
+
+def _near_counts_as(kind, page_text):
+    """หน้าที่เขียนหัวข้อใหม่แล้ว กฎเดิมนับเป็นส่วนนี้จริงไหม (ตัวหาหน้าเดียวกับ run_check)"""
+    if kind in _NEAR_FRONT_KINDS:
+        return front_section_kind(page_text)[0] == kind
+    tops = top_lines(page_text, 3)
+    if kind == "references":
+        return any(_is_reference_heading_line(line) and not is_misnamed_reference_heading(line) for line in tops)
+    return any(is_biography_heading(line, page_text) for line in tops)
+
+
+def find_near_headings(pages, front_limit, wanted, language="", cover_idx=None):
+    """หัวข้อที่ใกล้ชื่อตาม template ของส่วนที่กำลังจะถูกแจ้งว่าไม่พบ → [NearHeading] และเขียนบรรทัดหัวข้อใน pages ใหม่
+
+    ส่วนนำ: เฉพาะหน้าก่อนหน้าบทที่ 1 (ภายใน front_limit) ที่ front_section_kind ยังไม่รู้จัก ไม่ใช่หน้าปกหรือหน้ารายการสารบัญ ·
+    12 บรรทัดต้นหน้า (เท่ากับ front_section_kind) · ส่วนท้าย: หลังหน้าแรกของบทสุดท้าย ไม่ใช่หน้าหัวข้อภาคผนวก · 3 บรรทัดต้นหน้า
+    (เท่ากับลูปส่วนท้ายของ run_check) · รายการอ้างอิงต้องอยู่ก่อนภาคผนวกและประวัติ (แบบกฎชื่อผิด _report_misnamed_references)
+    แต่ละหน้าเป็นได้ส่วนเดียว (ส่วนที่ใกล้ที่สุดของหน้า แม้ส่วนนั้นจะไม่ได้ค้น) · ส่วนที่ไม่ได้อยู่ใน wanted ไม่ค้นเลย
+    """
+    found = []
+    front = [kind for kind in _NEAR_FRONT_KINDS if kind in wanted]
+    if front:
+        first = first_chapter_page(pages, FRONT_SCAN_MAX)
+        stop = min(front_limit, first) if first is not None else min(front_limit, len(pages))
+        hits = {}
+        for i in range(stop):
+            if i == cover_idx or front_section_kind(pages[i])[0]:
+                continue
+            # หน้ารายการสารบัญ: บรรทัดรายการ ("ACKNOWLEDGMENTS iii") ไม่ใช่หัวข้อของหน้า — ดูได้เฉพาะหัวข้อสารบัญ (แบบ front_section_kind)
+            hit = _best_near_line(top_lines(pages[i], 12), ("toc",) if looks_like_contents_page(pages[i]) else None)
+            if hit and hit[1] in front:
+                hits.setdefault(hit[1], []).append((i, hit[0], hit[2], hit[3]))
+        found += [(kind,) + picked for kind in front if (picked := _pick_near_page(hits.get(kind, [])))]
+    end = [kind for kind in ("references", "biography") if kind in wanted]
+    if end:
+        tops = [top_lines(text, 3) for text in pages]
+        last = max((i for i, lines in enumerate(tops) if any(_chapter_match(l) is not None for l in lines)), default=None)
+        hits = {}
+        if last is not None:
+            for i in range(last + 1, len(pages)):
+                if any(is_appendix_heading(line) for line in tops[i]):
+                    continue
+                hit = _best_near_line(tops[i])
+                if hit and hit[1] in end:
+                    hits.setdefault(hit[1], []).append((i, hit[0], hit[2], hit[3]))
+        bio = _pick_near_page(hits.get("biography", [])) if "biography" in end else None
+        if bio:
+            found.append(("biography",) + bio)
+        if "references" in end and last is not None:
+            stops = [i for i in range(last + 1, len(pages))
+                     if any(is_appendix_heading(line) or is_biography_heading(line, pages[i]) for line in tops[i])]
+            stop = min(stops + ([bio[0][0]] if bio else []), default=len(pages))
+            ref = _pick_near_page([c for c in hits.get("references", []) if c[0] < stop])
+            if ref:
+                found.append(("references",) + ref)
+    result = []
+    for kind, idxs, target, line in found:
+        printed = soft(without_continuation(_strip_toc_page_number(line)))   # หัวข้อที่พิมพ์ ไม่รวมเลขหน้าท้ายบรรทัด
+        canonical = near_heading_canonical(kind, target, language, printed)
+        first_text = None
+        for whole in (False, True):
+            rewritten = _rewrite_near_line(pages[idxs[0]], line, canonical, whole)
+            if _near_counts_as(kind, rewritten):
+                first_text = rewritten
+                break
+        if first_text is None:
+            continue                     # เขียนใหม่แล้วกฎเดิมยังไม่นับ = ไม่เปลี่ยนอะไร คงแดง "ไม่พบ" เดิม
+        pages[idxs[0]] = first_text
+        kept = [idxs[0]]
+        for idx in idxs[1:]:
+            # หน้าต่อ: เปลี่ยนเฉพาะตัวหัวข้อ ถ้ากฎเดิมไม่นับหน้าต่อแบบนี้ (เช่น "ACKNOWLEDGEMENTS (CONT.)") ก็ปล่อยไว้เหมือนเล่มที่สะกดตรง
+            row = next((l for l in top_lines(pages[idx], 12 if kind in _NEAR_FRONT_KINDS else 3)
+                        if norm(without_continuation(_strip_toc_page_number(l))) == norm(without_continuation(
+                            _strip_toc_page_number(line)))), None)
+            rewritten = _rewrite_near_line(pages[idx], row, canonical, False) if row else pages[idx]
+            if row and _near_counts_as(kind, rewritten):
+                pages[idx] = rewritten
+                kept.append(idx)
+        result.append(NearHeading(kind, tuple(kept), line, printed, canonical))
+    return result
+
+
+def _report_near_headings(rep, near_headings, page_ref):
+    """ส้ม SECTION.HEADING_NEAR ข้อเดียวต่อส่วน (อัปเดต 2.6 เจ้าของอนุมัติ 27 ธ.ค. 2569) — ถ้อยคำแบบหัวข้อ LIST OF … เอกพจน์ (1.25)
+
+    อยู่ในฟังก์ชันของตัวเอง ไม่ใช่ใน run_check — รหัสกรณีของ rep.add เดิมใน run_check (ค่าที่เจ้าหน้าที่แก้ไว้) จึงไม่เลื่อน
+    ส่วนนำกับส่วนท้ายแยกเป็นสองกรณี — หน้ากฎแสดงกฎนี้ทั้งในกลุ่มส่วนนำและส่วนท้ายเล่ม เจ้าหน้าที่ปรับแยกกันได้
+    """
+    for near in near_headings:
+        found = found_with_diff(f'หัวข้อหน้านี้เขียนว่า "{near.printed}"', analyze_diff(near.printed, near.canonical))
+        if near.kind in _NEAR_FRONT_KINDS:
+            rep.add(SECTION_HEADING_NEAR_ZONE, "front_matter",
+                    f"{_NEAR_FRONT_NAMES[near.kind]} ({page_ref(near.pages[0])})", found,
+                    f'หัวข้อหน้านี้ต้องเป็น "{near.canonical}" ตาม template', f'แก้หัวข้อเป็น "{near.canonical}"',
+                    "SECTION.HEADING_NEAR")
+            continue
+        if near.kind == "biography":
+            section = "ประวัติผู้วิจัย"
+        else:
+            section = "บรรณานุกรม" if near.canonical in ("บรรณานุกรม", "BIBLIOGRAPHY") else "รายการอ้างอิง"
+        rep.add(SECTION_HEADING_NEAR_ZONE, "end_matter", f"{section} ({page_ref(near.pages[0])})", found,
+                f'หัวข้อหน้านี้ต้องเป็น "{near.canonical}" ตาม template', f'แก้หัวข้อเป็น "{near.canonical}"',
+                "SECTION.HEADING_NEAR")
+
+
 def signature_preview(pdf_path, limit=20):
     """หน้าลงนามของเล่มแบบเร็ว สำหรับหน้าต่างตรวจหน้าลงนามก่อนตรวจเล่ม (อัปเดต 1.4)
 
@@ -13694,6 +14168,20 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     # บอกสาเหตุจริงเลย และบางข้ออ่านแล้วสับสน เช่นยกชื่อเรื่องมาอ้างว่าเป็นชื่อนักศึกษา
     cover_idx = find_cover_page(pages)
     cover_text = pages[cover_idx] if pages else ""
+    # หัวข้อส่วนที่ใกล้ชื่อตาม template (อัปเดต 2.6 เจ้าของอนุมัติ 27 ธ.ค. 2569) — เฉพาะส่วนที่กำลังจะถูกแจ้งว่าไม่พบ ·
+    # หน้าที่พบนับเป็นส่วนนั้นทุกกฎ (เขียนบรรทัดหัวข้อใน pages ใหม่) แจ้งส้มข้อเดียวหลังข้อหัวข้อสารบัญ (_report_near_headings)
+    near_headings = find_near_headings(
+        pages, front_limit,
+        near_heading_wanted(ack_pages, abs_th_pages, abs_en_pages, toc_pages,
+                            (approved or {}).get("program_language", ""), pages),
+        book_wording_language, cover_idx)
+    _near_lists = {"ack": ack_pages, "abstract_th": abs_th_pages, "abstract_en": abs_en_pages, "toc": toc_pages}
+    for _near in near_headings:
+        if _near.kind in _near_lists:
+            _near_lists[_near.kind][:] = sorted(_near_lists[_near.kind] + list(_near.pages))
+    abs_th_idx = abs_th_pages[0] if abs_th_pages else None
+    abs_en_idx = abs_en_pages[0] if abs_en_pages else None
+    has_th_abs, has_en_abs = abs_th_idx is not None, abs_en_idx is not None
     scanned_sig = scanned_signature_pages(pages, cover_idx, sig_pages, image_pages, full_image_pages)
     # แผ่นสแกนที่ชั้นข้อความ OCR อ่านออกเป็นหน้าลงนาม ไม่ตรวจเป็นหน้าลงนามที่อ่านได้ — แจ้งข้อเดียวว่าเป็นไฟล์สแกน
     # เหมือนแผ่นสแกนอื่น (อัปเดต 1.8.2) ข้อความ OCR เพี้ยนจะฟ้องชื่อ/กรรมการผิดทั้งหน้า
@@ -14235,6 +14723,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 found_with_diff(f'หัวข้อหน้านี้เขียนว่า "{printed_heading}"', analyze_diff(printed_heading, canonical)),
                 f'หัวข้อหน้านี้ต้องเป็น "{canonical}" ตาม template', f'แก้หัวข้อเป็น "{canonical}"',
                 "FRONT.TOC_HEADING_SPELLING")
+    _report_near_headings(rep, near_headings, page_ref)          # อัปเดต 2.6 หัวข้อส่วนที่ใกล้ชื่อตาม template
 
     # หัวข้อระดับหลักในสารบัญต้องเป็นตัวหนา (ไม่บังคับหัวข้อย่อย 1.1, 1.2, ...)
     toc_scan_pages = toc_page_indices
@@ -14761,7 +15250,8 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
         rep, pdf_path, pages, page_ref, cover_idx, sig_pages,
         [(abstract_page_label(ai, abs_en_pages, abs_th_pages), p)
          for ai in abstract_idxs for p in range(ai, min(ai + span_of(ai), n))],
-        ack_pages, toc_pages, list_pages, {held_at: held for held_at, _list_at, held in stranded_headings})
+        ack_pages, toc_pages, list_pages, {held_at: held for held_at, _list_at, held in stranded_headings},
+        {idx: near.line for near in near_headings for idx in near.pages})
 
     # ---------- เทียบข้อมูลอนุมัติ ----------
     _p("เทียบข้อมูลอนุมัติ (ชื่อเรื่อง/ชื่อนักศึกษา)")
@@ -14776,6 +15266,11 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     # (ขั้นที่ 1 แสดงข้อนี้ใต้ช่อง บฑ.2 ด้วย — _signature_box_checks อัปเดต 1.24.1)
     _report_exam_page_advisory_heading(rep, sig_pages, pages, page_ref,
                                        (approved or {}).get("doc_type") or doc_type)
+    # อัปเดต 2.6: บรรทัดประเภทเล่ม/"entitled" เหนือชื่อเรื่องบนหน้าลงนาม (แดง) · หัวข้อ "Committees" (เหลือง ข้อเดียวต่อเล่ม)
+    # ข้ามหน้าที่ฟอนต์ทำข้อความเพี้ยน (หน้าสแกน/OCR ไม่อยู่ใน sig_pages แล้ว — scanned_signature_pages)
+    _report_signature_type_lines(rep, sig_pages, pages, page_ref,
+                                 (approved or {}).get("doc_type") or doc_type, set(font_damaged))
+    _report_committee_heading_plural(rep, sig_pages, pages, page_ref, set(font_damaged))
     # ข้อความประเภทงานบนปกเมื่อไม่มีข้อมูลอนุมัติ (อัปเดต 2.4) — มีข้อมูลอนุมัติ ตรวจตามประเภทที่อนุมัติข้างล่างแทน ไม่แจ้งซ้ำ
     if not approved:
         _report_cover_type_unapproved(rep, cover_text)

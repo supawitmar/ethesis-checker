@@ -422,6 +422,9 @@ RULE_CATALOG = {
             "ข้อที่ติ๊กเป็นจุดที่ต้องแก้ · จำนวนขาดหรือเกินเป็นสีแดงทั้งสองทาง",
             "กติกาปฏิบัติงาน (2 ธ.ค. 2569 อัปเดต 1.21.3 เจ้าของ \"ก. แดง ตามร่าง\"): หน้าลงนาม 2 ที่เป็นหน้ากรรมการสอบ "
             "(มี \"ประธานคณะกรรมการ\"/\"ประธานกรรมการ\") แต่หัวข้อพิมพ์ \"คณะกรรมการที่ปรึกษา…\" = แดง เฉพาะเล่มไทย",
+            "เจ้าของ 27 ธ.ค. 2569 (อัปเดต 2.6 \"แดง รวมใน 2.6\"): กฎเดียวกันกับเล่มอังกฤษ — หน้าลงนาม 2 ที่มีป้าย \"Chair\" "
+            "แต่หัวข้อพิมพ์ \"<ประเภท> Advisory Committee(s)\" = แดง · ชื่อที่ให้แก้เป็น \"<ประเภท> Examination Committee\" "
+            "เอกพจน์ตามเจ้าของ (\"ต้องไม่มี s เป็น Committee\") ต่างจาก template ที่พิมพ์ Committees",
             "เจ้าของ 3 ธ.ค. 2569 (อัปเดต 1.24): \"เงื่อนไขครบไม่ครบ ก็ให้ไปแจ้งในหน้าสรุปผล\" — ระบบเทียบชื่อตรงตัวตามลำดับ "
             "เมื่ออ่านชัดและเป็นอักษรเดียวกัน จำนวนเท่ากันแต่บางลำดับไม่ตรง = ส้ม (เจ้าของเลือก) · จำนวนไม่ตรง = แดงข้อเดิม",
             "เจ้าของ 3 ธ.ค. 2569 (อัปเดต 1.25): \"ถ้าหายไปเลยแบบนี้ แดงไปเลย\" — ช่องลงนามแถวล่าง (คณบดีบัณฑิตวิทยาลัย มุมล่างซ้าย · "
@@ -610,6 +613,66 @@ RULE_CATALOG = {
                        "กติกาปฏิบัติงาน (3 ธ.ค. 2569 อัปเดต 1.25): เจ้าของ \"ทำไมถึงผิด มันมีนะ ในหน้า ix\" — หน้า LIST OF … ที่หัวข้อเป็น"
                        "เอกพจน์ (\"LIST OF ABBREVIATION\") นับเป็นหน้ารายการ และแจ้งหัวข้อสะกดผิดบนหน้านั้น ส้มรอยืนยัน (เจ้าของยืนยันส้ม) "
                        "· เดิมแดง \"สารบัญระบุหัวข้อ ... แต่ไม่พบส่วนดังกล่าวในเล่ม\""),
+    },
+    # อัปเดต 2.6 (เจ้าของอนุมัติ 27 ธ.ค. 2569 "ทำเป็น 2.6" "ใช้แบบนี้")
+    "SECTION.HEADING_NEAR": {
+        "title": "หัวข้อส่วนนำ/ส่วนท้ายที่สะกดใกล้เคียงชื่อตาม template",
+        "title_en": "Front/end-matter headings spelled close to the template name",
+        "checks": (
+            "หน้ากิตติกรรมประกาศ บทคัดย่อภาษาไทย/ภาษาอังกฤษ สารบัญ รายการอ้างอิง/บรรณานุกรม และประวัติผู้วิจัย "
+            "ที่หัวข้อสะกดต่างจากชื่อตาม template เล็กน้อย (เช่น ACKNOWLEDGMENTS, TABLE OF CONTENT, สารบาญ) "
+            "นับเป็นส่วนนั้น และให้เจ้าหน้าที่ยืนยันการแก้หัวข้อ — หัวข้อที่ไม่ใกล้ชื่อตาม template ยังแจ้งว่าไม่พบส่วนนั้น"
+        ),
+        "checks_en": (
+            "Acknowledgements, Thai/English abstract, table of contents, references/bibliography and biography "
+            "pages whose heading is spelled slightly differently from the template name (e.g. ACKNOWLEDGMENTS, "
+            "TABLE OF CONTENT, or a misspelt Thai heading) count as that section; staff to confirm the heading fix. A heading that is "
+            "not close to the template name is still reported as a missing section"
+        ),
+        "basis": "template ส่วนนำและส่วนท้าย + กติกาปฏิบัติงาน (เจ้าของ 27 ธ.ค. 2569)",
+        "failure_zone": "ORANGE",
+        "references": ("กติกาปฏิบัติงาน (27 ธ.ค. 2569 อัปเดต 2.6): เจ้าของอนุมัติ \"ทำเป็น 2.6\" \"ใช้แบบนี้\" — หัวข้อส่วนที่ใกล้"
+                       "ชื่อตาม template (เดิมแดง \"ไม่พบ…\" พร้อมข้อพ่วงจากหน้าที่หาไม่เจอ) = ส้มรอยืนยันข้อเดียว หน้านั้นนับเป็น"
+                       "ส่วนนั้นทุกกฎ · ไม่ใกล้ = แดง \"ไม่พบ…\" เดิม · คำพ้องความหมาย (คำขอบคุณ CURRICULUM VITAE INDEX) "
+                       "ยังแดง \"ไม่พบ…\" · ถ้อยคำแบบหัวข้อ LIST OF … เอกพจน์ (อัปเดต 1.25)",),
+    },
+    "FRONT.SIGNATURE_TYPE_LINES": {
+        "title": "บรรทัดประเภทเล่มและ \"entitled\"/\"เรื่อง\" เหนือชื่อเรื่องบนหน้าลงนาม",
+        "title_en": "The document-type line and \"entitled\" above the title on the signature pages",
+        "checks": (
+            "หน้าลงนามทั้งสองหน้าต้องขึ้นด้วยสองบรรทัดเหนือชื่อเรื่องตาม template: ประเภทเล่ม (Thesis / Thematic paper / "
+            "Independent study หรือ วิทยานิพนธ์ / สารนิพนธ์ / การค้นคว้าอิสระ) และ \"entitled\" / \"เรื่อง\" — "
+            "บรรทัดที่เลื่อนไปอยู่ท้ายหน้าก่อนบอกไว้ในข้อเดียวกัน"
+        ),
+        "checks_en": (
+            "Both signature pages must start with two lines above the title, as in the template: the document type "
+            "(Thesis / Thematic paper / Independent study, or the Thai name) and \"entitled\" (Thai: the word for "
+            "\"entitled\"); lines that slid to the end of the previous page are noted in the same item"
+        ),
+        "basis": "template ส่วนนำ (หน้าลงนาม) + กติกาปฏิบัติงาน (เจ้าของ 27 ธ.ค. 2569)",
+        "failure_zone": "RED",
+        "references": ("กติกาปฏิบัติงาน (27 ธ.ค. 2569 อัปเดต 2.6): เจ้าของอนุมัติ \"แดง รวมใน 2.6\" — template ทั้ง 18 ไฟล์ส่วนนำ"
+                       "ขึ้นหน้าลงนามด้วยประเภทเล่ม + entitled/เรื่อง · เล่มจริงที่สองบรรทัดเลื่อนไปท้ายหน้า i เดิมผ่าน · "
+                       "ไม่ฟ้อง: หน้าสแกน/OCR/ฟอนต์เพี้ยน · ประเภทผิด (FORM.DOC_TYPE) · บรรทัดรวม \"Thesis entitled\" · "
+                       "บรรทัดเลขหน้า/หัวกระดาษด้านบน · บรรทัดที่สะกดผิด (ยังไม่มีกฎรองรับ)",),
+    },
+    "FRONT.COMMITTEE_HEADING_PLURAL": {
+        "title": "หัวข้อคณะกรรมการบนหน้าลงนามเล่มอังกฤษใช้ \"Committee\" ไม่มี s",
+        "title_en": "The committee heading on English signature pages uses \"Committee\" without the s",
+        "checks": (
+            "หัวข้อ \"<ประเภท> Advisory Committees\" / \"<ประเภท> Examination Committees\" บนหน้าลงนาม 1 และ 2 "
+            "ต้องเป็นเอกพจน์ \"Committee\" — ข้อสังเกต เล่มยังผ่านได้ แจ้งข้อเดียวต่อเล่ม"
+        ),
+        "checks_en": (
+            "The headings \"<type> Advisory Committees\" / \"<type> Examination Committees\" on signature pages 1 and 2 "
+            "should use the singular \"Committee\"; a notice only, the book can still pass, one item per book"
+        ),
+        "basis": "กติกาปฏิบัติงาน (เจ้าของ 27 ธ.ค. 2569) — ต่างจาก template ทางการ",
+        "failure_zone": "YELLOW",
+        "references": ("กติกาปฏิบัติงาน (27 ธ.ค. 2569 อัปเดต 2.6): เจ้าของ \"ต้องไม่มี s เป็น Committee\" และ \"แจ้งเป็นสีเหลือง\" — "
+                       "template อังกฤษทางการทั้ง 12 ไฟล์พิมพ์ \"Committees\" (พหูพจน์) แต่เจ้าของเลือกเอกพจน์ อย่าแก้กลับ · "
+                       "หน้าลงนาม 2 ที่กฎหัวข้อหน้ากรรมการสอบ (FRONT.COMMITTEE) แจ้งแล้วไม่นับซ้ำ · หัวข้อบนหน้าบทคัดย่อ"
+                       "มีกฎของตัวเอง ไม่อยู่ในข้อนี้",),
     },
     "FRONT.TOC_CHAPTER_LINES": {
         "title": "สารบัญต้องพิมพ์ \"บทที่ N\" ชื่อบท และเลขหน้าในบรรทัดเดียวกันตาม template",

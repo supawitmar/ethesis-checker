@@ -15510,7 +15510,12 @@ class Update1213ExamPageAndAbstractConjunction(unittest.TestCase):
         self.assertEqual(self._heading_items([self.EXAM_COPIED, self.ADVISORY_PAGE]), [])     # หน้า 1 ไม่ใช่หน้าสอบตามลำดับ
         english = ("ii\nTHESIS ADVISORY COMMITTEE\nSOMCHAI JAIDEE, Ph.D.\nChair\nSOMSRI MEESUK, Ph.D.\nMember\n"
                    "Program Director")
-        self.assertEqual(self._heading_items(["i\nTHESIS ADVISORY COMMITTEE\nMajor advisor", english]), [])  # เล่มอังกฤษ
+        # เล่มอังกฤษ: 1.21.3 ไม่เข้ากฎ — อัปเดต 2.6 (เจ้าของ 27 ธ.ค. 2569 "แดง รวมใน 2.6") เข้าด้วย ชื่อที่ให้แก้เป็นเอกพจน์
+        # (ดู tests/test_update26_signature.py) · หน้าที่สลับกันทั้งหน้า (Major advisor ไม่มี Chair) ยังไม่เข้า
+        [item] = self._heading_items(["i\nTHESIS ADVISORY COMMITTEE\nMajor advisor", english])
+        self.assertEqual(item["fix"], 'แก้หัวข้อบนหน้านี้เป็น "Independent study Examination Committee"')
+        swapped = english.replace("\nChair\n", "\nMajor advisor\n")
+        self.assertEqual(self._heading_items(["i\nTHESIS ADVISORY COMMITTEE\nMajor advisor", swapped]), [])
 
     def test_it_runs_without_approved_data_and_the_english_report_translates_it(self):
         source = inspect.getsource(checker_module.run_check)
