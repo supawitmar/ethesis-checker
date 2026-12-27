@@ -16997,6 +16997,46 @@ class Update1253AckUppercaseName(unittest.TestCase):
         self.assertEqual("ไม่พบชื่อผู้เขียนในส่วนท้ายของกิตติกรรมประกาศ", str(item["found"]))
 
 
+class Update252AckAuthorTitle(unittest.TestCase):
+    """คำนำหน้านามหน้าชื่อผู้เขียนท้ายกิตติกรรมประกาศ = เหลือง (อัปเดต 2.5.2 เจ้าของ 27 ธ.ค. 2569
+    "เช็คที่ชื่อเป้นหลัก แต่ถ้ามีคำนำหน้านาม สีเหลือง")"""
+
+    items = Update1253AckUppercaseName._author_items
+    BOOK = Update118AcknowledgementsOverOnePage
+
+    def test_a_title_before_a_correct_name_is_one_yellow_item(self):
+        name = self.BOOK.NAME
+        for printed, title in ((f"Dr. {name}", "Dr."), (f"MISS {name.upper()}", "MISS"), (f"(Ms. {name})", "Ms."),
+                               (f"Pol. Capt. {name}", "Pol. Capt.")):
+            with self.subTest(printed=printed):
+                [item] = self.items(printed)
+                self.assertEqual("YELLOW", item["zone"])
+                self.assertTrue(item["location"].startswith("กิตติกรรมประกาศ (หน้า"), item["location"])
+                self.assertIn(f'มีคำนำหน้านาม "{title}" ซึ่งหน้านี้ต้องไม่มี', item["found"])
+                self.assertTrue(item["expected"].endswith(f'"{name}"'), item["expected"])
+
+    def test_the_name_itself_still_decides_first(self):
+        self.assertEqual([], self.items(self.BOOK.NAME))
+        self.assertEqual([], self.items(self.BOOK.NAME.upper()))
+        [item] = self.items("Dr. The made-up author")
+        self.assertEqual("RED", item["zone"])
+        self.assertNotIn("คำนำหน้านาม", item["found"])
+
+    def test_words_that_are_not_a_title_are_not_reported(self):
+        for before in ("By ", "Author: ", "Sincerely, ", "Mahidol University "):
+            self.assertEqual([], self.items(before + self.BOOK.NAME), before)
+
+    def test_thai_titles(self):
+        name = "สมหญิง ตัวอย่างดี"
+        for printed, title in (("นางสาวสมหญิง ตัวอย่างดี", "นางสาว"), ("ว่าที่ ร.ต.หญิง สมหญิง ตัวอย่างดี", "ว่าที่ ร.ต.หญิง"),
+                               ("สมหญิง ตัวอย่างดี", ""), ("ผู้วิจัย สมหญิง ตัวอย่างดี", "")):
+            self.assertEqual(title, checker_module.ack_author_title(["ขอขอบพระคุณทุกท่าน", printed], name), printed)
+
+    def test_a_title_earlier_on_the_page_is_not_the_signature(self):
+        lines = [f"Dr. {self.BOOK.NAME} is thanked here"] + ["More thanks"] * 8 + [self.BOOK.NAME]
+        self.assertEqual("", checker_module.ack_author_title(lines, self.BOOK.NAME))
+
+
 class Update1253QualificationIsNeverAName(unittest.TestCase):
     """คุณวุฒิ (PH.D. ฯลฯ ทุกตัวพิมพ์) ไม่นับเป็นชื่อกรรมการ แม้อยู่ช่องแรกของบรรทัด (อัปเดต 1.25.3 เจ้าของ 3 ธ.ค. 2569
     "PH.D ก็เป็นคุณวุฒิที่ถูก" · "รายชื่อก็ไม่ตรง บฑ.1 นะเช็คใหม่") — เล่มจริงพิมพ์ "PH.D., ชื่อ, PH.D., ชื่อ, …" · ชื่อสมมุติ"""

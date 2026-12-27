@@ -3610,6 +3610,11 @@ def ack_author_spelling(ack_lines, expected, thai_book):
     return exact, elsewhere, near
 
 
+def ack_author_title(ack_lines, expected):
+    """คำนำหน้านามหน้าชื่อผู้เขียนในส่วนท้ายของกิตติกรรมประกาศ (8 บรรทัดสุดท้าย) — '' ถ้าไม่มี (อัปเดต 2.5.2)"""
+    return _student_title_in_page("\n".join(line.lstrip("( ") for line in ack_lines[-8:]), expected)
+
+
 def _closest_run(text, want, min_ratio=0.6):
     """ช่วงข้อความใน text ที่ใกล้เคียงกับ want ที่สุด ('' ถ้าไม่ใกล้พอ)
 
@@ -15032,6 +15037,19 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                     f"เพิ่มหรือแก้ชื่อผู้เขียนท้ายกิตติกรรมประกาศเป็น \"{expected_ack_name}\"",
                     "FRONT.ACK_AUTHOR",
                 )
+            else:
+                # ชื่อถูกแล้วแต่มีคำนำหน้านาม = เหลือง เล่มผ่านได้ ถ้อยคำเดียวกับหน้าลงนาม (อัปเดต 2.5.2 เจ้าของ 27 ธ.ค. 2569
+                # "เช็คที่ชื่อเป้นหลัก แต่ถ้ามีคำนำหน้านาม สีเหลือง") — ตัวพิมพ์เล็ก-ใหญ่ของชื่อหน้านี้ไม่ตรวจ (1.25.3)
+                ack_title = ack_author_title(ack_lines, expected_ack_name)
+                if ack_title:
+                    printed_ack = _printed_student_name("\n".join(ack_lines[-8:]), expected_ack_name) or expected_ack_name
+                    rep.add(
+                        "YELLOW", "front_matter", f"กิตติกรรมประกาศ ({page_ref(ack_start)})",
+                        f'ชื่อนักศึกษาบนหน้านี้พิมพ์ว่า "{ack_title} {printed_ack}" มีคำนำหน้านาม "{ack_title}" ซึ่งหน้านี้ต้องไม่มี',
+                        f"ท้ายกิตติกรรมประกาศต้องเป็นชื่อผู้เขียน \"{expected_ack_name}\"",
+                        f"แก้ชื่อนักศึกษาบนหน้านี้เป็น \"{expected_ack_name}\"",
+                        "FRONT.ACK_AUTHOR",
+                    )
 
         if primary_student_name:
             # เทียบ "ชื่อ-สกุล" อย่างเดียว ไม่เอาคำนำหน้า/ยศ ตามที่เจ้าหน้าที่กำหนด
