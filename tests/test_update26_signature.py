@@ -287,7 +287,9 @@ class Update26SignatureTypeLines(unittest.TestCase):
         }
         for name, page in cases.items():
             with self.subTest(name):
-                self.assertEqual([], items(run_book(en_book(sig2=page)), B_RULE))
+                # อัปเดต 2.7: บรรทัดสะกดผิดได้ข้อ "บรรทัดเหนือชื่อเรื่องเขียนว่า…" (กฎเดียวกัน กรณีใหม่ ดู test_update27) — ข้อ "ไม่มีข้อความ…" ยังไม่ขึ้น
+                self.assertEqual([], [i for i in items(run_book(en_book(sig2=page)), B_RULE)
+                                      if str(i["found"]).startswith("ไม่มีข้อความ")])
         self.assertEqual([], items(run_book(th_book(sig2=th_sig("ข", "exam", top=("วิทยานิพนธ์เรื่อง",)))), B_RULE))
 
     def test_the_wrong_type_stays_with_the_doc_type_rule(self):
@@ -400,7 +402,8 @@ class Update26SignatureSummaryAndCatalog(unittest.TestCase):
 
     def test_rules_page_rows(self):
         import rules_page
-        rows = [m for m in rules_page.extract() if m["rule_id"] in (B_RULE, C_RULE)
+        rows = [m for m in rules_page.extract() if m["rule_id"] == C_RULE
+                or m["case"].startswith(f"{B_RULE}#_report_signature_type_lines")       # 2.7 เพิ่มกรณีสะกดผิดในกฎเดียวกัน
                 or m["case"].startswith(f"{A_RULE}#_report_exam_page_advisory_heading_en")]
         self.assertEqual({B_RULE, C_RULE, A_RULE}, {m["rule_id"] for m in rows})
         self.assertEqual(3, len(rows))

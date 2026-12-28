@@ -4399,26 +4399,53 @@ def _report_committee_heading_plural(rep, sig_pages, pages, page_ref, skip=()):
 # ---------- บรรทัดประเภทเล่มเหนือชื่อเรื่องบนหน้าลงนาม (อัปเดต 2.6 เจ้าของอนุมัติ 27 ธ.ค. 2569) ----------
 # template ทั้ง 18 ไฟล์ส่วนนำ: หน้าลงนามทั้งสองหน้าขึ้นด้วยสองบรรทัดเหนือชื่อเรื่อง — "Thesis/Thematic paper/Independent study" +
 # "entitled" · ไทย "วิทยานิพนธ์/สารนิพนธ์/การค้นคว้าอิสระ" + "เรื่อง" · เล่มจริงที่สองบรรทัดนี้เลื่อนไปอยู่ท้ายหน้าก่อน
-_SIG_TYPE_NEAR = 0.7            # บรรทัดสั้นที่ใกล้คำประเภท/entitled เท่านี้ = สะกดผิด (ไม่มีกฎรองรับ) — นับว่ามี ไม่ฟ้อง
+_SIG_TYPE_NEAR = 0.7            # บรรทัดสั้นที่ใกล้คำประเภท/entitled เท่านี้ = สะกดผิด — นับว่ามี (กฎ B) · แจ้งสะกดผิด (2.7)
 _SIG_TYPE_SHORT = 24
+_SIG_TYPE_MERGED_SHORT = 32
+
+
+def _sig_type_merged():
+    """คำรวม "Thesis entitled" บรรทัดเดียว (norm) — _SIG_DOC_TYPES ประกาศไว้ท้ายโมดูล จึงสร้างตอนเรียก"""
+    return {t + e for t in _SIG_DOC_TYPES for e in _SIG_ENTITLED}
+
+
+def _sig_near(key, words):
+    return max(difflib.SequenceMatcher(None, key, w, autojunk=False).ratio() for w in words)
+
+
+def _sig_line_guess(key):
+    """บรรทัดเหนือชื่อเรื่องนี้คือบรรทัดไหน → ("type" / "entitled" / "both", ตรงเป๊ะไหม) หรือ None = ไม่ใช่
+
+    ตรงเป๊ะหลัง norm (ตัวพิมพ์ ช่องว่าง วรรณยุกต์/สระที่ตัวอ่านทำหายไม่นับ) · ไม่ตรงแต่ใกล้ (_SIG_TYPE_NEAR) = สะกดผิด
+    บรรทัดสั้นเทียบคำประเภทกับ entitled แยกกัน · บรรทัดรวม "Thesis entitled" ที่สะกดผิด (อัปเดต 2.7) เทียบกับคำรวม — เลือกที่ใกล้สุด
+    """
+    if not key:
+        return None
+    if key in _SIG_DOC_TYPES:
+        return "type", True
+    if key in _SIG_ENTITLED:
+        return "entitled", True
+    merged = _sig_type_merged()
+    if key in merged:
+        return "both", True
+    scores = []
+    if len(key) <= _SIG_TYPE_SHORT:
+        scores += [(_sig_near(key, _SIG_DOC_TYPES), "type"), (_sig_near(key, _SIG_ENTITLED), "entitled")]
+    if len(key) <= _SIG_TYPE_MERGED_SHORT:
+        scores.append((_sig_near(key, merged), "both"))
+    best = max(scores, default=(0, ""))
+    return (best[1], False) if best[0] >= _SIG_TYPE_NEAR else None
 
 
 def _sig_type_line_kinds(key):
-    """บรรทัดนี้เป็นบรรทัดไหนเหนือชื่อเรื่อง → {"type", "entitled"} (บรรทัดรวม "Thesis entitled" ได้ทั้งสอง) · สะกดผิดนับด้วย"""
-    kinds = set()
-    if key in _SIG_DOC_TYPES:
-        kinds.add("type")
-    if key in _SIG_ENTITLED:
-        kinds.add("entitled")
-    if any(key == t + e for t in _SIG_DOC_TYPES for e in _SIG_ENTITLED):
-        kinds |= {"type", "entitled"}
-    if not kinds and 0 < len(key) <= _SIG_TYPE_SHORT:
-        ratio = lambda words: max(difflib.SequenceMatcher(None, key, w, autojunk=False).ratio() for w in words)
-        if ratio(_SIG_DOC_TYPES) >= _SIG_TYPE_NEAR:
-            kinds.add("type")
-        if ratio(_SIG_ENTITLED) >= _SIG_TYPE_NEAR:
-            kinds.add("entitled")
-    return kinds
+    """บรรทัดนี้เป็นบรรทัดไหนเหนือชื่อเรื่อง → {"type", "entitled"} (บรรทัดรวม "Thesis entitled" ได้ทั้งสอง) · สะกดผิดนับด้วย
+
+    สะกดผิดนับว่า "มี" — กฎ B ไม่แจ้งว่าขาด ข้อสะกดผิดเป็นของ _report_signature_type_spelling (2.7) ไม่ซ้ำเรื่องเดียวกัน
+    """
+    guess = _sig_line_guess(key)
+    if not guess:
+        return set()
+    return {"type", "entitled"} if guess[0] == "both" else {guess[0]}
 
 
 def signature_type_lines_missing(page_text):
@@ -4479,6 +4506,103 @@ def _report_signature_type_lines(rep, sig_pages, pages, page_ref, doc_type, skip
         rep.add(SIGNATURE_TYPE_LINES_ZONE, "front_matter",
                 f"{signature_page_position(sig_pages, idx)} ({page_ref(idx)})", found,
                 "ต้องอยู่บรรทัดบนสุดของหน้านี้ ตาม template", fix, "FRONT.SIGNATURE_TYPE_LINES")
+
+
+# ---------- บรรทัดประเภทเล่ม / "entitled" ที่สะกดผิด (อัปเดต 2.7 เจ้าของอนุมัติ 28 ธ.ค. 2569 "แดง ทำเป็น 2.7") ----------
+# 2.6 นับบรรทัดสะกดผิด ("Thematc paper" "Theses" "entilted") ว่ามี กฎ B จึงไม่แจ้ง และ doc_types_printed ไม่อ่านคำสะกดผิด
+# (FORM.DOC_TYPE ไม่เห็น) — ไม่มีข้อไหนแจ้งเลย · ตอนนี้แจ้งแดงหน้าละข้อ
+# ความเหมือน 0.7 เดิมใช้แค่ "ไม่แจ้ง" ตอนนี้ทำให้เกิดแดง จึงตัดสินด้วยตำแหน่งด้วย: บรรทัดแรกหลังเลขหน้า (และบรรทัดที่สองเมื่อคู่กับ
+# บรรทัดประเภท) เท่านั้น ไม่ดูบรรทัดในชื่อเรื่อง ("HYPOTHESIS" "SYNTHESIS" ใกล้ THESIS · "เครื่อง…" ใกล้ เรื่อง)
+
+
+def signature_type_lines_misspelt(page_text, titles=()):
+    """บรรทัดเหนือชื่อเรื่องที่สะกดผิด → ([(คำที่พิมพ์, "type"/"entitled"/"both", key)], เล่มไทยไหม) หรือ None = ไม่แจ้ง
+
+    ดูเฉพาะบรรทัดแรกหลังเลขหน้า (ต้องเป็นบรรทัดประเภท / entitled / บรรทัดรวม ไม่งั้นไม่ตัดสิน เช่น มีหัวกระดาษ) และบรรทัดที่สอง
+    เมื่อบรรทัดแรกเป็นบรรทัดประเภท · สองบรรทัดที่คู่กันยืนยันตำแหน่งกันเอง · บรรทัดเดี่ยว (อีกบรรทัดขาด — กฎ B แจ้ง) อาจเป็น
+    บรรทัดแรกของชื่อเรื่อง จึงแจ้งเมื่อรู้ชื่อเรื่อง (titles = norm ของชื่อเรื่องที่อนุมัติ / บนหน้าปก) และบรรทัดนั้นไม่อยู่ในชื่อเรื่องเท่านั้น ·
+    บรรทัดที่อยู่ในชื่อเรื่องไม่แจ้งเสมอ (คู่กันก็ตาม — "วิทยานิพนธ์" + บรรทัดแรกของชื่อเรื่อง "เครื่อง") · หน้าที่มีบรรทัดชนิดเดียวกันตรงเป๊ะอยู่แล้วไม่แจ้งชนิดนั้น · ต้องเหลือชื่อเรื่องหลังบรรทัดที่แจ้ง ·
+    ไม่มีประโยครับรอง ("was submitted…"/"ได้รับการพิจารณา…") = ไม่ตัดสิน
+    """
+    rows = [(soft(line), norm(line)) for line in (page_text or "").splitlines() if line.strip()]
+    sub = next((i for i, (_raw, key) in enumerate(rows) if key.startswith(_SIG_SUBMITTED)), None)
+    if sub is None:
+        return None
+    above = [(raw, key) for raw, key in rows[:sub] if not _SIG_LABEL_LINE.match(key)]
+    guesses = [_sig_line_guess(key) for _raw, key in above]
+    if not guesses or not guesses[0]:
+        return None
+    exact = set()
+    for guess in guesses:
+        if guess and guess[1]:
+            exact |= {"type", "entitled"} if guess[0] == "both" else {guess[0]}
+    first, second = guesses[0], (guesses[1] if len(guesses) > 1 else None)
+    paired = first[0] == "type" and bool(second) and second[0] == "entitled"
+    used = 2 if paired else 1
+    picks = [0] if not first[1] else []
+    if paired and not second[1]:
+        picks.append(1)
+    lone = first[0] != "both" and not paired
+    if lone and not titles:
+        return None
+    picks = [k for k in picks
+             if not ({"type", "entitled"} if guesses[k][0] == "both" else {guesses[k][0]}) <= exact
+             and not any(above[k][1] in title for title in titles)]
+    if not picks or len(above) <= used:
+        return None
+    return ([(above[k][0], guesses[k][0], above[k][1]) for k in picks],
+            rows[sub][1].startswith(norm("ได้รับการพิจารณา")))
+
+
+def cover_title_key(cover_text):
+    """ชื่อเรื่องบนหน้าปก (norm) — บรรทัดก่อนประโยคประเภทงาน "A THESIS SUBMITTED…" / "…นี้เป็นส่วนหนึ่ง…" (รวมชื่อผู้เขียน)
+
+    ใช้ตัดบรรทัดในชื่อเรื่องออกจากข้อสะกดผิด (2.7) เมื่อไม่มีชื่อเรื่องที่อนุมัติ — หน้าปกพิมพ์ชื่อเรื่องเดียวกับหน้าลงนาม ·
+    หาประโยคประเภทงานไม่เจอ = '' (ไม่เดาว่าบรรทัดไหนเป็นชื่อเรื่อง)
+    """
+    keys = [norm(line) for line in (cover_text or "").splitlines() if line.strip()]
+    stop = next((i for i, k in enumerate(keys) if "SUBMITTED" in k or norm("เป็นส่วนหนึ่ง") in k), None)
+    return "".join(keys[:stop]) if stop else ""
+
+
+def _sig_type_word(key, thai, doc_type):
+    """คำประเภทเล่มที่ถูกต้องตาม template — ประเภทที่อนุมัติ ไม่รู้ = ประเภทที่คำที่พิมพ์ใกล้ที่สุด ('' = ไม่รู้)"""
+    names = DOC_TYPE_NAME_TH if thai else _DOC_TYPE_TEMPLATE_EN
+    if doc_type:
+        return names.get(doc_type, "")
+    choices = {norm(names[t]): names[t] for t in ("THESIS", "THEMATIC PAPER", "INDEPENDENT STUDY")}
+    return choices[max(choices, key=lambda w: difflib.SequenceMatcher(None, key, w, autojunk=False).ratio())]
+
+
+def _report_signature_type_spelling(rep, sig_pages, pages, page_ref, doc_type, titles=(), skip=()):
+    """บรรทัดประเภทเล่ม / "entitled" ("เรื่อง") เหนือชื่อเรื่องที่สะกดผิด = แดง หน้าละข้อ (อัปเดต 2.7 เจ้าของ 28 ธ.ค. 2569)
+
+    ทั้งสองหน้า ไทยและอังกฤษ · คำที่ถูกตามประเภทที่อนุมัติ (ไม่มี = ประเภทที่พิมพ์ใกล้สุด) · ตัวพิมพ์/ช่องว่าง/วรรณยุกต์ที่ตัวอ่านทำหาย
+    ไม่แจ้ง · บรรทัดที่ขาดเป็นของข้อ "ไม่มีข้อความ…" (กฎ B) · ประเภทผิดแต่สะกดถูกเป็นของ FORM.DOC_TYPE · skip = หน้าที่ฟอนต์เพี้ยน ·
+    ถ้อยคำตามที่เจ้าของอนุมัติ ไม่ต่อท้ายจุดต่าง · ข้อความสรุปใช้ประโยค "ต้องแก้เป็น …" ทั้งประโยค (_corrected_value) จึงเก็บค่าได้ทั้งสองค่า
+    """
+    for idx in sig_pages[:2]:
+        if idx in skip or not 0 <= idx < len(pages) or _has_read_defect(pages[idx]):
+            continue
+        hit = signature_type_lines_misspelt(pages[idx], titles)
+        if not hit:
+            continue
+        lines, thai = hit
+        entitled = "เรื่อง" if thai else "entitled"
+        right = []
+        for _printed, kind, key in lines:
+            word = _sig_type_word(key, thai, doc_type) if kind != "entitled" else entitled
+            right.append(word if kind != "both" else (f"{word}{entitled}" if thai else f"{word} {entitled}"))
+        if not all(right):
+            continue
+        printed = [p for p, _kind, _key in lines] + [""]          # หน้าละไม่เกินสองบรรทัด (ประเภท / entitled)
+        right.append("")
+        rep.add(SIGNATURE_TYPE_LINES_ZONE, "front_matter",
+                f"{signature_page_position(sig_pages, idx)} ({page_ref(idx)})",
+                f'บรรทัดเหนือชื่อเรื่องเขียนว่า "{printed[0]}"' if len(lines) == 1
+                else f'บรรทัดเหนือชื่อเรื่องเขียนว่า "{printed[0]}" และ "{printed[1]}"',
+                f'ต้องแก้เป็น "{right[0]}"' if len(lines) == 1 else f'ต้องแก้เป็น "{right[0]}" และ "{right[1]}"',
+                "", "FRONT.SIGNATURE_TYPE_LINES")
 
 
 def _check_signature_heads_without_committees(rep, sig_pages, pages, pdf_path, page_ref, unit=""):
@@ -8285,6 +8409,10 @@ def _corrected_value(issue):
         return ""
     # เลขบทรวมข้อเดียว (อัปเดต 2.2) มีหลายค่า ('ต้องแก้เป็น "CHAPTER 1", "CHAPTER 3"') — ถ้าดึงค่าท้ายไป สรุปจะเหลือบทสุดท้ายบทเดียว
     if issue.get("rule_id") == "BODY.CHAPTER_NUMBER":
+        return ""
+    # บรรทัดเหนือชื่อเรื่องสะกดผิดสองบรรทัด (อัปเดต 2.7) 'ต้องแก้เป็น "Thesis" และ "entitled"' — ดึงค่าท้ายจะเหลือ "entitled" ตัวเดียว
+    # ใช้ประโยคเต็ม (ค่าเดียวได้ประโยคเดียวกับที่ดึงค่า) · ข้อ "ไม่มีข้อความ…" ของกฎเดียวกันไม่มีค่าท้ายประโยคให้ดึงอยู่แล้ว
+    if issue.get("rule_id") == "FRONT.SIGNATURE_TYPE_LINES":
         return ""
     # ไม่พบชื่อผู้เขียนท้ายกิตติกรรมประกาศ ไม่มีอะไรให้ "แก้เป็น" — ใช้ประโยคเต็มของข้อ (อัปเดต 1.8.3)
     if issue.get("rule_id") == "FRONT.ACK_AUTHOR" and (issue.get("found") or "").startswith("ไม่พบชื่อผู้เขียน"):
@@ -15270,6 +15398,11 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     # ข้ามหน้าที่ฟอนต์ทำข้อความเพี้ยน (หน้าสแกน/OCR ไม่อยู่ใน sig_pages แล้ว — scanned_signature_pages)
     _report_signature_type_lines(rep, sig_pages, pages, page_ref,
                                  (approved or {}).get("doc_type") or doc_type, set(font_damaged))
+    # อัปเดต 2.7: บรรทัดประเภทเล่ม/"entitled" ที่สะกดผิด (แดง หน้าละข้อ) · ชื่อเรื่องที่อนุมัติใช้ตัดบรรทัดในชื่อเรื่องออก
+    # ชื่อเรื่องที่อนุมัติ + ชื่อเรื่องบนหน้าปก ใช้ตัดบรรทัดในชื่อเรื่องออก ("HYPOTHESIS" "เครื่อง…" ไม่ใช่บรรทัดประเภท/เรื่องที่สะกดผิด)
+    _report_signature_type_spelling(rep, sig_pages, pages, page_ref, (approved or {}).get("doc_type") or doc_type,
+                                    [t for t in [norm((approved or {}).get(k)) for k in ("title_en", "title_th")]
+                                     + [cover_title_key(cover_text)] if t], set(font_damaged))
     _report_committee_heading_plural(rep, sig_pages, pages, page_ref, set(font_damaged))
     # ข้อความประเภทงานบนปกเมื่อไม่มีข้อมูลอนุมัติ (อัปเดต 2.4) — มีข้อมูลอนุมัติ ตรวจตามประเภทที่อนุมัติข้างล่างแทน ไม่แจ้งซ้ำ
     if not approved:

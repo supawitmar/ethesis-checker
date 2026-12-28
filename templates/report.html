@@ -1133,6 +1133,8 @@ var TR = [
   [/^ไม่มีข้อความ ("[^"]*") เหนือชื่อเรื่อง \(พบอยู่ท้ายหน้า (\S+)\)$/g, 'The line $1 is missing above the title (found at the end of page $2)'],
   [/^ไม่มีข้อความ ("[^"]*") และ ("[^"]*") เหนือชื่อเรื่อง$/g, 'The lines $1 and $2 are missing above the title'],
   [/^ไม่มีข้อความ ("[^"]*") เหนือชื่อเรื่อง$/g, 'The line $1 is missing above the title'],
+  [/^บรรทัดเหนือชื่อเรื่องเขียนว่า ("[^"]*") และ ("[^"]*")$/g, 'The lines above the title read $1 and $2'],
+  [/^บรรทัดเหนือชื่อเรื่องเขียนว่า ("[^"]*")$/g, 'The line above the title reads $1'],
   [/^ต้องอยู่บรรทัดบนสุดของหน้านี้ ตาม template$/g, 'Must be at the top of this page, as in the template'],
   [/^ย้าย ("[^"]*") และ ("[^"]*") จากท้ายหน้า (\S+) ขึ้นมาไว้เหนือชื่อเรื่องของหน้านี้$/g, 'Move $1 and $2 from the end of page $3 up to above the title on this page'],
   [/^ย้าย ("[^"]*") จากท้ายหน้า (\S+) ขึ้นมาไว้เหนือชื่อเรื่องของหน้านี้$/g, 'Move $1 from the end of page $2 up to above the title on this page'],

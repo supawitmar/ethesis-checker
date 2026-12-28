@@ -642,19 +642,26 @@ RULE_CATALOG = {
         "checks": (
             "หน้าลงนามทั้งสองหน้าต้องขึ้นด้วยสองบรรทัดเหนือชื่อเรื่องตาม template: ประเภทเล่ม (Thesis / Thematic paper / "
             "Independent study หรือ วิทยานิพนธ์ / สารนิพนธ์ / การค้นคว้าอิสระ) และ \"entitled\" / \"เรื่อง\" — "
-            "บรรทัดที่เลื่อนไปอยู่ท้ายหน้าก่อนบอกไว้ในข้อเดียวกัน"
+            "บรรทัดที่เลื่อนไปอยู่ท้ายหน้าก่อนบอกไว้ในข้อเดียวกัน · บรรทัดที่สะกดผิด (\"Thematc paper\" \"entilted\") "
+            "แจ้งแยกหน้าละข้อ บอกคำที่พิมพ์และคำที่ต้องแก้ (อัปเดต 2.7)"
         ),
         "checks_en": (
             "Both signature pages must start with two lines above the title, as in the template: the document type "
             "(Thesis / Thematic paper / Independent study, or the Thai name) and \"entitled\" (Thai: the word for "
-            "\"entitled\"); lines that slid to the end of the previous page are noted in the same item"
+            "\"entitled\"); lines that slid to the end of the previous page are noted in the same item; "
+            "misspelt lines (\"Thematc paper\", \"entilted\") get one item per page naming the printed and the correct words "
+            "(update 2.7)"
         ),
         "basis": "template ส่วนนำ (หน้าลงนาม) + กติกาปฏิบัติงาน (เจ้าของ 27 ธ.ค. 2569)",
         "failure_zone": "RED",
         "references": ("กติกาปฏิบัติงาน (27 ธ.ค. 2569 อัปเดต 2.6): เจ้าของอนุมัติ \"แดง รวมใน 2.6\" — template ทั้ง 18 ไฟล์ส่วนนำ"
                        "ขึ้นหน้าลงนามด้วยประเภทเล่ม + entitled/เรื่อง · เล่มจริงที่สองบรรทัดเลื่อนไปท้ายหน้า i เดิมผ่าน · "
                        "ไม่ฟ้อง: หน้าสแกน/OCR/ฟอนต์เพี้ยน · ประเภทผิด (FORM.DOC_TYPE) · บรรทัดรวม \"Thesis entitled\" · "
-                       "บรรทัดเลขหน้า/หัวกระดาษด้านบน · บรรทัดที่สะกดผิด (ยังไม่มีกฎรองรับ)",),
+                       "บรรทัดเลขหน้า/หัวกระดาษด้านบน · บรรทัดที่สะกดผิด (ข้อนี้ไม่ฟ้องว่าขาด — แจ้งเป็นสะกดผิดตั้งแต่ 2.7)",
+                       "กติกาปฏิบัติงาน (28 ธ.ค. 2569 อัปเดต 2.7): เจ้าของอนุมัติ \"แดง ทำเป็น 2.7\" — บรรทัดประเภทเล่ม/entitled/เรื่อง "
+                       "ที่สะกดผิด = แดง หน้าละข้อ \"บรรทัดเหนือชื่อเรื่องเขียนว่า …\" / \"ต้องแก้เป็น …\" · คำที่ถูกตามประเภทที่อนุมัติ · "
+                       "ไม่ฟ้อง: ตัวพิมพ์/ช่องว่าง/วรรณยุกต์ที่ตัวอ่านทำหาย · บรรทัดในชื่อเรื่อง (ดูตำแหน่ง + ชื่อเรื่องที่อนุมัติ/บนปก) · "
+                       "ประเภทผิดแต่สะกดถูก (FORM.DOC_TYPE) · บรรทัดที่ขาด (ข้อ \"ไม่มีข้อความ…\")"),
     },
     "FRONT.COMMITTEE_HEADING_PLURAL": {
         "title": "หัวข้อคณะกรรมการบนหน้าลงนามเล่มอังกฤษใช้ \"Committee\" ไม่มี s",
