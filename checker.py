@@ -1239,6 +1239,55 @@ def _char_mid(c):
     return (float(c['x0']) + float(c['x1'])) / 2
 
 
+# ช่องว่างที่วาดทับตัวเลข (อัปเดต 2.7.1 เจ้าของ 28 ธ.ค. 2569 "ทำไมถึงอ่านได้เลขหน้า 2027 ซึ่งมันไม่มีนะ") — เล่มจริงหัวกระดาษ "124"
+# มี glyph ช่องว่างเริ่มที่ x0 506.7 ซ้อนอยู่บน "1" (506.5–512.5) และ "2" เริ่มที่ 512.5 ชิดกันพอดี ระบบจึงอ่านได้ "1 24" อ่านเลขหน้า
+# ไม่ได้ 22 หน้า · ตัดเฉพาะช่องว่างที่เริ่มในตัวเลขซึ่งชิดตัวเลขถัดไป บนบรรทัดที่มีแต่ตัวเลขกับช่องว่าง (บรรทัดเลขหน้า) —
+# ตัวเลขสองจำนวนที่เว้นห่างจริง (ช่องว่างเริ่มหลังขอบขวาของตัวเลข) ไม่รวมกัน
+_DIGIT_TOUCH = 0.5          # ตัวเลขที่ห่างกันไม่เกินนี้ (จุด) = ชิดกัน
+_ROW_TOP_TOLERANCE = 1.0
+
+
+def _overlaid_digit_spaces(chars):
+    """glyph ช่องว่างที่วาดทับตัวเลขซึ่งชิดตัวเลขถัดไป บนบรรทัดที่มีแต่ตัวเลขกับช่องว่าง → [char] (ว่าง = ไม่มี)"""
+    rows = []
+    for c in sorted((c for c in chars or () if (c.get('text') or '') in '0123456789 ' and c.get('text')),
+                    key=lambda c: float(c.get('top', 0))):
+        if rows and abs(float(c.get('top', 0)) - float(rows[-1][0].get('top', 0))) <= _ROW_TOP_TOLERANCE:
+            rows[-1].append(c)
+        else:
+            rows.append([c])
+    tops = {}
+    for c in chars or ():
+        if (c.get('text') or '').strip() and c.get('text') not in '0123456789':
+            tops.setdefault(round(float(c.get('top', 0))), True)
+    drop = []
+    for row in rows:
+        digits = [c for c in row if c['text'] != ' ']
+        spaces = [c for c in row if c['text'] == ' ']
+        if len(digits) < 2 or not spaces:
+            continue
+        top = float(digits[0].get('top', 0))
+        if any(abs(key - top) <= _ROW_TOP_TOLERANCE + 0.5 for key in tops):
+            continue                    # บรรทัดมีอักษรอื่น — ไม่ใช่บรรทัดเลขหน้าล้วน
+        for s in spaces:
+            x = float(s['x0'])
+            for d in digits:
+                if float(d['x0']) < x < float(d['x1']) and any(
+                        e is not d and abs(float(e['x0']) - float(d['x1'])) <= _DIGIT_TOUCH for e in digits):
+                    drop.append(s)
+                    break
+    return drop
+
+
+def page_words(pdf_page, **kwargs):
+    """extract_words ของหน้า โดยไม่นับช่องว่างที่วาดทับตัวเลข (_overlaid_digit_spaces) — หน้าที่ไม่มีได้ผลเดิมทุกตัว"""
+    drop = _overlaid_digit_spaces(getattr(pdf_page, 'chars', None) or [])
+    if not drop:
+        return pdf_page.extract_words(**kwargs)
+    ids = {id(c) for c in drop}
+    return pdf_page.filter(lambda obj: id(obj) not in ids).extract_words(**kwargs)
+
+
 def _compose_thai_line(chars):
     """ประกอบข้อความ 1 บรรทัดจาก chars โดยผูก combining mark ไทยกลับเข้าพยัญชนะฐาน
 
@@ -1248,6 +1297,9 @@ def _compose_thai_line(chars):
     ระยะห่างที่ไม่มี glyph เว้นเฉพาะที่กว้างจริง (คอลัมน์ชื่อสองคอลัมน์ แท็บ) · บรรทัดที่ไฟล์ไม่มี glyph ช่องว่างใช้เกณฑ์ตามขนาด
     วัดกับเล่มจริง 3 เล่ม 40 แผ่นแรก: ช่องว่างจริงไม่หายเลย · ช่องว่างปลอม 602→0, 620→90, 292→136 (ที่เหลือคือช่องคอลัมน์/แท็บ)
     """
+    overlaid = _overlaid_digit_spaces(chars)
+    if overlaid:
+        chars = [c for c in chars if not any(c is s for s in overlaid)]
     pieces = _attach_thai_marks(chars)
     if not pieces:
         return ''
@@ -1326,6 +1378,11 @@ def _without_running_head(page_text):
 
 def _extract_page_label(page_text):
     """Read the page label printed at the top or bottom of a document page."""
+    return page_label_line(page_text)[0]
+
+
+def page_label_line(page_text):
+    """เลขหน้าที่อ่านได้ และบรรทัดที่ได้มา → (เลข, "running"/"first"/"last") หรือ ("", "") — ตัวอ่านของ _extract_page_label"""
     # บรรทัดที่มีแต่สัญลักษณ์จิ๋วหรือเส้นคั่น (_PAGE_LABEL_NOISE) ไม่ใช่บรรทัดของหน้า — เล่มจริงมี "`" 9 pt เหนือเลขหน้า
     # เส้นฐานสูงกว่าเลขหน้า 7 pt พอจัดบรรทัดตามเส้นฐาน (5 พ.ย. 2569) จึงแยกเป็นบรรทัดของตัวเอง แล้วอ่านเลขหน้าไม่ได้ทั้งเล่ม
     lines = [line.strip() for line in (page_text or '').splitlines()
@@ -1333,18 +1390,55 @@ def _extract_page_label(page_text):
     candidates = (lines[:1] + lines[-1:]) if lines else []
     running = _running_head_label(lines[0]) if lines else ''
     if running:
-        return str(int(running)) if running.isdigit() else running.lower()
-    for raw in candidates:
+        return (str(int(running)) if running.isdigit() else running.lower()), "running"
+    for where, raw in zip(("first", "last") if len(lines) > 1 else ("first",), candidates):
         if _DOT_LEADER_RUN.search(raw):
             continue
         candidate = _PAGE_LABEL_NOISE.sub('', raw)
         if re.fullmatch(r'\d{1,4}', candidate):
-            return str(int(candidate))
+            return str(int(candidate)), where
         if re.fullmatch(r'[ivxlcdm]{1,10}', candidate, re.I):
-            return candidate.lower()
+            return candidate.lower(), where
         if re.fullmatch(r'[ก-ฮ]', candidate):
-            return candidate
-    return ""
+            return candidate, where
+    return "", ""
+
+
+def label_word_mid_page(words, width, height, label):
+    """เลขที่อ่านได้อยู่กลางหน้า ไม่ใช่ขอบบน/ขอบล่าง (อัปเดต 2.7.1) — เห็นคำของเลขนั้นนอกแถบขอบทั้งสอง และไม่มีในแถบขอบเลย
+
+    เล่มจริง: เนื้อความหน้าประวัติจบด้วยบรรทัด "2027." ที่ 65% ของหน้า _extract_page_label อ่านบรรทัดสุดท้ายเป็นเลขหน้า
+    ได้เหลือง "สารบัญระบุหน้า 124 แต่หัวข้อเริ่มจริงหน้า 2027" และ "ข้ามเลขหน้า 124–2026" · แถบขอบเดียวกับ page_number_spot ·
+    หน้าแนวนอนไม่ตัดสิน (เลขหน้าหมุนที่ขอบขวา) · ไม่เห็นคำนั้นเลย = ไม่ตัดสิน
+    """
+    if not label or not width or not height or width > height:
+        return False
+    upright = [w for w in words or () if w.get('upright', True) and 'top' in w and 'bottom' in w
+               and _word_is_label(w.get('text'), label)]
+    if not upright:
+        return False
+    top_edge = max(header_band_bottom(words, height), _NUMBER_EDGE * height)
+    return not any(float(w['top']) < top_edge or float(w['bottom']) > height * (1 - _NUMBER_EDGE) for w in upright)
+
+
+def _word_is_label(text, label):
+    """คำนี้คือเลขหน้านี้ (ตัดสัญลักษณ์หัว/ท้ายแบบ page_number_spot)"""
+    token = re.sub(r'^\W+|\W+$', '', _PAGE_LABEL_NOISE.sub('', fix_thai_pua(text or '')).strip())
+    if label.isdigit():
+        return bool(re.fullmatch(r'[0-9]{1,4}', token)) and int(token) == int(label)
+    return bool(token) and token.lower() == label.lower()
+
+
+def drop_unlikely_last_line_labels(page_labels, pages, mid_page, sheet_count):
+    """ไม่นับเลขที่อ่านจากบรรทัดสุดท้ายของหน้าเป็นเลขหน้า เมื่ออยู่กลางหน้า (mid_page) หรือเป็นเลขอารบิกเกินจำนวนแผ่นของไฟล์
+    (ปีอย่าง "2027" ที่ท้ายหน้า) — แก้ page_labels ในที่ (อัปเดต 2.7.1) · เลขจากบรรทัดแรก/หัวกระดาษไม่แตะ ·
+    เลขที่ขอบล่างจริงยังอ่านเหมือนเดิม (กฎเลขหน้าต้องอยู่มุมขวาบนของ 2.4 ยังเห็น) · เล่มที่เลขหน้าไม่เริ่มที่ 1 ไม่เกินจำนวนแผ่น"""
+    for i in list(page_labels):
+        label, where = page_label_line(pages[i])
+        if where != "last" or label != page_labels[i]:
+            continue
+        if i in mid_page or (label.isdigit() and int(label) > sheet_count):
+            del page_labels[i]
 
 
 # พยัญชนะไทยที่ใช้เป็นเลขหน้าส่วนนำ เรียงตามลำดับ ก ข ค ง ...
@@ -1428,7 +1522,7 @@ def header_tokens(pdf_page, words=None, widen=True):
     height = float(getattr(pdf_page, 'height', 0) or 0)
     if not height:
         return []
-    words = (pdf_page.extract_words() if words is None else words) or []
+    words = (page_words(pdf_page) if words is None else words) or []
     cutoff = header_band_bottom(words, height) if widen else height * _HEADER_BAND
     band = [word for word in words if float(word.get('top', height)) < cutoff]
     # เลขหน้าที่เป็นรหัส glyph (อัปเดต 2.0.3 ต่อจาก 2.0.2 เจ้าของสั่ง "ให้ทีมแก้" 18 ธ.ค. 2569): เลขหน้าส่วนนำ ก ข ค ของฟอนต์
@@ -13874,6 +13968,208 @@ def _report_near_headings(rep, near_headings, page_ref):
                 "SECTION.HEADING_NEAR")
 
 
+# ---------- หัวข้อที่มีอยู่แต่สะกดผิด: สารบัญ และหน้ารายการ (อัปเดต 2.7.1 เจ้าของพบในเล่มจริง 28 ธ.ค. 2569) ----------
+# 1) หัวข้อส่วนในสารบัญสะกดผิด ("บรรณานุกรรม" "REFERENCS" "APENDIX") เดิมเทียบกับป้ายของส่วน ("รายการอ้างอิง/บรรณานุกรม" รวมสองคำ ·
+#    ป้ายไทยในเล่มอังกฤษได้ความเหมือน 0) จึงแดง "เล่มมี… แต่ไม่ปรากฏในสารบัญ" → เทียบกับชื่อจริงของส่วนทั้งสองภาษา ส้มถ้อยคำเดิม
+#    (FRONT.TOC_HEADING_SPELLING) คำที่ถูกเป็นคำเดียวตามภาษาเล่ม ไม่ใช่ป้ายรวม และไม่ใช่คำไทยในเล่มอังกฤษ
+# 2) หัวข้อหน้ารายการสะกดผิด ("LISTS OF TABLES") เดิมรู้จักแค่ชื่อตรงและเอกพจน์สี่คำ จึงแดง "สารบัญระบุหัวข้อ … แต่ไม่พบส่วนดังกล่าว
+#    ในเล่ม" → รายการที่สารบัญระบุแต่หาหน้าไม่เจอ หาหน้าที่หัวข้อใกล้ชื่อตาม template ส้มถ้อยคำแบบเอกพจน์ และหน้านั้นนับเป็นหน้ารายการทุกกฎ
+#    (เจ้าของ: "จริงๆมันมีแค่สะกดผิด ซึ่งดุลยพินิจของเจ้าหน้าที่ขอให้เป็นสีส้ม")
+# ชนิด → (ชื่อไทย, ชื่ออังกฤษ) ที่สารบัญใช้ได้ — คำที่แนะนำเลือกจากชื่อภาษาของเล่มที่ใกล้คำที่พิมพ์ที่สุด (รายการอ้างอิง/บรรณานุกรม ตามคำที่นักศึกษาใช้)
+TOC_SECTION_NAMES = {
+    "ack": (("กิตติกรรมประกาศ",), ("ACKNOWLEDGEMENTS",)),
+    "abstract_th": (("บทคัดย่อภาษาไทย", "บทคัดย่อ"), ("ABSTRACT (THAI)", "ABSTRACT IN THAI")),
+    "abstract_en": (("บทคัดย่อภาษาอังกฤษ",), ("ABSTRACT", "ABSTRACT (ENGLISH)", "ABSTRACT IN ENGLISH")),
+    "references": (("รายการอ้างอิง", "บรรณานุกรม"), ("REFERENCES", "BIBLIOGRAPHY")),
+    "appendix": (("ภาคผนวก",), ("APPENDIX", "APPENDICES")),
+    "biography": (("ประวัติผู้วิจัย",), ("BIOGRAPHY",)),
+}
+# หัวข้อหน้ารายการตาม template — ชื่อที่ใกล้ที่สุดคือหัวข้อที่แนะนำ
+LIST_NEAR_TARGETS = {
+    "list_tables": ("สารบัญตาราง", "LIST OF TABLES"),
+    "list_figures": ("สารบัญรูป", "สารบัญรูปภาพ", "สารบัญภาพ", "LIST OF FIGURES", "LIST OF ILLUSTRATIONS"),
+    "list_abbreviations": ("คำย่อ", "คำอธิบายสัญลักษณ์/คำย่อ", "LIST OF ABBREVIATIONS"),
+}
+# ชื่อจริงของส่วนอื่น — บรรทัดที่ใกล้ชื่อเหล่านี้มากกว่า ไม่ใช่หัวข้อที่สะกดผิด ("สารบัญแผนภาพ" เป็นคำจริง ไม่ใช่ "สารบัญภาพ" สะกดผิด ·
+# "สารบัญ" เองได้ 0.83 กับ "สารบัญภาพ" · LIST OF PUBLICATIONS / EQUATIONS 0.76 กับ TABLES/FIGURES — หัวหน้าทีมวัด 28 ธ.ค. 2569)
+_NEAR_OTHER_NAMES = ("สารบัญ", "TABLE OF CONTENTS", "สารบัญแผนภาพ", "สารบัญแผนภูมิ", "LIST OF PUBLICATIONS",
+                     "LIST OF EQUATIONS", "LIST OF APPENDICES", "LIST OF SYMBOLS", "LIST OF CHARTS", "LIST OF SCHEMES",
+                     "ประวัติผู้เขียน")
+TOC_SECTION_NEAR_MIN = 0.7      # เท่ากับ _toc_misspelled_heading เดิม — หัวข้อไทยที่เคยส้มยังส้ม
+LIST_NEAR_MIN = 0.85            # ใกล้พอ: LIST OF TABEL 0.87 · ไม่พอ: สารบัญแผนภาพ 0.84 (มีชื่อจริงกันไว้อีกชั้น)
+
+
+def _near_scores(key, include_lists=True):
+    """{ชนิด: (คะแนนสูงสุด, ชื่อที่ได้คะแนนนั้น)} ของทุกส่วน (ส่วนนำ ส่วนท้าย หน้ารายการ และชื่อจริงของส่วนอื่น = "other")"""
+    names = {kind: thai + english for kind, (thai, english) in TOC_SECTION_NAMES.items()}
+    names["toc"] = NEAR_HEADING_TARGETS["toc"]
+    names["other"] = _NEAR_OTHER_NAMES
+    if include_lists:
+        names.update(LIST_NEAR_TARGETS)
+    scores = {}
+    for kind, targets in names.items():
+        for target in targets:
+            score = difflib.SequenceMatcher(None, key, norm(target), autojunk=False).ratio()
+            if score > scores.get(kind, (0.0, ""))[0]:
+                scores[kind] = (score, target)
+    return scores
+
+
+def near_section_kind(line):
+    """บรรทัดนี้ใกล้ชื่อจริงของส่วนไหนที่สุด → (ชนิด, คะแนน, ชื่อ) หรือ None — ไม่ใช่หัวข้อ (ยาวเกิน ขึ้นต้นด้วยเลขข้อ "2.1") = None"""
+    key = norm(without_continuation(_strip_toc_page_number(line or "")))
+    if not key or len(key) > _NEAR_KEY_MAX or re.match(r"[0-9๐-๙]", key):
+        return None
+    scores = _near_scores(key)
+    if not scores:
+        return None
+    kind, (score, target) = max(scores.items(), key=lambda kv: kv[1][0])
+    return kind, score, target
+
+
+def toc_entry_page_label(toc_lines, k, limit=2):
+    """เลขหน้าของรายการสารบัญบรรทัดที่ k — ชื่อหัวข้อยาวที่ตัดขึ้นบรรทัดใหม่ เลขหน้าอยู่บรรทัดต่อ (อัปเดต 2.7.1)
+
+    เล่มจริง: "APPENDIX A: <ชื่อตอนต้น>" / "<ชื่อตอนท้าย> 154" ได้เหลือง "หัวข้อ ภาคผนวก ไม่มีเลขหน้า" เพราะอ่านแค่บรรทัดแรก ·
+    ใช้กติกาเดียวกับชื่อบทยาว (toc_title_overflow 1.21): ต่อไม่เกิน 2 บรรทัดจนถึงบรรทัดที่มีเลขหน้า · บรรทัดต่อต้องอยู่หน้าเดียวกัน
+    และไม่ใช่รายการใหม่ (toc_title_continuation: หัวข้อย่อยที่ขึ้นต้นด้วยเลข บท ส่วนอื่นของเล่ม LIST OF · และชื่อส่วนที่สะกดผิด
+    ชื่ออื่นของรายการอ้างอิง หัวเรื่องหน้าสารบัญ/หน้ารายการ) — ไม่ยืมเลขหน้าของรายการถัดไป · ไม่มีเลขบนบรรทัดใดเลย = '' (ข้อเดิม)
+    """
+    source, line = toc_lines[k]
+    label = _toc_page_label(line)
+    if label:
+        return label
+    for j in range(k + 1, min(k + 1 + limit, len(toc_lines))):
+        page_idx, text = toc_lines[j]
+        text = (text or "").strip()
+        head = _strip_toc_page_number(text).strip()
+        near = near_section_kind(text)
+        if (page_idx != source or not toc_title_continuation(text) or is_list_page_heading(head)
+                or is_misnamed_reference_heading(head) or (near and near[1] > TOC_SECTION_NEAR_MIN)):
+            return ""
+        label = _toc_page_label(text)
+        if label:
+            return label
+    return ""
+
+
+def toc_section_misspelt(toc_lines, kind, taken=()):
+    """บรรทัดสารบัญที่เป็นหัวข้อส่วนนี้แต่สะกดผิด → (หัวข้อที่พิมพ์, ดัชนีหน้า) หรือ None
+
+    ข้ามบรรทัดที่จำแนกเป็นส่วนอื่นได้แล้ว หัวเรื่องของหน้าสารบัญ/หน้ารายการเอง ชื่ออื่นของรายการอ้างอิง (กฎชื่อผิดแจ้งอยู่แล้ว)
+    บรรทัดบท และบรรทัดที่แจ้งไปแล้ว (taken = norm ของหัวข้อ) · ส่วนที่ใกล้ที่สุดของบรรทัดต้องเป็นส่วนนี้ (บทคัดย่อไทย/อังกฤษไม่สลับกัน)
+    """
+    best, best_score = None, TOC_SECTION_NEAR_MIN - 1e-9
+    for page_idx, line in toc_lines:
+        head = _strip_toc_page_number(line).strip()
+        if (not head or _toc_section_kind(line) or is_list_page_heading(head) or is_misnamed_reference_heading(head)
+                or _chapter_match(head) is not None or norm(head) in taken):
+            continue
+        hit = near_section_kind(head)
+        if hit and hit[0] == kind and hit[1] > best_score:
+            best, best_score = (head, page_idx), hit[1]
+    return best
+
+
+def toc_section_canonical(kind, language, printed):
+    """หัวข้อที่ถูกของส่วนนี้ในสารบัญ ตามภาษาเล่ม (ไม่รู้ภาษา = อักษรของคำที่พิมพ์) — ชื่อที่ใกล้คำที่พิมพ์ที่สุด · จำแนกไม่ได้ = '' """
+    thai = language == "thai" or (language not in ("international", "thai_english")
+                                  and bool(re.search(r"[ก-๙]", printed or "")))
+    names = TOC_SECTION_NAMES[kind][0 if thai else 1]
+    if kind == "biography":
+        names = (expected_biography_heading(language, printed),)
+    key = norm(printed)
+    best = max(names, key=lambda name: difflib.SequenceMatcher(None, key, norm(name), autojunk=False).ratio())
+    return best if _toc_section_kind(best) == kind else ""
+
+
+def _report_toc_section_spelling(rep, toc_lines, kind, language, page_ref, taken):
+    """ส้ม FRONT.TOC_HEADING_SPELLING หัวข้อส่วนในสารบัญที่สะกดผิด (อัปเดต 2.7.1) — ถ้อยคำเดิมของกฎ · แจ้งแล้ว = True
+
+    อยู่ในฟังก์ชันของตัวเอง ไม่ใช่ใน run_check — รหัสกรณีของ rep.add เดิมใน run_check ไม่เลื่อน · taken เก็บหัวข้อที่แจ้งแล้ว
+    (กฎ LIST OF … ในสารบัญไม่แจ้งซ้ำ และบรรทัดหนึ่งแจ้งได้ส่วนเดียว)
+    """
+    hit = toc_section_misspelt(toc_lines, kind, taken)
+    if not hit:
+        return False
+    head, idx = hit
+    canonical = toc_section_canonical(kind, language, head)
+    if not canonical:
+        return False
+    taken.add(norm(head))
+    rep.add(TOC_HEADING_SPELLING_ZONE, "front_matter", f"สารบัญ ({page_ref(idx)})",
+            found_with_diff(f'สารบัญสะกดหัวข้อนี้ผิด เขียนว่า "{head}"', analyze_diff(head, canonical)),
+            f'หัวข้อในสารบัญต้องสะกดว่า "{canonical}"', f'แก้ตัวสะกดในสารบัญเป็น "{canonical}"',
+            "FRONT.TOC_HEADING_SPELLING")
+    return True
+
+
+def near_list_kind(line):
+    """หัวข้อหน้ารายการที่ใกล้ชื่อตาม template → (ชนิด list_*, คะแนน, ชื่อตาม template) หรือ None (ใกล้ส่วนอื่นมากกว่า = None)"""
+    hit = near_section_kind(line)
+    if not hit or not hit[0].startswith("list_") or hit[1] < LIST_NEAR_MIN:
+        return None
+    return hit
+
+
+def find_near_list_headings(pages, front_limit, toc_pages, list_pages, front_pages, cover_idx=None):
+    """หน้ารายการที่สารบัญระบุแต่หาหน้าไม่เจอ ซึ่งหัวข้อหน้าใกล้ชื่อตาม template → [(ดัชนีหน้า, หัวข้อที่พิมพ์, หัวข้อตาม template)]
+    และเขียนบรรทัดหัวข้อใน pages ใหม่ (แบบ find_near_headings 2.6) ให้ทุกกฎนับหน้านั้นเป็นหน้ารายการ
+
+    รายการที่สารบัญระบุ = บรรทัดที่มีเลขหน้า (หัวข้อของหน้าไม่มี) ที่จำแนกได้หรือใกล้ชื่อตาม template ·
+    หน้าที่ดู: ก่อนหน้าบทที่ 1 ที่ front_section_kind ยังไม่รู้จัก ไม่ใช่ปกหรือหน้าสารบัญ · 3 บรรทัดบนสุด ·
+    แต่ละชนิดได้หน้าเดียว (_pick_near_page — หน้าต่อหัวข้อเดียวกันติดกันได้) แต่ละหน้าเป็นได้ชนิดเดียว
+    """
+    if not toc_pages:
+        return []
+    later = [b for b in front_pages + list_pages if b > toc_pages[0]]
+    toc_idx = _toc_continuation_pages(pages, toc_pages[0], min(later) if later else len(pages))
+    named = set()
+    for idx in toc_idx:
+        for line in pages[idx].split("\n"):
+            if not _toc_page_label(line):
+                continue
+            kind = _toc_section_kind(line)
+            hit = near_list_kind(line) if not kind else None
+            kind = kind or (hit[0] if hit else "")
+            if kind.startswith("list_"):
+                named.add(kind)
+    for idx in list_pages:
+        for heading in top_lines(pages[idx], 8):
+            kind = _toc_section_kind(heading)
+            if kind.startswith("list_"):
+                named.discard(kind)
+                break
+    if not named:
+        return []
+    first = first_chapter_page(pages, FRONT_SCAN_MAX)
+    stop = min(front_limit, first) if first is not None else min(front_limit, len(pages))
+    hits = {}
+    for i in range(stop):
+        if i == cover_idx or i in toc_pages or i in list_pages or front_section_kind(pages[i])[0]:
+            continue
+        for line in top_lines(pages[i], 3):
+            hit = near_list_kind(line)
+            if hit:
+                if hit[0] in named:
+                    hits.setdefault(hit[0], []).append((i, hit[1], hit[2], line))
+                break
+    result, used = [], set()
+    for kind in sorted(named):
+        picked = _pick_near_page(hits.get(kind, []))
+        if not picked or used & set(picked[0]):
+            continue
+        idxs, canonical, line = picked
+        rewritten = _rewrite_near_line(pages[idxs[0]], line, canonical, False)
+        if front_section_kind(rewritten)[0] != "list" or _toc_section_kind(canonical) != kind:
+            continue                     # เขียนใหม่แล้วยังไม่นับ = ไม่เปลี่ยนอะไร คงแดงเดิม
+        for idx in idxs:
+            pages[idx] = _rewrite_near_line(pages[idx], line, canonical, False) if idx != idxs[0] else rewritten
+        used |= set(idxs)
+        result.append((idxs, soft(without_continuation(_strip_toc_page_number(line))), canonical))
+    return result
+
+
 def signature_preview(pdf_path, limit=20):
     """หน้าลงนามของเล่มแบบเร็ว สำหรับหน้าต่างตรวจหน้าลงนามก่อนตรวจเล่ม (อัปเดต 1.4)
 
@@ -14139,6 +14435,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     edge_numbered = set()      # หน้าที่แถบหัว/ท้ายกระดาษมีสิ่งที่อาจเป็นเลขหน้า (edge_page_number_hint อัปเดต 1.8)
     rotated_labels = {}        # เลขหน้าที่พิมพ์เป็นอักษรหมุน (rotated_page_label อัปเดต 1.8)
     number_spots = {}          # ตำแหน่งเลขหน้าต่อหน้า (page_number_spot อัปเดต 2.4 PAGE.NUMBER_POSITION)
+    mid_page_labels = set()    # หน้าที่เลขซึ่งอ่านได้อยู่กลางหน้า ไม่ใช่ขอบบน/ล่าง (label_word_mid_page อัปเดต 2.7.1)
     footers = []               # ข้อความในแถบท้ายกระดาษต่อหน้า — ข้อ PAGE.FOOTER_TEXT (อัปเดต 1.11)
     drawn_pages = set()        # หน้าส่วนนำที่ข้อความเป็นเส้นวาด ไม่ใช่ตัวอักษร (drawn_text_page อัปเดต 1.12.2)
     table_chapter_cells = {}   # ดัชนีหน้า → เลขบทที่ "บทที่ N" เป็นเซลล์ตาราง ไม่ใช่หัวบท (chapter_lines_far_right อัปเดต 1.12.3)
@@ -14186,7 +14483,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 pass
             _words = []                        # อ่านไม่ได้ = ไม่ใช้คำของแผ่นก่อน (hidden_header_words ด้านล่าง)
             try:
-                _words = _pg.extract_words()
+                _words = page_words(_pg)       # ช่องว่างที่วาดทับตัวเลขของเลขหน้าไม่นับ (อัปเดต 2.7.1)
                 header_words.append(header_tokens(_pg, words=_words))
                 if _i < 10:
                     fixed_band_headers[_i] = header_tokens(_pg, words=_words, widen=False)
@@ -14198,6 +14495,9 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                     rotated_labels[_i] = _rotated
                 number_spots[_i] = page_number_spot(_words, float(_pg.width or 0), float(_pg.height or 0),
                                                     _extract_page_label(pages[-1]))
+                if label_word_mid_page(_words, float(_pg.width or 0), float(_pg.height or 0),
+                                       _extract_page_label(pages[-1])):
+                    mid_page_labels.add(_i)
                 _cells = chapter_lines_far_right(_words)
                 if _cells:
                     table_chapter_cells[_i] = _cells
@@ -14307,6 +14607,11 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     for _near in near_headings:
         if _near.kind in _near_lists:
             _near_lists[_near.kind][:] = sorted(_near_lists[_near.kind] + list(_near.pages))
+    # หัวข้อหน้ารายการที่ใกล้ชื่อตาม template (อัปเดต 2.7.1) — นับเป็นหน้ารายการ และแจ้งส้มแบบหัวข้อเอกพจน์ (list_heading_typos)
+    for _list_at, _printed, _canonical in find_near_list_headings(
+            pages, front_limit, toc_pages, list_pages, sig_pages + abs_th_pages + abs_en_pages + ack_pages, cover_idx):
+        list_pages[:] = sorted(set(list_pages) | set(_list_at))
+        list_heading_typos.append((_list_at[0], _printed, _canonical))
     abs_th_idx = abs_th_pages[0] if abs_th_pages else None
     abs_en_idx = abs_en_pages[0] if abs_en_pages else None
     has_th_abs, has_en_abs = abs_th_idx is not None, abs_en_idx is not None
@@ -14365,6 +14670,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     _p("ตรวจเลขหน้าและความต่อเนื่อง")
     page_labels = {i: label for i, text in enumerate(pages)
                    if (label := _extract_page_label(text))}
+    drop_unlikely_last_line_labels(page_labels, pages, mid_page_labels, len(pages))   # อัปเดต 2.7.1
     merge_rotated_labels(page_labels, rotated_labels, edge_numbered)
     drop_hidden_cover_header(header_words, fixed_band_headers, visible_cover_headers, cover_idx)
     drop_cover_non_header_label(page_labels, header_words, cover_idx)
@@ -14498,14 +14804,14 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     _report_toc_page_ranges(rep, range_sources, pages, page_ref, n)
     toc_text = "\n".join(line for _page_idx, line in toc_lines)
     toc_entries = []
-    for source_page_idx, line in toc_lines:
+    for _k, (source_page_idx, line) in enumerate(toc_lines):
         kind = _toc_section_kind(line)
         if kind:
             toc_entries.append({
                 "kind": kind,
                 "source_page_idx": source_page_idx,
                 "raw": line.strip(),
-                "page_label": _toc_page_label(line),
+                "page_label": toc_entry_page_label(toc_lines, _k),   # เลขหน้าบนบรรทัดต่อของชื่อยาว (อัปเดต 2.7.1)
             })
     # บทคัดย่อไทยที่ข้อความเป็นเส้นวาด (อัปเดต 1.12.2) — มีหน้าอยู่จริงแต่อ่านไม่ได้ ไม่ใช่ "ขาดบทคัดย่อ"
     abs_th_drawn = None if abs_th_pages else drawn_abstract_page(
@@ -16136,7 +16442,14 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 if not candidates:
                     # หัวข้อที่ "มีอยู่แต่สะกดผิด" ต้องบอกว่าสะกดผิด ไม่ใช่บอกว่าไม่มี
                     # เพราะวิธีแก้คนละอย่างกัน (แก้ตัวสะกด ไม่ใช่เพิ่มบรรทัดใหม่)
-                    typo = _toc_misspelled_heading(toc_lines, section_label)
+                    # ส่วนนำ/ส่วนท้าย: เทียบกับชื่อจริงทั้งสองภาษา คำที่ถูกเป็นคำเดียวตามภาษาเล่ม (อัปเดต 2.7.1) ·
+                    # หน้ารายการ: ป้ายคือหัวข้อที่หน้าพิมพ์จริง เทียบแบบเดิม
+                    if not section_kind.startswith("list_") and _report_toc_section_spelling(
+                            rep, toc_lines, section_kind, book_wording_language, page_ref, toc_typos_reported):
+                        continue
+                    typo = None
+                    if section_kind.startswith("list_"):
+                        typo = _toc_misspelled_heading(toc_lines, section_label)
                     if typo:
                         head, typo_idx = typo
                         found_msg = f'สารบัญสะกดหัวข้อนี้ผิด เขียนว่า "{head}"'
