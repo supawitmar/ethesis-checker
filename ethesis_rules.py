@@ -509,6 +509,20 @@ RULE_CATALOG = {
         "references": ("กติกาปฏิบัติงาน (26 พ.ย. 2569): หัวบทที่พิมพ์ต่อท้ายเนื้อหาของบทก่อนในหน้าเดียวกัน (ไม่ขึ้นหน้าใหม่) "
                        "แจ้งแดงรายบท — เจ้าของเลือก \"ก\" = แดง",),
     },
+    "BODY.CHAPTER_WORD": {
+        "title": "คำว่า CHAPTER ในสารบัญและหน้าแรกของบทต้องสะกดถูก",
+        "title_en": "The word CHAPTER in the table of contents and on chapter pages must be spelt correctly",
+        "checks": "คำว่า CHAPTER หน้าเลขบทในสารบัญและหน้าแรกของบทต้องสะกดถูก — แจ้งข้อเดียวทั้งเล่ม",
+        "checks_en": (
+            "The word CHAPTER before the chapter number, in the table of contents and on the first page of each "
+            "chapter, must be spelt correctly; one item for the whole document"
+        ),
+        "basis": "template ส่วนเนื้อหา (\"CHAPTER N\") + กติกาปฏิบัติงาน (เจ้าของ 28 ธ.ค. 2569)",
+        "failure_zone": "RED",
+        "references": ("กติกาปฏิบัติงาน (28 ธ.ค. 2569 อัปเดต 2.8): เล่มจริงพิมพ์ \"CAPTURE 1\" … \"CAPTURE 6\" ทั้งสารบัญและหน้าแรกของบท "
+                       "ระบบหาบทไม่เจอ ได้แดง \"ไม่พบรายการบทในสารบัญ\" → อ่านเป็นบทจริงทุกกฎ แล้วแจ้งแดงข้อเดียว "
+                       "\"คำว่า CHAPTER สะกดผิด\" — เจ้าของอนุมัติถ้อยคำและสี \"แดง\"",),
+    },
     "BODY.CHAPTER_HEADING_LINES": {
         "title": "หัวบทต้องแยก \"บทที่ N\" กับชื่อบทเป็น 2 บรรทัดตาม template",
         "title_en": "Chapter headings put \"บทที่ N\"/\"CHAPTER N\" and the title on 2 lines, as in the template",

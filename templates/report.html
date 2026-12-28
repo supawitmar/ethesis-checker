@@ -983,6 +983,14 @@ var TR = [
   // อัปเดต 2.2: หมวดสารบัญและเนื้อหา · เลขบทรวมข้อเดียว (BODY.CHAPTER_NUMBER) · บทคัดย่อขึ้นหน้าใหม่ (FRONT.ABSTRACT_NEW_PAGE)
   // · ลำดับส่วนท้ายในสารบัญ (END.STRUCTURE)
   [/^สารบัญและเนื้อหา \(บท\)$/g, 'Table of Contents and Main Content (Chapters)'],
+  // อัปเดต 2.8: คำว่า CHAPTER สะกดผิดในสารบัญ/หน้าแรกของบท (BODY.CHAPTER_WORD)
+  [/^สารบัญ \((?:หน้า )?([^()]+)\) บทที่ ([\d,–\s]+) และหน้าแรกของบทที่ ([\d,–\s]+)$/g,
+   'Table of contents (page $1), chapter $2, and the first page of chapter $3'],
+  [/^สารบัญ \((?:หน้า )?([^()]+)\) และหน้าแรกของบทที่ ([\d,–\s]+)$/g,
+   'Table of contents (page $1) and the first page of chapter $2'],
+  [/^หน้าแรกของบทที่ ([\d,–\s]+)$/g, 'The first page of chapter $1'],
+  [/^คำว่า CHAPTER สะกดผิด เขียนว่า ((?:"[^"]*", )*"[^"]*")$/g, 'The word CHAPTER is misspelt: it reads $1'],
+  [/^ต้องแก้เป็น "CHAPTER" ทุกบท$/g, 'Change it to "CHAPTER" in every chapter'],
   [/^บทที่ ([\d,–\s]+) ในสารบัญ \((?:หน้า )?([^()]+)\) และในเนื้อหา \((?:หน้า )?([^()]+)\)$/g,
    'Chapter $1 in the table of contents (page $2) and in the body (page $3)'],
   [/^บทที่ ([\d,–\s]+) ในสารบัญ \((?:หน้า )?([^()]+)\) และบทที่ ([\d,–\s]+) ในเนื้อหา \((?:หน้า )?([^()]+)\)$/g,

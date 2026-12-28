@@ -86,6 +86,8 @@ COMMITTEE_HEADING_PLURAL_ZONE = rule_zone("FRONT.COMMITTEE_HEADING_PLURAL", "YEL
 # ชื่อบทในสารบัญกับในเนื้อหาไม่ตรงกัน: โหมด free = ส้มรอยืนยัน ให้เจ้าหน้าที่ดูด้วยตา · strict = แดง (กฎ FRONT.TOC)
 TOC_TITLE_FREE_ZONE = "ORANGE"
 CHAPTER_NEW_PAGE_ZONE = rule_zone("BODY.CHAPTER_NEW_PAGE", "RED")
+# อัปเดต 2.8 (เจ้าของอนุมัติ 28 ธ.ค. 2569 "แดง"): คำว่า CHAPTER สะกดผิดในสารบัญ/หน้าแรกของบท (find_chapter_word_spelling)
+CHAPTER_WORD_ZONE = rule_zone("BODY.CHAPTER_WORD", "RED")
 # อัปเดต 2.2 (เจ้าของอนุมัติ 18 ธ.ค. 2569): บทคัดย่ออีกภาษาเริ่มต่อในหน้าเดียวกับท้ายบทคัดย่อแรก = แดง
 ABSTRACT_NEW_PAGE_ZONE = rule_zone("FRONT.ABSTRACT_NEW_PAGE", "RED")
 # keyword เกิน 5 คำ = ข้อสังเกต ผ่านได้ (เจ้าหน้าที่สั่ง ก.ย. 2569) กฎอื่นของ
@@ -13569,6 +13571,259 @@ FRONT_SCAN_MIN = 20
 FRONT_SCAN_MAX = 80
 
 
+# ---------- คำว่า CHAPTER สะกดผิด (อัปเดต 2.8 เจ้าของอนุมัติ 28 ธ.ค. 2569 "แดง") ----------
+# เล่มจริง (อังกฤษ 389 แผ่น) สารบัญและหน้าแรกของทุกบทพิมพ์ "CAPTURE 1" … "CAPTURE 6" ระบบหาบทไม่เจอเลย ได้แดง
+# "ไม่พบรายการบทในสารบัญ" และกฎของบททุกข้อเงียบ · หาคำที่ใกล้ CHAPTER (difflib) ต้นบรรทัดตามด้วยเลขบท แล้วเขียนบรรทัดนั้นใหม่
+# เป็น CHAPTER ครั้งเดียวก่อนกฎอื่น (แบบ find_near_headings 2.6) ทุกกฎจึงนับเป็นบทจริง แล้วแจ้งแดงข้อเดียวทั้งเล่ม
+CHAPTER_WORD = "CHAPTER"
+CHAPTER_WORD_NEAR_MIN = 0.7          # CAPTURE 0.71 · CHAP 0.73 · CHART 0.67 ไม่ถึง
+CHAPTER_WORD_SURE = 0.85             # CHAPTRE/CHARTER/CHEPTER 0.86 · CHAPER/CHATER 0.92 · CHAPTERS 0.93
+CHAPTER_WORD_NEVER = frozenset({"CHAPTER", "CHART", "CAPTION", "CASE", "PHASE", "PART", "STAGE", "TABLE",
+                                "SECTION", "FIGURE", "APPENDIX"})
+_CHAPTER_WORD_LINE = re.compile(
+    r'^(\s*)([A-Za-z]{3,10})(\.?)(\s+|(?=\d))(\d{1,2}|[IVXL]{1,6}|[ivxl]{1,6}|[\u2160-\u217F])(?=$|[\s.:])')
+
+
+def misspelt_chapter_word(line):
+    """บรรทัดที่ขึ้นต้นด้วยคำที่ใกล้ CHAPTER (ไม่ใช่ CHAPTER) ตามด้วยเลขบท → (คำตามที่พิมพ์, คำตัวใหญ่, เลขบท, ความเหมือน) หรือ None
+
+    ไม่นับ: คำในรายการห้าม (CHART CAPTION CASE PHASE PART STAGE TABLE SECTION FIGURE APPENDIX) และคำที่เหมือนไม่ถึง 0.7 ·
+    "CHAP. 1" = คำ "CHAP." (0.73) · "CHAPTERS 1" = คำ "CHAPTERS" (0.93) · เลขอารบิกหรือโรมัน ตัวใหญ่/เล็ก
+    """
+    found = _CHAPTER_WORD_LINE.match(soft(line))
+    if not found:
+        return None
+    word = found.group(2).upper()
+    if word in CHAPTER_WORD_NEVER:
+        return None
+    score = difflib.SequenceMatcher(None, word, CHAPTER_WORD).ratio()
+    token = found.group(5)
+    number = int(token) if token.isdigit() else _roman_to_int(token)
+    if score < CHAPTER_WORD_NEAR_MIN or not number:
+        return None
+    return found.group(2) + found.group(3), word, number, score
+
+
+def _chapter_word_like(printed):
+    word = re.sub(r'\W', '', printed or '')
+    if word.isupper():
+        return CHAPTER_WORD
+    return CHAPTER_WORD.title() if word[:1].isupper() else CHAPTER_WORD.lower()
+
+
+def fix_chapter_line(line, spellings):
+    """บรรทัดที่เปลี่ยนคำ CHAPTER ที่สะกดผิด (spellings = {คำตัวใหญ่}) เป็น CHAPTER ตามตัวใหญ่/เล็กเดิม — ไม่เข้า = บรรทัดเดิม"""
+    hit = misspelt_chapter_word(line)
+    if not hit or hit[1] not in spellings:
+        return line
+    return _CHAPTER_WORD_LINE.sub(lambda m: m.group(1) + _chapter_word_like(m.group(2)) + m.group(4) + m.group(5),
+                                  line, count=1)
+
+
+def fix_chapter_words(words, spellings):
+    """คำของหน้า (extract_words) ที่เปลี่ยนคำแรกของแถว "<คำสะกดผิด> <เลขบท>" เป็น CHAPTER — ใช้กับตัวอ่านที่อ่านจากคำ ไม่ใช่ข้อความหน้า"""
+    if not spellings or not words:
+        return words
+    fixed = {}
+    for row in _word_rows(words):
+        hit = misspelt_chapter_word(" ".join(w["text"] for w in row))
+        if hit and hit[1] in spellings and row[0]["text"].startswith(hit[0]):
+            fixed[id(row[0])] = _chapter_word_like(hit[0]) + row[0]["text"][len(hit[0]):]
+    return [dict(w, text=fixed[id(w)]) if id(w) in fixed else w for w in words]
+
+
+def chapter_page_reads(pdf_page, text, words, colour_words):
+    """อ่านหัวบทจากคำ/ตัวอักษรของหน้าที่เขียนคำ CHAPTER ใหม่ (อัปเดต 2.8) — ทีละตัวอ่าน → ("cells"/"numbers"/"heads"/"rows", ค่า)
+
+    ลำดับและเงื่อนไขเดียวกับลูปอ่านหน้าของ run_check (1.12.3 · 1.15 · 1.17 · 1.17.1 · 1.19.1) · คืนทีละตัว ผู้เรียกเก็บทันที —
+    ตัวอ่านที่ล้มกลางหน้า ตัวก่อนหน้าเก็บไว้แล้ว ตัวที่เหลือใช้ของเดิม เหมือนลูปอ่านหน้า · "heads" = (หัวบท, ชิดซ้าย)
+    """
+    lines = text.splitlines()
+    yield "cells", chapter_lines_far_right(words)
+    if any(_chapter_match(line) is not None for line in lines):
+        yield "numbers", styled_number_lines(words, pdf_page.chars)
+    if any(one_line_chapter(line) for line in lines):
+        left = set()
+        yield "heads", (styled_one_line_chapters(words, pdf_page.chars, left_aligned=left), left)
+    normed = norm(text)
+    if "บทท" in normed or "CHAPTER" in normed:
+        yield "rows", chapter_page_rows(colour_words, float(pdf_page.height or 0))
+
+
+def _chapter_word_contents_pages(pages, limit):
+    """หน้าสารบัญ (หน้าแรกที่ front_section_kind = "toc" + หน้าต่อ) ภายใน limit แผ่น — ยังไม่รู้ front_limit ตอนนี้"""
+    end = min(limit, len(pages))
+    starts = [i for i in range(end) if front_section_kind(pages[i])[0] == "toc"]
+    if not starts:
+        return []
+    later = [i for i in range(starts[0] + 1, end) if front_section_kind(pages[i])[0] not in ("", "toc")]
+    return _toc_continuation_pages(pages, starts[0], min(later) if later else end)
+
+
+def _chapter_word_toc_entries(pages, contents):
+    """บรรทัดบทของสารบัญ → ([(หน้า, แถว, hit)], {เลขบทที่พิมพ์ CHAPTER/บทที่ ถูก}) — บรรทัดหรือบรรทัดถัดไปต้องมีเลขหน้า
+
+    ชื่อบทยาวที่ตัดขึ้นบรรทัดใหม่ เลขหน้าอยู่บรรทัดต่อ (toc_entry_page_label) — ไม่นับบทนั้นบทเดียว เลขบทจะขาดช่วง แล้วทั้งเล่มไม่แจ้ง
+    """
+    hits, correct = [], set()
+    for idx in contents:
+        rows = pages[idx].split('\n')
+        filled = [k for k, row in enumerate(rows) if row.strip()]
+        entries = []                                     # บรรทัดของหน้าที่คำสะกดผิดเป็น CHAPTER แล้ว = เห็นว่าเป็นรายการใหม่
+        for k in filled:
+            near = misspelt_chapter_word(rows[k])
+            entries.append((idx, soft(fix_chapter_line(rows[k], {near[1]}) if near else rows[k])))
+        for at, k in enumerate(filled):
+            line = soft(rows[k])
+            following = soft(rows[filled[at + 1]]) if at + 1 < len(filled) else ""
+            hit = misspelt_chapter_word(line)
+            head = _CHAPTER_WORD_LINE.match(line) if hit else _TOC_CHAPTER_NUMBER.match(line)
+            if not head:
+                continue
+            rest = line[head.end():].strip()
+            carries = (bool(re.search(r'[A-Za-zก-๙]', rest)) and bool(_toc_page_label(rest))) or (
+                not rest and bool(_toc_page_label(following)) and not misspelt_chapter_word(following)
+                and not _TOC_CHAPTER_NUMBER.match(following))
+            if not carries and (not rest or re.search(r'[A-Za-zก-๙]', rest)):
+                wrapped = entries[:at] + [(idx, rest or CHAPTER_WORD)] + entries[at + 1:]     # ไม่อ่านเลขบทเป็นเลขหน้า
+                carries = bool(toc_entry_page_label(wrapped, at, limit=2 if rest else 3))
+            if not carries:
+                continue
+            if hit:
+                hits.append((idx, k, hit))
+            else:
+                token = head.group(1)
+                number = int(token) if token.isdigit() else _roman_to_int(token)
+                if number:
+                    correct.add(number)
+    return hits, correct
+
+
+def _page_chapter_head(tls, j, line):
+    """เลขบทของบรรทัด j ในบรรทัดต้นหน้า ถ้าเป็นหัวบท (กติกาเดียวกับ first_chapter_page) — None ถ้าไม่ใช่"""
+    def toc_like(text):
+        return _strip_toc_page_number(text).strip() != soft(text)
+    if chapter_line_in_sentence(line, _previous_content_line(tls, j)) or is_continuation_heading(line):
+        return None
+    number = _chapter_match(line)
+    if number is not None and j + 1 < len(tls) and not re.match(r'\d', tls[j + 1]) \
+            and not is_continuation_heading(tls[j + 1]) and not toc_like(tls[j + 1]):
+        return number
+    hit = one_line_chapter(line)
+    if hit and not toc_like(line):
+        return hit[0]
+    return None
+
+
+def _chapter_word_page_heads(pages, contents):
+    """หัวบทต้นหน้า (นอกสารบัญ/หน้ารายการ) → ([(หน้า, แถว, hit)], {เลขบทที่หัวบทพิมพ์ถูก})"""
+    hits, correct = [], set()
+    skip = set(contents)
+    scan = BODY_RULES['heading_scan_lines']
+    for i, text in enumerate(pages):
+        if i in skip:
+            continue
+        rows = text.split('\n')
+        filled = [k for k, row in enumerate(rows) if row.strip()][:scan]
+        tls = [rows[k].strip() for k in filled]
+        found, right = [], set()
+        for j, line in enumerate(tls):
+            hit = misspelt_chapter_word(line)
+            if hit:
+                if _page_chapter_head(tls[:j] + [fix_chapter_line(line, {hit[1]})] + tls[j + 1:], j,
+                                      fix_chapter_line(line, {hit[1]})) == hit[2]:
+                    found.append((i, filled[j], hit))
+            elif (number := _page_chapter_head(tls, j, line)) is not None:
+                right.add(number)
+        if (found or right) and not (front_section_kind(text)[0] in ("toc", "list") or looks_like_contents_page(text)):
+            hits += found
+            correct |= right
+    return hits, correct
+
+
+def _chapter_word_place_ok(numbers, correct, others, other_place, sure):
+    """คำนี้ในที่นี้ (สารบัญ/หน้าบท) เป็นคำ CHAPTER ที่สะกดผิดไหม
+
+    numbers = เลขบทที่คำนี้นำ · correct = เลขบทที่พิมพ์ถูกในที่เดียวกัน · others = เลขบทของคำสะกดผิดคำอื่นในที่เดียวกัน ·
+    other_place = เลขบททั้งหมดของอีกที่ · ต้อง: ไม่ซ้ำกับเลขที่พิมพ์ถูก · เลขบทรวมในที่นี้ไล่ 1, 2, 3 … ไม่ขาด · อีกที่มีบทเลขเดียวกันครบ ·
+    ความเหมือนต่ำกว่า 0.85 (CAPTURE CHAP) ต้องเป็นคำเดียวกันอย่างน้อย 2 บทติดกันด้วย — บรรทัดเดียวพอเฉพาะคำที่ใกล้มาก (≥ 0.85)
+    """
+    if not numbers or numbers & correct:
+        return False
+    every = numbers | correct | others
+    if every != set(range(1, max(every) + 1)) or not numbers <= other_place:
+        return False
+    return sure or (len(numbers) >= 2 and numbers == set(range(min(numbers), max(numbers) + 1)))
+
+
+def find_chapter_word_spelling(pages, limit=FRONT_SCAN_MAX):
+    """คำว่า CHAPTER ที่สะกดผิดในสารบัญและหน้าแรกของบท → ข้อมูลข้อแจ้ง หรือ None · เขียนบรรทัดใน pages ใหม่เป็น CHAPTER
+
+    คืน {"spellings": {คำตัวใหญ่}, "printed": [คำตามที่พิมพ์], "toc_pages": [...], "toc_chapters": {...}, "page_chapters": {...},
+    "chapters": {เลขบททั้งเล่ม}, "fixed_pages": {หน้าที่เขียนใหม่: {คำตัวใหญ่}}} · ภาษาไทย ("บทที่") ไม่มีกฎนี้
+    """
+    contents = _chapter_word_contents_pages(pages, limit)
+    toc_hits, toc_correct = _chapter_word_toc_entries(pages, contents)
+    page_hits, page_correct = _chapter_word_page_heads(pages, contents)
+    if not toc_hits and not page_hits:
+        return None
+    toc_all = toc_correct | {hit[2] for _i, _k, hit in toc_hits}
+    page_all = page_correct | {hit[2] for _i, _k, hit in page_hits}
+    accepted = {"toc": set(), "pages": set()}
+    for place, hits, correct, other in (("toc", toc_hits, toc_correct, page_all),
+                                        ("pages", page_hits, page_correct, toc_all)):
+        words = {}
+        for _i, _k, hit in hits:
+            words.setdefault(hit[1], (hit[3], set()))[1].add(hit[2])
+        for word, (score, numbers) in words.items():
+            others = set().union(*([n for w, (_s, n) in words.items() if w != word] or [set()]))
+            if _chapter_word_place_ok(numbers, correct, others, other, score >= CHAPTER_WORD_SURE):
+                accepted[place].add(word)
+    if not accepted["toc"] and not accepted["pages"]:
+        return None
+    printed, fixed_pages, toc_pages, toc_chapters, page_chapters = {}, {}, [], set(), set()
+    for place, hits in (("toc", toc_hits), ("pages", page_hits)):
+        for idx, k, hit in hits:
+            if hit[1] not in accepted[place]:
+                continue
+            printed.setdefault(hit[1], hit[0])
+            rows = pages[idx].split('\n')
+            rows[k] = fix_chapter_line(rows[k], {hit[1]})
+            pages[idx] = '\n'.join(rows)
+            fixed_pages.setdefault(idx, set()).add(hit[1])
+            if place == "toc":
+                toc_chapters.add(hit[2])
+                if idx not in toc_pages:
+                    toc_pages.append(idx)
+            else:
+                page_chapters.add(hit[2])
+    return {"spellings": set(printed), "printed": list(printed.values()), "toc_pages": toc_pages,
+            "toc_chapters": toc_chapters, "page_chapters": page_chapters, "chapters": toc_all | page_all,
+            "fixed_pages": fixed_pages}
+
+
+def _report_chapter_word_spelling(rep, found, page_ref):
+    """ข้อเดียวทั้งเล่ม ถ้อยคำที่เจ้าของอนุมัติ 28 ธ.ค. 2569 — ตำแหน่งบอกเฉพาะที่ผิด (สารบัญ / หน้าแรกของบท / ทั้งสอง) และเฉพาะบทที่ผิด ·
+    "ทุกบท" เมื่อผิดทุกบท · คำที่สะกดผิดหลายแบบยกมาทุกแบบ"""
+    if not found:
+        return
+    wrong = found["toc_chapters"] | found["page_chapters"]
+    every = wrong == found["chapters"]
+    toc_ref = ", ".join(page_ref(i) for i in found["toc_pages"])
+    toc_some = found["toc_chapters"] != found["chapters"]          # ผิดบางบทในสารบัญ = บอกเลขบท
+    toc_list, pages_list = _chapter_list(found["toc_chapters"]), _chapter_list(found["page_chapters"])
+    if found["toc_chapters"] and found["page_chapters"]:
+        location = (f"สารบัญ ({toc_ref}) บทที่ {toc_list} และหน้าแรกของบทที่ {pages_list}" if toc_some
+                    else f"สารบัญ ({toc_ref}) และหน้าแรกของบทที่ {pages_list}")
+    elif found["toc_chapters"]:
+        location = f"สารบัญ ({toc_ref}) บทที่ {toc_list}" if toc_some else f"สารบัญ ({toc_ref})"
+    else:
+        location = f"หน้าแรกของบทที่ {pages_list}"
+    spellings = ", ".join(f'"{word}"' for word in found["printed"])
+    rep.add(CHAPTER_WORD_ZONE, "body", location, f"คำว่า CHAPTER สะกดผิด เขียนว่า {spellings}",
+            'ต้องแก้เป็น "CHAPTER" ทุกบท' if every else 'ต้องแก้เป็น "CHAPTER"', "", "BODY.CHAPTER_WORD")
+
+
 def first_chapter_page(pages, limit):
     """ดัชนีแผ่นแรกที่ขึ้นบทที่ 1 (หัวบท 2 บรรทัด "CHAPTER 1"/"บทที่ 1" + ชื่อบท หรือบรรทัดเดียว) ภายใน limit แผ่น — None ถ้าไม่พบ
 
@@ -14537,6 +14792,35 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     # ฟอนต์ที่ทำตัวอักษรเพี้ยนหน้าหนึ่งก็ใช้ทั้งเล่ม — ตัวสะกดระดับวรรณยุกต์/สระของเล่มนี้เชื่อไม่ได้ (ดู Report.add)
     rep.marks_unreliable = bool(font_damaged)
 
+    # คำว่า CHAPTER สะกดผิด (อัปเดต 2.8) — เขียนบรรทัดใหม่เป็น CHAPTER ก่อนกฎอื่นทุกข้อ แล้วอ่านหัวบทจากคำของหน้านั้นใหม่
+    chapter_word = find_chapter_word_spelling(pages)
+    if chapter_word:
+        try:
+            with pdfplumber.open(pdf_path) as _pdf:
+                for _i, _spellings in sorted(chapter_word["fixed_pages"].items()):
+                    try:                   # ทีละหน้า ทีละตัวอ่าน — ล้มที่ไหน ตัวที่ยังไม่ได้อ่านใช้ของเดิม หน้าอื่นอ่านต่อ
+                        _pg = _pdf.pages[_i]
+                        _words = fix_chapter_words(page_words(_pg), _spellings)
+                        _colour = fix_chapter_words(_pg.extract_words(extra_attrs=["non_stroking_color"]), _spellings)
+                        for _what, _value in chapter_page_reads(_pg, pages[_i], _words, _colour):
+                            if _what == "heads":
+                                _value, _left = _value
+                                for _store, _got in ((one_line_heads, _value), (one_line_left, _left)):
+                                    _store.pop(_i, None)
+                                    if _got:
+                                        _store[_i] = _got
+                            elif _what == "rows":
+                                chapter_rows[_i] = _value
+                            else:
+                                _store = table_chapter_cells if _what == "cells" else number_line_heads
+                                _store.pop(_i, None)
+                                if _value:
+                                    _store[_i] = _value
+                    except Exception:
+                        pass
+        except Exception:
+            pass                       # เปิดไฟล์ซ้ำไม่ได้ = ใช้ของเดิม (ข้อความหน้าเขียนใหม่แล้ว)
+
     all_norm = norm("\n".join(pages))
     doc_type = next((t for t, ms in TYPE_MARKERS.items()
                      if any(norm(m) in all_norm for m in ms)), None)
@@ -15158,6 +15442,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 f'หัวข้อหน้านี้ต้องเป็น "{canonical}" ตาม template', f'แก้หัวข้อเป็น "{canonical}"',
                 "FRONT.TOC_HEADING_SPELLING")
     _report_near_headings(rep, near_headings, page_ref)          # อัปเดต 2.6 หัวข้อส่วนที่ใกล้ชื่อตาม template
+    _report_chapter_word_spelling(rep, chapter_word, page_ref)    # อัปเดต 2.8 คำว่า CHAPTER สะกดผิด
 
     # หัวข้อระดับหลักในสารบัญต้องเป็นตัวหนา (ไม่บังคับหัวข้อย่อย 1.1, 1.2, ...)
     toc_scan_pages = toc_page_indices
@@ -15178,7 +15463,10 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                         continue
                     nonbold = []
                     for line in _font_lines(_pl.pages[toc_idx]):
-                        if _is_toc_major_heading(line['text']) and line['bold_ratio'] < 0.8:
+                        # บรรทัดบทที่คำว่า CHAPTER สะกดผิดนับเป็นหัวข้อหลักด้วย (อัปเดต 2.8) — ยกมาตามที่พิมพ์
+                        _major = (fix_chapter_line(line['text'], chapter_word["spellings"]) if chapter_word
+                                  else line['text'])
+                        if _is_toc_major_heading(_major) and line['bold_ratio'] < 0.8:
                             # ไม่ยกจุดนำสายตายาว ๆ ต่อท้ายชื่อหัวข้อ (อัปเดต 1.25.5)
                             nonbold.append(_strip_trailing_leader(re.sub(r'\s+(?:\d+|[ivxlcdm]+)\s*$', '',
                                                                          line['text'], flags=re.I)))
