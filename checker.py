@@ -41,6 +41,7 @@ from ethesis_rules import (
 from thai_text import fix_thai_pua, fold_sara_am, fold_sara_am_in, strip_student_title
 from glyph_outlines import TYPE0_OUTLINE_CHARS
 import thai_words
+import qualifications
 
 FRONT_FAILURE_ZONE = FRONT_MATTER_RULES['failure_zone']
 BOLD_FAILURE_ZONE = rule_zone("FORMAT.BOLD", "ORANGE")
@@ -2298,13 +2299,16 @@ def _signature_grid(pdf_page, student_names=()):
         while not text and below:
             text = cell(below[0], left)
             # ป้ายบทบาทหรือคุณวุฒิ ไม่ใช่ชื่อ — ช่องนี้ไม่มีชื่อจริง
-            if norm(text) in _SIG_ROLE_LABELS or '(' in text or _DEGREE_ABBR_TOKEN.search(text):
+            if (norm(text) in _SIG_ROLE_LABELS or '(' in text or _DEGREE_ABBR_TOKEN.search(text)
+                    or qualifications.starts_with_qualification(text)):
                 return '', rows
             below = below[1:]
         rows = below
         if text and not text.rstrip().endswith(',') and rows:
             more = cell(rows[0], left)
-            if more.rstrip().endswith(',') and '(' not in more and not _DEGREE_ABBR_TOKEN.search(more):
+            # "Diplomate," / "Dip.," ใต้ชื่อเป็นคุณวุฒิ ไม่ใช่ชื่อต่อบรรทัด (อัปเดต 2.9.1)
+            if (more.rstrip().endswith(',') and '(' not in more and not _DEGREE_ABBR_TOKEN.search(more)
+                    and not qualifications.starts_with_qualification(more)):
                 return f'{text} {more}', rows[1:]
         return text, rows
 
@@ -2347,7 +2351,9 @@ def _signature_grid(pdf_page, student_names=()):
         name, below = name_cell(nrow, rows, left=False)
         if not name or _sig_is_dotted(name) or not _sig_clean_name(name):
             return False
-        return bool(_DEGREE_ABBR_TOKEN.search(qual_cell(below, left=False)))
+        qual = qual_cell(below, left=False)
+        # คุณวุฒิวิชาชีพไม่มีจุด ("Diplomate, Thai Board of X") ก็เป็นหน้าตาช่องกรรมการ (อัปเดต 2.9.1)
+        return bool(_DEGREE_ABBR_TOKEN.search(qual) or qualifications.has_qualification(qual))
 
     members, member_quals, member_raw = {}, {}, {}
     # แถวเส้นประสุดท้ายคือช่องสถาบัน (คณบดี / ประธานหลักสูตร) ไม่ใช่กรรมการ — ตัดทิ้ง เว้นแต่ช่องสถาบันไม่อยู่บนหน้า
@@ -5790,7 +5796,10 @@ def _committee_entry_complete(line):
     tail = soft(line).rstrip()
     if tail.endswith((",", ";")):
         return False
-    tokens = _committee_tokens(tail)
+    tokens = qualifications.join_tokens(_committee_tokens(tail))
+    # คุณวุฒิวิชาชีพ (อัปเดต 2.9.1) จบคนแล้ว เว้นแต่จบกลางชื่อสาขา ("THAI BOARD OF" / "… AND") — สาขาห่อไปบรรทัดถัดไป
+    if qualifications.is_qualification(tokens[-1]):
+        return not qualifications.ends_mid_qualification(tokens[-1])
     # ตัวย่อไม่มีจุดท้ายรายการ ("…, MD., FRCOST") ก็จบคนแล้ว — ชื่อคนไม่ใช่ตัวย่อคำเดียวตามรายการ (อัปเดต 1.22)
     return _is_degree_only(tokens[-1]) or (len(tokens) > 1 and _is_undotted_degree(tokens[-1]))
 
@@ -5819,8 +5828,13 @@ def abstract_committee_block(page_text):
             break
         # ยังอยู่ในรายชื่อได้สองแบบ: บรรทัดนี้มีคุณวุฒิอยู่ในตัว หรือบรรทัดก่อนหน้า
         # ยังค้างอยู่กลางรายการ (ยังไม่จบด้วยคุณวุฒิ) แปลว่าบรรทัดนี้คือส่วนที่ห่อคำมา
-        continues = (_DEGREE_ABBR_TOKEN.search(soft(line))
-                     or not _committee_entry_complete(" ".join(block_lines)))
+        # บรรทัดที่มีคุณวุฒิวิชาชีพก็เป็นรายชื่อ · ชื่อสาขาของคุณวุฒิวิชาชีพห่อบรรทัดได้โดยไม่มีอะไรบอกว่ายังไม่จบ
+        # ("… THAI BOARD OF PEDIATRIC" / "DENTISTRY, ชื่อคนถัดไป") จึงดูที่บรรทัดถัดไปแทน (อัปเดต 2.9.1)
+        so_far = " ".join(block_lines)
+        continues = (_DEGREE_ABBR_TOKEN.search(soft(line)) or qualifications.has_qualification(soft(line))
+                     or not _committee_entry_complete(so_far)
+                     or (qualifications.is_capitals(soft(line))
+                         and qualifications.has_qualification(_committee_tokens(soft(so_far))[-1])))
         if not continues:
             break
         block_lines.append(line)
@@ -5975,6 +5989,8 @@ def _is_person_in_degree_slot(tok):
     - ไม่มีคำนำหน้า: ต้องไม่ขึ้นต้นด้วยตัวย่อคุณวุฒิ ไม่มีวงเล็บ ไม่มีคำในชื่อปริญญา และหน้าตาเป็นชื่อคน
     """
     text = (tok or "").strip()
+    if qualifications.is_qualification(text):       # "FELLOWSHIP IN X" "หนังสืออนุมัติ สาขา…" (อัปเดต 2.9.1)
+        return False
     stripped = _strip_committee_title(text)
     if stripped != text:
         return _looks_like_person_name(stripped) and not _ABS_DEGREE_HEAD.match(stripped)
@@ -6014,7 +6030,8 @@ def _scan_abstract_committee(block):
     """
     expect_name = True
     last_kind = None
-    tokens = [t for t in _committee_tokens(block) if t]
+    # "DIPLOMATE, THAI BOARD OF X" เป็นคุณวุฒิเดียว (จุลภาคเป็นส่วนของชื่อคุณวุฒิ — อัปเดต 2.9.1)
+    tokens = qualifications.join_tokens([t for t in _committee_tokens(block) if t])
     for at, tok in enumerate(tokens):
         # "ชื่อ นามสกุล (คุณวุฒิ)" = ชื่อกับคุณวุฒิของคนเดียวกัน (อัปเดต 1.27) — ข้อแดงคุณวุฒิในวงเล็บแจ้งแยก
         # อยู่ช่องคุณวุฒิ (คนก่อนไม่มีคุณวุฒิ) ก็เป็นคนใหม่ เหมือนชื่อคนในช่องคุณวุฒิ (1.19)
@@ -6033,7 +6050,9 @@ def _scan_abstract_committee(block):
             # — เล่มจริงพิมพ์ "PH.D., ชื่อ, PH.D., ชื่อ, …" เดิมนับ "PH.D." ตัวแรกเป็นชื่อ ได้แดง 'ไม่มีคุณวุฒิต่อท้าย: "PH.D."'
             # และรายชื่ออ่านไม่น่าเชื่อถือ จึงไม่เทียบจำนวนกับ บฑ.1 · คุณวุฒิก่อนชื่อแรกไม่เป็นของใคร (abstract_committee_people ข้ามไป)
             # ตัวย่อไม่มีจุด ("FRCOST") ยังนับเฉพาะต่อจากคุณวุฒิตามกฎ 1.22
-            if _is_degree_only(tok) or (last_kind == "degree" and _is_undotted_degree(tok)):
+            # คุณวุฒิวิชาชีพตามคลัง (Board / Diplomate / Cert. in / วว / อว / BCP …) ไม่ใช่ชื่อคนไม่ว่าอยู่ตรงไหน (อัปเดต 2.9.1)
+            if (_is_degree_only(tok) or qualifications.is_qualification(tok)
+                    or (last_kind == "degree" and _is_undotted_degree(tok))):
                 yield "degree", tok, False
                 last_kind = "degree"
                 continue
@@ -6068,7 +6087,9 @@ def _scan_abstract_committee(block):
         # ตำแหน่งวิชาการมีจุดเหมือนตัวย่อคุณวุฒิ ("Assoc. Prof. ชื่อ") ก้อนแบบนั้นคือชื่อคน ไม่ใช่คุณวุฒิ
         nxt = tokens[at + 1] if at + 1 < len(tokens) else ""
         next_is_degree = bool(_ABS_DEGREE_HEAD.match(nxt)) and _strip_committee_title(nxt) == nxt
-        if not m or not _looks_like_person_name(rest) or not next_is_degree:
+        # ที่เหลือเป็นคุณวุฒิวิชาชีพ ("Dip. Thai Board of X" · "M.D. THAI BOARD OF X") = ทั้งก้อนเป็นคุณวุฒิ (อัปเดต 2.9.1)
+        if (not m or not _looks_like_person_name(rest) or not next_is_degree
+                or qualifications.is_qualification(tok) or qualifications.is_qualification(rest)):
             # ทั้งก้อนคือคุณวุฒิ (รวมคุณวุฒิหลายท่อนอย่าง "Dr. rer. nat." และคุณวุฒิที่มีสาขาไม่มีวงเล็บ)
             yield "degree", tok, False
             expect_name = True
@@ -6090,6 +6111,9 @@ def abstract_committee_bare_subjects(block):
     for kind, text, _ in _scan_abstract_committee(block):
         m = _ABS_DEGREE_HEAD.match(text) if kind == "degree" else None
         rest = text[m.end():].strip() if m else ""
+        # ชื่อ Board / Diplomate มีสาขาในตัว ("Dip. Thai Board of X") ไม่ใช่ "สาขาไม่มีวงเล็บ" (อัปเดต 2.9.1)
+        if qualifications.is_qualification(text) or qualifications.is_qualification(rest):
+            continue
         if rest and not re.search(r'[.()]', rest) and len(re.findall(r'[A-Za-zก-ฮ]', rest)) >= 3:
             out.append(text)
     return out
