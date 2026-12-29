@@ -189,6 +189,21 @@ check('เลือกแถวตามวันที่เข้าคิว'
 check('วันที่ตรวจเขียนเป็นวันที่จริง ไม่ใช่ข้อความ',
       Object.prototype.toString.call(sheet.wrote['วันที่ตรวจ']), '[object Date]');
 
+// ---- วันที่ต้องแสดงเป็น วัน/เดือน/ปี ทุกแถว ----
+// ของจริง (29 ธ.ค. 2569): ช่องที่ไม่มีรูปแบบวันที่แสดงตามภูมิภาคของชีท (สหรัฐฯ) เป็น 12/29/2026
+check('ตั้งรูปแบบวันที่ตรวจเป็น วัน/เดือน/ปี', sheet.formats['วันที่ตรวจ'], 'd"/"m"/"yyyy');
+check('ไม่แตะรูปแบบของวันที่เข้าคิว', 'Queue' in sheet.formats, false);
+sheet = fakeSheet(HEADERS_NEW, [rowFor('6736605 NSCN/M', '20/9/2026')]);
+sheetNoFormat = true;
+out = run(sheet, SAVE);
+sheetNoFormat = false;
+check('ตั้งรูปแบบไม่ได้ ก็ยังบันทึกสำเร็จ', out.ok, true);
+check('ตั้งรูปแบบไม่ได้ ก็ยังเขียนวันที่จริง',
+      Object.prototype.toString.call(sheet.wrote['วันที่ตรวจ']), '[object Date]');
+sheet = fakeSheet(HEADERS_NEW, [rowFor('6736605 NSCN/M', '20/9/2026')]);
+out = run(sheet, Object.assign({}, SAVE, { checked_date: '' }));
+check('ไม่มีวันที่ตรวจส่งมา ต้องไม่แตะรูปแบบช่อง', 'วันที่ตรวจ' in sheet.formats, false);
+
 // ---- วันที่ต้องไม่เลื่อนไปหนึ่งวันเพราะเขตเวลา ----
 // ของจริง (ก.ย. 2569): เจ้าหน้าที่กรอกวันที่ตรวจ 25/9/2026 แต่ชีทได้ 24/9/2026
 // ต้นเหตุคือเขียนเป็นเที่ยงคืนของเขตเวลาหนึ่ง แล้วชีทอ่านด้วยอีกเขตเวลาหนึ่ง

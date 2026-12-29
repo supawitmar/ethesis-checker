@@ -45,7 +45,7 @@
  * ทั้งสองกรณีหน้าตาเหมือน "แก้แล้วแต่ไม่มีอะไรเปลี่ยน" (เจ้าหน้าที่เจอจริง ก.ย. 2569
  * ตอนแก้เรื่องความสูงแถว) เปิด Web app URL ในเบราว์เซอร์แล้วดูค่านี้ได้ทุกเมื่อ
  */
-var SCRIPT_VERSION = '2026-12-24.1';
+var SCRIPT_VERSION = '2026-12-29.1';
 
 // ใส่ตรงนี้ก็ได้ แต่ค่าจะหายทุกครั้งที่วางสคริปต์ฉบับใหม่ทับ — ที่ปลอดภัยกว่าคือ
 // Project Settings > Script properties ชื่อ TOKEN (ดูวิธีติดตั้งข้อ 3)
@@ -257,6 +257,23 @@ function toDate_(iso) {
   }
 }
 
+/** รูปแบบวันที่ที่ชีทนี้ใช้ทั้งคอลัมน์ — เครื่องหมาย / อยู่ในคำพูด ภูมิภาคของชีทจึงเปลี่ยนให้ไม่ได้ */
+var DATE_FORMAT = 'd"/"m"/"yyyy';
+
+/**
+ * เขียนวันที่พร้อมรูปแบบ วัน/เดือน/ปี
+ * ช่องที่ไม่มีรูปแบบ ชีทแสดงตามภูมิภาค (ชีทนี้เป็นสหรัฐฯ) 29/12/2026 จึงขึ้นเป็น 12/29/2026
+ * ทั้งที่ค่าถูก (เจ้าหน้าที่แจ้ง 29 ธ.ค. 2569) ตั้งรูปแบบไม่ได้ก็ยังต้องบันทึกค่าได้
+ */
+function writeDate_(range, date) {
+  range.setValue(date);
+  try {
+    range.setNumberFormat(DATE_FORMAT);
+  } catch (err) {
+    // ค่าถูกแล้ว แค่หน้าตาเป็นไปตามภูมิภาคของชีท
+  }
+}
+
 /** แท็บที่ใช้ = แท็บซ้ายสุด (เดือนปัจจุบัน) */
 function currentSheet_() {
   return SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
@@ -418,7 +435,7 @@ function doPost(e) {
     var checkedAt = col_(map, [HEADER_CHECKED]);
     var checked = toDate_(body.checked_date);
     if (checked && checkedAt) {
-      sheet.getRange(row, checkedAt).setValue(checked);
+      writeDate_(sheet.getRange(row, checkedAt), checked);
     }
     decisionCell.setValue(body.decision);
     sheet.getRange(row, col_(map, [HEADER_PASS])).setValue(Number(body.pass_or_not) ? 1 : 0);

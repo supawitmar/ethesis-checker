@@ -124,7 +124,7 @@ pip install -r requirements.txt
 3. **ไม่ต้องแตะโทเค็น** — ค่า `TOKEN` ใน Project Settings > Script properties อยู่ที่เดิม วางโค้ดใหม่ทับกี่ครั้งก็ไม่หาย
 4. กด Deploy > **Manage deployments** > รูปดินสอ (แก้ไข) ของรายการเดิม > ช่อง Version เลือก **New version** > Deploy
    — **ห้ามกด New deployment** เพราะจะได้ URL ใหม่ ส่วนระบบยังเรียก URL เดิมอยู่
-5. เช็ก: เปิด Web app URL ในเบราว์เซอร์ ต้องเห็น `"script_version":"2026-12-24.1"` และ `"release_column":true`
+5. เช็ก: เปิด Web app URL ในเบราว์เซอร์ ต้องเห็น `"script_version":"2026-12-29.1"` และ `"release_column":true`
    แล้วลองกด "บันทึกลงชีท" หนึ่งเล่ม ช่องรุ่นระบบของแถวนั้นต้องขึ้นเลขรุ่น
 
 ทำไม่ทันก็ไม่เป็นไร: ระบบใหม่ + สคริปต์เก่า บันทึกได้ตามปกติ (แค่ขึ้นเตือนให้ deploy สคริปต์ใหม่เหมือนทุกครั้ง)
