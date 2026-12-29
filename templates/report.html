@@ -709,8 +709,11 @@
           {% if it.reason %}<div class="fix reason"><strong data-th="เหตุที่เป็นสีส้ม:" data-en="Why orange:">เหตุที่เป็นสีส้ม:</strong> <span class="tr-dyn">{{ it.reason }}</span></div>{% endif %}
           {# ขั้นตอนที่นักศึกษาต้องไปทำต่อนอกเล่ม — แยกทีละบรรทัด เพราะตัวแปลอังกฤษ
              เทียบ "ทั้งบรรทัด" กับกฎ ถ้ายัดหลายบรรทัดไว้ในก้อนเดียวจะไม่มีกฎไหนตรง #}
-          {% if it.notice %}<div class="notice"><strong data-th="ต้องดำเนินการเพิ่มเติม:" data-en="Further action required:">ต้องดำเนินการเพิ่มเติม:</strong>
-            {% for line in it.notice.split('\n') %}<div class="tr-dyn">{{ line }}</div>{% endfor %}</div>{% endif %}
+          {# อัปเดต 2.9: ตัวอย่างหัวข้อที่ถูกของทั้งสองหน้า (checker.committee_heading_examples) ใช้ป้ายของตัวเอง ไม่ใช่ "ต้องดำเนินการเพิ่มเติม" #}
+          {% if it.notice %}{% set notice_lines = it.notice.split('\n') %}<div class="notice">
+            {%- if notice_lines[0] == 'ตัวอย่างที่ถูก' %}{% set notice_lines = notice_lines[1:] %}<strong data-th="ตัวอย่างที่ถูก:" data-en="Correct examples:">ตัวอย่างที่ถูก:</strong>
+            {%- else %}<strong data-th="ต้องดำเนินการเพิ่มเติม:" data-en="Further action required:">ต้องดำเนินการเพิ่มเติม:</strong>{% endif %}
+            {% for line in notice_lines %}<div class="tr-dyn">{{ line }}</div>{% endfor %}</div>{% endif %}
           {# อัปเดต 1.7: ถ้อยคำที่เข้าข้อความสรุปเมื่อกด "ไม่ผ่าน" (checker._as_failed) — โชว์เมื่อกดไม่ผ่านแล้วเท่านั้น
              ให้เห็นว่าข้อนี้กลายเป็นจุดที่ต้องแก้ (สีแดง) และนักศึกษาจะได้ข้อความอะไร #}
           {% if it.fail_text %}<div class="fail-text"><strong data-th="ต้องแก้ (สีแดง):" data-en="Must fix (red):">ต้องแก้ (สีแดง):</strong>
@@ -1129,6 +1132,17 @@ var TR = [
   [/^หัวข้อรายชื่อกรรมการเขียนว่า ("[^"]*")$/g, 'The committee list heading reads $1'],
   [/^หน้าลงนาม 2 เป็นหน้าของคณะกรรมการสอบ หัวข้อต้องเป็น ("[^"]*")$/g,
    'Signature page 2 is the examination committee page; the heading must be $1'],
+  // อัปเดต 2.9: หน้าลงนาม 1 (หน้าที่ปรึกษา) ที่หัวข้อพิมพ์ชุดกรรมการสอบ
+  [/^หน้าลงนาม 1 เป็นหน้าของคณะกรรมการที่ปรึกษา หัวข้อต้องเป็น ("[^"]*")$/g,
+   'Signature page 1 is the advisory committee page; the heading must be $1'],
+  // อัปเดต 2.9: นักศึกษาอยู่ช่องขวาบนสุดของหน้าลงนาม (FRONT.COMMITTEE แดง ข้อเดียวต่อเล่ม)
+  [/^ช่องลงนามของนักศึกษาอยู่ฝั่งขวา ต้องอยู่ฝั่งซ้าย$/g,
+   "The student's signature box is on the right; it must be on the left"],
+  [/^ต้องย้ายช่องนักศึกษาไปช่องซ้ายบนสุด และเลื่อนรายชื่ออาจารย์ฝั่งขวาขึ้น ให้คนแรกอยู่แถวเดียวกับนักศึกษา$/g,
+   "Move the student's box to the top-left slot and move the committee names on the right up, so the first name is on the same row as the student"],
+  // อัปเดต 2.9: ตัวอย่างหัวข้อที่ถูกของทั้งสองหน้า (ใต้ข้อแดงหัวข้อผิดชุดทุกข้อ)
+  [/^ตัวอย่างที่ถูก$/g, 'Correct examples'],
+  [/^- หน้าลงนาม ([12]): ("[^"]*")$/g, '- Signature page $1: $2'],
   [/^แก้หัวข้อบนหน้านี้เป็น ("[^"]*")$/g, 'Change the heading on this page to $1'],
   // อัปเดต 2.6: หัวข้อ "Committees" บนหน้าลงนามเล่มอังกฤษ (FRONT.COMMITTEE_HEADING_PLURAL เหลือง ข้อเดียวต่อเล่ม)
   [/^หัวข้อรายชื่อกรรมการเขียนว่า ("[^"]*") และ ("[^"]*")$/g, 'The committee list headings read $1 and $2'],

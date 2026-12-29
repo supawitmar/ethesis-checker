@@ -11892,7 +11892,8 @@ class ACandidateInTheRightColumnIsNotACommittee(unittest.TestCase):
                 members, quals, _bottom, _raw = self._read(label)
                 names = checker_module.committee_name_list(members)
                 self.assertEqual(names, ["Anan One", "Boon Two"])
-                self.assertEqual(quals[1], "")
+                # อัปเดต 2.9: แถวของนักศึกษาช่องขวาไม่กินลำดับ — กรรมการคนแรกเป็นลำดับ 1 (เดิมลำดับ 1 ว่าง)
+                self.assertEqual((members[1], quals[1]), ("Anan One", "Ph.D. (Example Studies)"))
 
     def test_a_right_column_member_with_no_label_is_still_counted(self):
         """ควบคุมเชิงลบ — ช่องขวาบนที่ไม่มีป้ายคือกรรมการตามปกติ"""

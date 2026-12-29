@@ -2060,6 +2060,36 @@ _SIG_ROLE_LABELS = frozenset(norm(label) for label in (
 _SIG_DOTS_WRAP_GAP = 25
 # ป้ายใต้ชื่อของช่องนักศึกษาบนหน้าลงนาม — ไม่ใช่กรรมการ (อัปเดต 1.8.3)
 _SIG_CANDIDATE_LABELS = frozenset(norm(label) for label in ('Candidate', 'ผู้วิจัย'))
+# อัปเดต 2.9 (เจ้าของ 29 ธ.ค. 2569 "บางเคสที่ใส่ชื่อนักศึกษาในลงชื่อแรกฝั่งขวา ... ทำให้ระบบอ่านจำนวนอาจารย์ผิด"):
+# ป้ายของช่องนักศึกษารวม Student / นักศึกษา และ Candidate / ผู้วิจัย ที่สะกดผิดเล็กน้อย ("Canditate")
+_SIG_STUDENT_LABELS = _SIG_CANDIDATE_LABELS | frozenset(norm(label) for label in ('Student', 'นักศึกษา'))
+_SIG_STUDENT_LABEL_NEAR = 0.8
+
+
+def signature_student_label(text):
+    """ข้อความทั้งช่องเป็นป้ายของนักศึกษาไหม — ตรงตัว หรือใกล้ "Candidate"/"ผู้วิจัย" (สะกดผิดเล็กน้อย ความยาวใกล้กัน)"""
+    key = norm(text)
+    if not key:
+        return False
+    if key in _SIG_STUDENT_LABELS:
+        return True
+    return any(abs(len(key) - len(label)) <= 2
+               and difflib.SequenceMatcher(None, key, label).ratio() >= _SIG_STUDENT_LABEL_NEAR
+               for label in _SIG_CANDIDATE_LABELS)
+
+
+def signature_student_key(name):
+    """กุญแจเทียบชื่อนักศึกษากับช่องลงนาม — ไม่สนคำนำหน้า ตัวพิมพ์ ช่องว่าง และจุลภาคท้าย (ตรงทั้งชื่อเท่านั้น ไม่เดาจากความคล้าย)"""
+    return norm(_strip_student_title(soft(name).rstrip(", ")))
+
+
+def signature_student_names(approved, pages=()):
+    """ชื่อนักศึกษาสำหรับรู้จักช่องนักศึกษาบนหน้าลงนาม — ข้อมูลอนุมัติ (อังกฤษ/ไทย) ไม่มี = ชื่อบนหน้าปก"""
+    names = [n for n in ((approved or {}).get("student_name"), (approved or {}).get("student_name_th")) if soft(n or "")]
+    if not names and pages and any(pages):
+        cover = cover_printed_name(pages[find_cover_page(list(pages))])
+        names = [cover] if cover else []
+    return tuple(names)
 
 
 def _sig_qual_text(text):
@@ -2149,7 +2179,20 @@ class BottomText(str):
         return obj
 
 
-def signature_committee_slots(pdf_page):
+def signature_committee_slots(pdf_page, student_names=()):
+    """อ่านตารางลายเซ็นตามกริดตายตัว — คืน 4 ค่าตามเดิม (ช่องนักศึกษาดู signature_student_placement)"""
+    return _signature_grid(pdf_page, student_names)[:4]
+
+
+def signature_student_placement(pdf_page, student_names=()):
+    """นักศึกษาอยู่ช่องขวาบนสุด และฝั่งซ้ายที่มองเห็นไม่มีนักศึกษา = "right" · อื่น ๆ = "" (อัปเดต 2.9)
+
+    นักศึกษาอยู่ทั้งสองฝั่ง หรือไม่พบนักศึกษาเลย = "" · ข้อความถมขาวไม่นับ (_signature_grid ตัดทิ้งก่อนอ่าน)
+    """
+    return _signature_grid(pdf_page, student_names)[4]
+
+
+def _signature_grid(pdf_page, student_names=()):
     """อ่านตารางลายเซ็นตามกริดตายตัว
 
     คืน (members, member_quals, bottom_text):
@@ -2165,7 +2208,7 @@ def signature_committee_slots(pdf_page):
     # ซ้ำหรือไปโผล่ผิดช่อง แล้วฟ้องผิดว่ามีคนเกิน/ชื่อซ้ำ
     words = [w for w in words if not _is_white_fill(w.get("non_stroking_color"))]
     if not words:
-        return {}, {}, '', {}
+        return {}, {}, '', {}, ''
     mid = float(getattr(pdf_page, 'width', 595) or 595) / 2
     lines = []
     for w in sorted(words, key=lambda w: (round(float(w['top'])), float(w['x0']))):
@@ -2265,9 +2308,24 @@ def signature_committee_slots(pdf_page):
                 return f'{text} {more}', rows[1:]
         return text, rows
 
-    def is_candidate_slot(rows, left):
-        """ช่องของนักศึกษา — ใต้ชื่อพิมพ์ป้าย Candidate / ผู้วิจัย (ดูจากโครงสร้างช่อง ไม่เทียบชื่อคน)"""
-        return any(norm(cell(row, left)) in _SIG_CANDIDATE_LABELS for row in rows or ())
+    student_keys = {key for key in (signature_student_key(n) for n in student_names or ()) if key}
+
+    def is_candidate_slot(nrow, rows, left):
+        """ช่องของนักศึกษา — ใต้ชื่อพิมพ์ป้าย Candidate / ผู้วิจัย (ดูจากโครงสร้างช่อง)
+
+        อัปเดต 2.9: ป้าย Student / นักศึกษา / สะกดผิดเล็กน้อย (signature_student_label) หรือชื่อในช่องตรงกับชื่อนักศึกษา
+        ทั้งชื่อ (signature_student_key — อาจารย์นามสกุลเดียวกับนักศึกษายังนับเป็นอาจารย์)
+        """
+        if any(signature_student_label(cell(row, left)) for row in rows or ()):
+            return True
+        if student_keys and nrow is not None:
+            name, _below = name_cell(nrow, rows, left)
+            return bool(name) and signature_student_key(name) in student_keys
+        return False
+
+    # นักศึกษาอยู่ช่องขวาบนสุด (อัปเดต 2.9) = คอลัมน์ขวาเลื่อนลงหนึ่งแถว ทั้งกรรมการและช่องสถาบัน — แถวของนักศึกษา
+    # ไม่กินโควตา 5 แถวของกรรมการ (เดิมกรรมการคนที่ 5 หลุดไปอยู่ช่องสถาบัน) และกรรมการคนแรกเป็นลำดับ 1
+    shift = 1 if name_rows and is_candidate_slot(name_rows[0], qual_rows[0], left=False) else 0
 
     def last_row_is_member():
         """แถวเส้นประแถวสุดท้ายที่มองเห็นเป็นกรรมการ ไม่ใช่ช่องสถาบัน (อัปเดต 1.24)
@@ -2280,7 +2338,7 @@ def signature_committee_slots(pdf_page):
         - ทั้งแถว (สองฝั่ง ทุกบรรทัดจนถึงเส้นประถัดไป) ไม่มีคำตำแหน่งของช่องสถาบัน
         - ช่องขวามีชื่อ และใต้ชื่อมีคุณวุฒิที่เป็นตัวย่อปริญญา (หน้าตาเดียวกับช่องกรรมการ)
         """
-        if not name_rows or len(name_rows) >= 6:
+        if not name_rows or len(name_rows) >= 6 + shift:
             return False
         nrow, rows = name_rows[-1], qual_rows[-1]
         text = ''.join(cell(row, side) for row in (nrow, *rows) for side in (True, False))
@@ -2298,22 +2356,29 @@ def signature_committee_slots(pdf_page):
     #  แถวคณบดีจะเลื่อนเข้ามาเป็นกรรมการ แล้วฟ้องว่ามีชื่อนอกรายชื่ออนุมัติ)
     last_member = last_row_is_member()
     member_rows = list(zip(name_rows, qual_rows))
-    member_rows = (member_rows if last_member else member_rows[:-1])[:5]
-    for idx, (nrow, qrow) in enumerate(member_rows):     # 0..4 = ระดับกรรมการ
+    member_rows = (member_rows if last_member else member_rows[:-1])[:5 + shift]
+    for idx, (nrow, qrow) in enumerate(member_rows):
+        level = idx - shift                                      # 0..4 = ระดับกรรมการ (แถวของนักศึกษาช่องขวา = -1)
+        if level < 0:
+            continue
         # นักศึกษาอาจอยู่ช่องขวาบน (เล่มจริง 31 ต.ค. 2569 ช่องซ้ายเป็นข้อความขาวของ template) เดิมตรวจป้ายเฉพาะฝั่งซ้าย
         # จึงนับเป็นกรรมการ แล้วฟ้อง "รายชื่อเกิน" กับ "ไม่พบคุณวุฒิ" ทั้งสองหน้า
-        if is_candidate_slot(qrow, left=False):
-            members[idx + 1] = member_raw[idx + 1] = member_quals[idx + 1] = ""
+        if is_candidate_slot(nrow, qrow, left=False):
+            members[level + 1] = member_raw[level + 1] = member_quals[level + 1] = ""
         else:
             right, right_below = name_cell(nrow, qrow, left=False)
-            members[idx + 1] = _sig_clean_name(right)                # ขวา → 1..5
-            member_raw[idx + 1] = right
-            member_quals[idx + 1] = _sig_qual_text(qual_cell(right_below, left=False))
-        if idx >= 1 and not is_candidate_slot(qrow, left=True):
+            members[level + 1] = _sig_clean_name(right)              # ขวา → 1..5
+            member_raw[level + 1] = right
+            member_quals[level + 1] = _sig_qual_text(qual_cell(right_below, left=False))
+        if level >= 1 and not is_candidate_slot(nrow, qrow, left=True):
             left, left_below = name_cell(nrow, qrow, left=True)
-            members[10 - idx] = _sig_clean_name(left)                # ซ้าย → 9,8,7,6
-            member_raw[10 - idx] = left
-            member_quals[10 - idx] = _sig_qual_text(qual_cell(left_below, left=True))
+            members[10 - level] = _sig_clean_name(left)              # ซ้าย → 9,8,7,6
+            member_raw[10 - level] = left
+            member_quals[10 - level] = _sig_qual_text(qual_cell(left_below, left=True))
+    # ช่องนักศึกษาอยู่ผิดช่อง (อัปเดต 2.9): ขวาบนสุดเป็นนักศึกษา และฝั่งซ้ายที่มองเห็นไม่มีนักศึกษาเลย
+    placement = ""
+    if shift and not any(is_candidate_slot(nrow, qrow, left=True) for nrow, qrow in zip(name_rows, qual_rows)):
+        placement = "right"
     # ช่องล่างสุด (สถาบัน) = ทุกคำใต้แถวกรรมการสุดท้าย
     #
     # ไม่มีวิธีเรียงคำวิธีเดียวที่ถูกกับทุกเล่ม เพราะสองช่องนี้กว้างไม่เท่ากันและข้อความยาว
@@ -2327,6 +2392,11 @@ def signature_committee_slots(pdf_page):
     # กฎนี้เป็นสีส้ม "โปรดตรวจ" อยู่แล้ว การฟ้องเกินทั้งที่เล่มถูกเสียหายกว่าการไม่ฟ้อง
     floor = (name_rows[4]['top'] + 20) if len(name_rows) >= 5 else \
             (name_rows[-1]['top'] if name_rows else 0)
+    if shift:
+        # นักศึกษาช่องขวาบนสุด (อัปเดต 2.9): จำนวนแถวไม่ตายตัวตาม template — ช่องสถาบันเริ่มที่บรรทัดชื่อของแถวถัดจาก
+        # กรรมการแถวสุดท้าย (อาจารย์ไม่เกิน 3 คนได้ค่าเท่าเดิม) · มองไม่เห็นแถวสถาบัน = ใต้ชื่อของกรรมการแถวสุดท้าย
+        floor = (name_rows[len(member_rows)]['top'] if len(member_rows) < len(name_rows)
+                 else name_rows[len(member_rows) - 1]['top'] + 20)
     band = [w for w in sorted(words, key=lambda w: (round(float(w['top'])), float(w['x0'])))
             if float(w['top']) >= floor]
     def band_text(ws):
@@ -2342,7 +2412,8 @@ def signature_committee_slots(pdf_page):
     by_column = band_text([w for w in band if float(w['x0']) < mid]) + ' ' + \
                 band_text([w for w in band if float(w['x0']) >= mid])
     right = band_text(_right_box_words(band, mid))
-    return members, member_quals, BottomText((reading + '\n' + by_column).strip(), right.strip()), member_raw
+    return (members, member_quals, BottomText((reading + '\n' + by_column).strip(), right.strip()), member_raw,
+            placement)
 
 
 # คำตำแหน่งในช่องสถาบันของหน้าลงนาม (คณบดี / ผู้อำนวยการ / ประธานหลักสูตร) เทียบกับข้อความที่ตัดช่องว่างออกแล้ว
@@ -4659,9 +4730,12 @@ def _report_exam_page_advisory_heading(rep, sig_pages, pages, page_ref, doc_type
         rep.add("RED", "front_matter", f"{signature_page_position(sig_pages, idx)} ({page_ref(idx)})",
                 f'หัวข้อรายชื่อกรรมการเขียนว่า "{printed}"',
                 f'หน้าลงนาม 2 เป็นหน้าของคณะกรรมการสอบ หัวข้อต้องเป็น "{want}"',
-                f'แก้หัวข้อบนหน้านี้เป็น "{want}"', "FRONT.COMMITTEE")
+                f'แก้หัวข้อบนหน้านี้เป็น "{want}"', "FRONT.COMMITTEE",
+                notice=committee_heading_examples(f"คณะกรรมการที่ปรึกษา{kind_name}", want))
     # เล่มอังกฤษ (อัปเดต 2.6) — ฟังก์ชันของตัวเอง รหัสกรณีของข้อไทยข้างบนจึงไม่เลื่อน · ขั้นที่ 1 ได้ข้อนี้ด้วย (_signature_box_checks)
     _report_exam_page_advisory_heading_en(rep, sig_pages, pages, page_ref, doc_type)
+    # ด้านกลับ: หน้าลงนาม 1 ที่หัวข้อพิมพ์ชุดกรรมการสอบ (อัปเดต 2.9) — ฟังก์ชันของตัวเอง ขั้นที่ 1 ขึ้นใต้กล่อง บฑ.1
+    _report_advisory_page_exam_heading(rep, sig_pages, pages, page_ref, doc_type)
 
 # ---------- หน้าลงนามเล่มอังกฤษ (อัปเดต 2.6 เจ้าของอนุมัติ 27 ธ.ค. 2569 "แดง รวมใน 2.6") ----------
 # template อังกฤษทั้ง 12 ไฟล์: หน้าลงนาม 1 "<ประเภท> Advisory Committees" · หน้าลงนาม 2 "<ประเภท> Examination Committees"
@@ -4716,7 +4790,79 @@ def _report_exam_page_advisory_heading_en(rep, sig_pages, pages, page_ref, doc_t
         rep.add("RED", "front_matter", f"{signature_page_position(sig_pages, idx)} ({page_ref(idx)})",
                 f'หัวข้อรายชื่อกรรมการเขียนว่า "{printed}"',
                 f'หน้าลงนาม 2 เป็นหน้าของคณะกรรมการสอบ หัวข้อต้องเป็น "{want}"',
-                f'แก้หัวข้อบนหน้านี้เป็น "{want}"', "FRONT.COMMITTEE")
+                f'แก้หัวข้อบนหน้านี้เป็น "{want}"', "FRONT.COMMITTEE",
+                notice=committee_heading_examples(f"{kind_name} Advisory Committee", want))
+
+
+_EXAM_HEADING_TH = re.compile(r'^\s*คณะกรรมการ\s*สอบ\s*')
+
+
+def advisory_page_exam_heading(page_text):
+    """หัวข้อชุดกรรมการสอบที่หน้าที่ปรึกษาจริงพิมพ์ไว้ — '' ถ้าไม่ใช่กรณีนี้ (อัปเดต 2.9 ด้านกลับของ 1.21.3 / 2.6)
+
+    เจ้าของ 29 ธ.ค. 2569 "ถ้าเขียนชื่อชุดกรรมการผิด แดง" · หน้าที่ปรึกษาจริง:
+      - อังกฤษ = มีบรรทัดป้ายบทบาท "Major Advisor" ทั้งบรรทัด และไม่มีบรรทัด "Chair" → หัวข้อ "<ประเภท> Examination Committee(s)"
+      - ไทย = มีบทบาท "อาจารย์ที่ปรึกษาหลัก" และไม่มี "ประธานคณะกรรมการ"/"ประธานกรรมการ" (_EXAM_CHAIR_TH ไม่นับ
+        "ประธานหลักสูตร" "ประธานคณะกรรมการบริหารหลักสูตร" ช่องล่างขวา) → หัวข้อขึ้นด้วย "คณะกรรมการสอบ"
+    หน้าที่สลับกันทั้งหน้า (หน้ากรรมการสอบจริงอยู่ตำแหน่งหน้า 1) ไม่ใช่กรณีนี้ — ยังเป็นรายการม่วง "อาจสลับหน้ากัน" แบบเดิม
+    """
+    lines = (page_text or "").splitlines()
+    keys = {norm(line) for line in lines}
+    if keys & _ADVISOR_ROLE_EN and not keys & _EXAM_CHAIR_EN:
+        for line in lines:
+            match = _COMMITTEE_HEADING_EN.match(line)
+            if match and match.group(2).upper() == "EXAMINATION":
+                return soft(line).strip()
+    nl = norm(page_text)
+    if norm("อาจารย์ที่ปรึกษาหลัก") in nl and not _EXAM_CHAIR_TH.search(nl):
+        for line in lines:
+            if _EXAM_HEADING_TH.match(line):
+                return soft(line).strip()
+    return ""
+
+
+def _signature_headings_want(printed, doc_type):
+    """(หัวข้อหน้าลงนาม 1, หัวข้อหน้าลงนาม 2) ที่ถูก จากหัวข้อชุดกรรมการสอบที่พิมพ์ไว้บนหน้า 1
+
+    ประเภทเล่มตามค่าอนุมัติ (ไม่รู้ = คำที่พิมพ์ในหัวข้อ) · อังกฤษเอกพจน์ "Committee" ตามเจ้าของ
+    """
+    match = _COMMITTEE_HEADING_EN.match(printed)
+    if match:
+        kind_name = _DOC_TYPE_TEMPLATE_EN.get(doc_type or "") or _doc_type_template_en(match.group(1))
+        return f"{kind_name} Advisory Committee", f"{kind_name} Examination Committee"
+    kind_name = DOC_TYPE_NAME_TH.get(doc_type or "", "") or _EXAM_HEADING_TH.sub("", printed).strip()
+    return f"คณะกรรมการที่ปรึกษา{kind_name}", f"คณะกรรมการสอบ{kind_name}"
+
+
+def committee_heading_examples(page_one, page_two):
+    """บรรทัด "ตัวอย่างที่ถูก" ของข้อแดงหัวข้อผิดชุดทุกข้อ (อัปเดต 2.9 เจ้าของ 29 ธ.ค. 2569 "ผิดชุดและมี s ด้วย แดง ชุดที่ผิด
+    และให้ ตัวอย่างที่ถูกทั้งสองหน้า (แบบไม่มี s)")
+
+    ใส่ใน notice ของข้อ — ข้อความสรุป (และช่องรายละเอียดในชีทที่มาจากข้อความเดียวกัน) พิมพ์ต่อจากบรรทัด "ต้องแก้เป็น"
+    ทีละบรรทัด การ์ดบนหน้ารายงานแสดงใต้ข้อ · ผิดทั้งสองหน้า = สองข้อ แต่ละข้อมีตัวอย่างครบ อ่านจบในตัว
+    """
+    return f'ตัวอย่างที่ถูก\n- หน้าลงนาม 1: "{page_one}"\n- หน้าลงนาม 2: "{page_two}"'
+
+
+def _report_advisory_page_exam_heading(rep, sig_pages, pages, page_ref, doc_type):
+    """หน้าลงนาม 1 (ยึดลำดับหน้า) ที่เป็นหน้าที่ปรึกษาจริงแต่หัวข้อพิมพ์ชุดกรรมการสอบ = แดง FRONT.COMMITTEE (อัปเดต 2.9)
+
+    ด้านกลับของกฎหน้าลงนาม 2 (ไทย 1.21.3 · อังกฤษ 2.6) ถ้อยคำแบบเดียวกัน · หน้าที่ข้อความอ่านเชื่อไม่ได้ไม่ตัดสิน ·
+    ขั้นที่ 1 ข้อนี้ขึ้นใต้กล่อง บฑ.1 (_signature_box_checks เรียกผ่าน _report_exam_page_advisory_heading)
+    """
+    for idx in sig_pages[:2]:
+        if signature_page_committee(sig_pages, idx) != "advisory" or not 0 <= idx < len(pages):
+            continue
+        if _has_read_defect(pages[idx]):
+            continue
+        printed = advisory_page_exam_heading(pages[idx])
+        if not printed:
+            continue
+        want, other = _signature_headings_want(printed, doc_type)
+        rep.add("RED", "front_matter", f"{signature_page_position(sig_pages, idx)} ({page_ref(idx)})",
+                f'หัวข้อรายชื่อกรรมการเขียนว่า "{printed}"',
+                f'หน้าลงนาม 1 เป็นหน้าของคณะกรรมการที่ปรึกษา หัวข้อต้องเป็น "{want}"',
+                f'แก้หัวข้อบนหน้านี้เป็น "{want}"', "FRONT.COMMITTEE", notice=committee_heading_examples(want, other))
 
 
 def _signature_pages_location(sig_pages, idxs, page_ref):
@@ -4730,17 +4876,52 @@ def _signature_pages_location(sig_pages, idxs, page_ref):
     return f"หน้าลงนาม {' และ '.join(numbers)} ({', '.join(refs)})"
 
 
+STUDENT_SLOT_FOUND = "ช่องลงนามของนักศึกษาอยู่ฝั่งขวา ต้องอยู่ฝั่งซ้าย"
+STUDENT_SLOT_FIX = "ต้องย้ายช่องนักศึกษาไปช่องซ้ายบนสุด และเลื่อนรายชื่ออาจารย์ฝั่งขวาขึ้น ให้คนแรกอยู่แถวเดียวกับนักศึกษา"
+
+
+def student_slot_pages(pdf_path, sig_pages, pages, student_names=(), skip=()):
+    """หน้าลงนามที่นักศึกษาอยู่ช่องขวาบนสุดและฝั่งซ้ายไม่มีนักศึกษา (อัปเดต 2.9) — หน้าอ่านไม่ได้/ฟอนต์เพี้ยน/สแกน ไม่ฟันธง"""
+    hits = []
+    try:
+        with pdfplumber.open(pdf_path) as pdf:
+            for idx in sig_pages[:2]:
+                if idx in skip or not 0 <= idx < min(len(pdf.pages), len(pages)) or _has_read_defect(pages[idx]):
+                    continue
+                if signature_student_placement(pdf.pages[idx], student_names) == "right":
+                    hits.append(idx)
+    except Exception:
+        return []
+    return hits
+
+
+def _report_student_slot(rep, pdf_path, sig_pages, pages, page_ref, student_names=(), skip=()):
+    """นักศึกษาอยู่ผิดช่อง = แดง FRONT.COMMITTEE ข้อเดียวต่อเล่ม (อัปเดต 2.9 เจ้าของ 29 ธ.ค. 2569 เลือก "แดง" ตามร่าง)
+
+    ตำแหน่ง "หน้าลงนาม 1 และ 2 (หน้า i, ii)" (หน้าเดียว = หน้านั้น) · ตัวรู้จักช่องนักศึกษาตัวเดียวกับการนับอาจารย์
+    ถ้อยคำ "แก้" ของเจ้าของอยู่บรรทัดที่ควรเป็น (ข้อความสรุปพิมพ์ทั้งประโยค)
+    """
+    hits = student_slot_pages(pdf_path, sig_pages, pages, student_names, skip)
+    if hits:
+        rep.add("RED", "front_matter", _signature_pages_location(sig_pages, hits, page_ref),
+                STUDENT_SLOT_FOUND, STUDENT_SLOT_FIX, "", "FRONT.COMMITTEE")
+
+
 def _report_committee_heading_plural(rep, sig_pages, pages, page_ref, skip=()):
     """หัวข้อคณะกรรมการบนหน้าลงนามเล่มอังกฤษพิมพ์ "Committees" = เหลือง ข้อเดียวต่อเล่ม (อัปเดต 2.6 เจ้าของ "แจ้งเป็นสีเหลือง")
 
-    template ทางการทั้ง 12 ไฟล์พิมพ์พหูพจน์ แต่เจ้าของเลือกเอกพจน์ — อย่าแก้กลับ · หน้าลงนาม 2 ที่กฎหัวข้อหน้ากรรมการสอบ
-    (_report_exam_page_advisory_heading_en) แจ้งอยู่แล้วไม่นับซ้ำ (ข้อนั้นบอกหัวข้อที่ถูกทั้งบรรทัด) · skip = หน้าที่อ่านข้อความเชื่อไม่ได้
+    template ทางการทั้ง 12 ไฟล์พิมพ์พหูพจน์ แต่เจ้าของเลือกเอกพจน์ — อย่าแก้กลับ · หน้าที่ติดแดงข้อหัวข้อผิดชุดแล้วไม่นับซ้ำ
+    (ข้อนั้นบอกหัวข้อที่ถูกทั้งบรรทัด): หน้าลงนาม 2 = _report_exam_page_advisory_heading_en (2.6) ·
+    หน้าลงนาม 1 = _report_advisory_page_exam_heading (2.9 เจ้าของ "ผิดชุดและมี s ด้วย แดง ชุดที่ผิด") ·
+    สียังเหลือง (2.9 เจ้าของ 29 ธ.ค. 2569 "ต่างแค่ s บนหน้าลงนาม 1 = เหลือง") · skip = หน้าที่อ่านข้อความเชื่อไม่ได้
     """
     hits = []
     for idx in sig_pages[:2]:
         if idx in skip or not 0 <= idx < len(pages) or _has_read_defect(pages[idx]):
             continue
         if signature_page_committee(sig_pages, idx) == "exam" and exam_page_advisory_heading_en(pages[idx]):
+            continue
+        if signature_page_committee(sig_pages, idx) == "advisory" and advisory_page_exam_heading(pages[idx]):
             continue
         for line in pages[idx].splitlines():
             match = _COMMITTEE_HEADING_EN.match(line)
@@ -4983,7 +5164,9 @@ def _check_signature_heads_without_committees(rep, sig_pages, pages, pdf_path, p
                 # ยึดลำดับหน้าเสมอ หัวข้อ/บทบาทบนหน้าไม่ทำให้ข้าม (อัปเดต 1.25.2 เจ้าของ "ต่อจากหน้าปกต้องเป็นหน้าลงนาม 1 เสมอ")
                 if kind not in ("advisory", "exam"):
                     continue
-                bottom_text = signature_committee_slots(_pl.pages[idx])[2]
+                names = signature_student_names({}, pages)      # ช่องนักศึกษาที่ไม่มีป้าย (อัปเดต 2.9)
+                bottom_text = (signature_committee_slots(_pl.pages[idx], names) if names
+                               else signature_committee_slots(_pl.pages[idx]))[2]
                 page_label = signature_page_position(sig_pages, idx)
                 if kind == "advisory":
                     _check_programme_head_title(rep, bottom_text,
@@ -5071,11 +5254,13 @@ def _check_committees(rep, committees, sig_pages, pages, pdf_path, page_ref,
 
     # อ่านตารางลายเซ็นของหน้าลงนามด้วย geometry (เปิดไฟล์เฉพาะ 2 หน้า)
     slots, leftover = {}, {}
+    student_names = signature_student_names(A, pages)      # ช่องนักศึกษาที่ไม่มีป้าย (อัปเดต 2.9)
     try:
         with pdfplumber.open(pdf_path) as _pl:
             for idx in sig_pages[:2]:
                 if 0 <= idx < len(_pl.pages):
-                    slots[idx] = signature_committee_slots(_pl.pages[idx])
+                    slots[idx] = (signature_committee_slots(_pl.pages[idx], student_names) if student_names
+                                  else signature_committee_slots(_pl.pages[idx]))
                     leftover[idx] = sig_visible_placeholders(_pl.pages[idx])
     except Exception:
         return False
@@ -11967,10 +12152,25 @@ def front_bold_signature(lines):
         text = soft(line['text'])
         if is_plain(line) and _SIG_COMMITTEE_HEAD.search(text) and len(text) <= 60:
             parts.append(("หัวข้อคณะกรรมการ", True))
+    # ป้ายบทบาทตาม template (อัปเดต 2.9 เจ้าของ 29 ธ.ค. 2569 '"Major advisor" และ "Chair" ที่อยู่ตาม template อันนี้ต้องหนา'):
+    # ดูเฉพาะป้ายเหนือเส้นประแรก (ใต้หัวข้อคณะกรรมการ) — ป้ายใต้ชื่อ/คุณวุฒิของอาจารย์เป็นตัวบางตามปกติ และเป็นของ
+    # เช็กลิสต์ข้อ (4) ไม่ใช่ข้อตัวหนา · อ่านเส้นประไม่ได้เลย = ดูทั้งหน้าแบบเดิม
+    template_heads = {id(line) for line in _signature_template_label_zone(lines)}
     for line, key in zip(text_lines, keys):
-        if is_plain(line) and key in _SIG_ROLE_HEADS:
+        if is_plain(line) and key in _SIG_ROLE_HEADS and id(line) in template_heads:
             parts.append((_bold_quote(line['text']), True))
     return list(dict.fromkeys(parts))
+
+
+def _signature_template_label_zone(lines):
+    """บรรทัดตั้งแต่หัวข้อคณะกรรมการ (ไม่มี = ประโยครับรอง / ต้นหน้า) ถึงก่อนเส้นประแรกถัดจากนั้น (อัปเดต 2.9)"""
+    lines = list(lines)
+    keys = [norm(soft(l['text'])) for l in lines]
+    start = next((i for i, l in enumerate(lines) if _SIG_COMMITTEE_HEAD.search(soft(l['text']))), None)
+    if start is None:
+        start = next((i for i, k in enumerate(keys) if k.startswith(_SIG_SUBMITTED)), 0)
+    dot = next((i for i in range(start, len(lines)) if _sig_is_dotted(soft(lines[i]['text']))), None)
+    return lines if dot is None else lines[start:dot]
 
 
 def front_bold_heading(lines, heading):
@@ -14763,8 +14963,28 @@ def _signature_box_checks(rep, approved, sig_pages, pages, pdf_path, page_ref, d
     """ข้อของหน้าลงนามที่ขั้นที่ 1 แสดงใต้ช่อง — run_check เรียกสองตัวนี้ (ตำแหน่งต่างกันในโค้ด ผลเท่ากัน)"""
     _report_exam_page_advisory_heading(rep, sig_pages, pages, page_ref,
                                        (approved or {}).get("doc_type") or doc_type)
+    # อัปเดต 2.9: นักศึกษาอยู่ช่องขวา — ข้อเดียวกับรายงาน (หน้าฟอนต์เพี้ยนไม่ฟันธงเหมือน run_check) ขึ้นใต้กล่องของหน้าแรกที่ระบุ
+    _report_student_slot(rep, pdf_path, sig_pages, pages, page_ref, signature_student_names(approved or {}, pages),
+                         _signature_pages_font_damaged(pdf_path, sig_pages, pages))
     if approved:
         _check_signature_boxes(rep, approved, sig_pages, pages, pdf_path, page_ref, page_labels)
+
+
+def _signature_pages_font_damaged(pdf_path, sig_pages, pages):
+    """หน้าลงนามที่ฟอนต์ทำข้อความเพี้ยน (font_damage_score ตัวเดียวกับ run_check) — ใช้ในขั้นที่ 1 เท่านั้น"""
+    out = set()
+    try:
+        with pdfplumber.open(pdf_path) as pdf:
+            for idx in list(sig_pages)[:2]:
+                if 0 <= idx < min(len(pdf.pages), len(pages)):
+                    try:
+                        if font_damage_score(pdf.pages[idx], pages[idx]):
+                            out.add(idx)
+                    except Exception:
+                        pass
+    except Exception:
+        pass
+    return out
 
 
 def signature_box_of(location, sig_pages):
@@ -14823,6 +15043,10 @@ def signature_box_findings(pdf_path, approved, preview):
         pages = [""] * last
         for idx in sig_pages[:2]:
             if 0 <= idx < last:
+                pages[idx] = _page_text(pdf.pages[idx])
+        # ชื่อนักศึกษาบนหน้าปก ใช้รู้จักช่องนักศึกษาที่ไม่มีป้ายเมื่อข้อมูลอนุมัติไม่มีชื่อ (อัปเดต 2.9 — signature_student_names)
+        if not signature_student_names(approved):
+            for idx in range(min(sig_pages[0], 10, last)):
                 pages[idx] = _page_text(pdf.pages[idx])
     labels = {i: _extract_page_label(text) for i, text in enumerate(pages) if text}
 
@@ -16265,6 +16489,9 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                                     [t for t in [norm((approved or {}).get(k)) for k in ("title_en", "title_th")]
                                      + [cover_title_key(cover_text)] if t], set(font_damaged))
     _report_committee_heading_plural(rep, sig_pages, pages, page_ref, set(font_damaged))
+    # อัปเดต 2.9: นักศึกษาอยู่ช่องขวาบนสุด ฝั่งซ้ายไม่มีนักศึกษา (แดง ข้อเดียวต่อเล่ม) — ไม่ต้องใช้ข้อมูลอนุมัติ (ไม่มี = ชื่อบนปก)
+    _report_student_slot(rep, pdf_path, sig_pages, pages, page_ref, signature_student_names(approved, pages),
+                         set(font_damaged))
     # ข้อความประเภทงานบนปกเมื่อไม่มีข้อมูลอนุมัติ (อัปเดต 2.4) — มีข้อมูลอนุมัติ ตรวจตามประเภทที่อนุมัติข้างล่างแทน ไม่แจ้งซ้ำ
     if not approved:
         _report_cover_type_unapproved(rep, cover_text)
