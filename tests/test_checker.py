@@ -4858,11 +4858,11 @@ class TheStaffWordingNamesThePagesOfThisBook(unittest.TestCase):
                 for choice in check["choices"]}
         self.assertTrue(sent[self.WRONG]["text"].startswith("ในหน้าลงนาม (หน้า ก - ข)"))
         self.assertIn("(เฉพาะหน้า ก - ข)", sent[self.PASS_NONE]["text"])
-        # ฝั่งอังกฤษห้ามมีอักษรไทย จึงคงเดิม และจำนวนบรรทัดสองภาษายังเท่ากัน
+        # ฝั่งอังกฤษห้ามมีอักษรไทย จึงคงเดิม และจำนวนบรรทัดสองภาษายังเท่ากัน (11 บรรทัด: ข้อ (7) อัปเดต 2.10)
         english = checker_module.STAFF_CHOICE_BY_ID[self.WRONG][1]["text_en"]
         self.assertEqual(sent[self.WRONG]["text_en"], english)
         for field in ("text", "text_en"):
-            self.assertEqual(len([ln for ln in sent[self.WRONG][field].split(NEWLINE) if ln.strip()]), 10)
+            self.assertEqual(len([ln for ln in sent[self.WRONG][field].split(NEWLINE) if ln.strip()]), 11)
 
     def test_the_run_stores_the_book_language(self):
         source = inspect.getsource(checker_module.run_check)
@@ -6287,7 +6287,7 @@ class StaffChecksThatAddTheirOwnWordingToTheSummary(unittest.TestCase):
     def test_the_signature_wording_starts_with_its_own_location_line(self):
         """เจ้าหน้าที่กำหนดรูปนี้เอง: บรรทัดตำแหน่ง แล้วตามด้วยเนื้อความ
         (ก.ย. 2569 สามย่อหน้า · 19 ต.ค. 2569 ชุดใหม่ ประโยคนำ + ข้อ (1)-(5) + บรรทัดคู่มือ + ลิงก์ = 9 บรรทัด
-        · 1.34 เพิ่มข้อ (6) โครงการร่วม = 10 บรรทัด)
+        · 1.34 เพิ่มข้อ (6) โครงการร่วม = 10 บรรทัด · 2.10 เพิ่มข้อ (7) นักศึกษาอยู่ผิดช่อง = 11 บรรทัด)
 
         ของเดิมเป็นประโยคเดียวยาวเกือบ 300 ตัวอักษรที่มีคำสั่งซ้อนกันหกอย่าง และมี
         ตำแหน่งฝังอยู่กลางประโยคแรก ส่วนดอกจันหัวท้ายตั้งใจให้เป็นตัวหนา แต่ในอีเมล
@@ -6296,7 +6296,7 @@ class StaffChecksThatAddTheirOwnWordingToTheSummary(unittest.TestCase):
         choice = checker_module.STAFF_CHOICE_BY_ID["SIGNATURE_LAYOUT_WRONG"][1]
         for field in ("text", "text_en"):
             lines = [ln for ln in choice[field].split(NEWLINE) if ln.strip()]
-            self.assertEqual(len(lines), 10, field)
+            self.assertEqual(len(lines), 11, field)
             self.assertNotIn("*", choice[field], field)
             # บรรทัดตำแหน่งต้องสั้น ไม่มีคำสั่งปนมา
             self.assertLess(len(lines[0]), 60, lines[0])
@@ -6394,7 +6394,7 @@ class StaffChecksThatAddTheirOwnWordingToTheSummary(unittest.TestCase):
                       choice["text_en"])
         counts = [len([ln for ln in choice[field].split(NEWLINE) if ln.strip()])
                   for field in ("text", "text_en")]
-        self.assertEqual(counts, [10, 10])           # + ข้อ (6) โครงการร่วม ตั้งแต่ 1.34
+        self.assertEqual(counts, [11, 11])           # + ข้อ (6) โครงการร่วม ตั้งแต่ 1.34 · + ข้อ (7) ตั้งแต่ 2.10
 
     def test_the_formatting_manual_link_is_on_its_own_line(self):
         """ลิงก์ย่อของคู่มือ (เจ้าหน้าที่ส่งมา 19 ต.ค. 2569) อยู่บรรทัดของตัวเองต่อจากบรรทัดที่พูดถึงคู่มือ
@@ -9508,11 +9508,14 @@ class Update14SignatureLayoutText(unittest.TestCase):
         self.assertIn(NEWLINE + NEWLINE + "ดูตัวอย่าง", text)
 
     def test_no_item_given_means_the_full_wording(self):
-        """ไม่ติ๊กข้อใด (หน้าเก่า/คำขอเก่า) = ถ้อยคำเต็มแบบเดิม คือข้อ (1)-(5) — ข้อ (6) โครงการร่วมเข้าเฉพาะเมื่อติ๊กเอง (1.34)"""
+        """ไม่ติ๊กข้อใด (หน้าเก่า/คำขอเก่า) = ถ้อยคำเต็มแบบเดิม คือข้อ (1)-(5) — ข้อ (6) โครงการร่วม (1.34) และข้อ (7)
+        ช่องนักศึกษาซ้ายบนสุด (2.10) เข้าเฉพาะเมื่อติ๊กเอง"""
         full = checker_module.signature_layout_text(self.choice["text"], set())
         self.assertEqual(full, checker_module.signature_layout_text(self.choice["text"], {1, 2, 3, 4, 5}))
-        self.assertEqual(full, self.choice["text"].replace(
-            [ln for ln in self.choice["text"].split(NEWLINE) if ln.startswith("(6) ")][0] + NEWLINE, ""))
+        expected = self.choice["text"]
+        for number in ("(6) ", "(7) "):
+            expected = expected.replace([ln for ln in expected.split(NEWLINE) if ln.startswith(number)][0] + NEWLINE, "")
+        self.assertEqual(full, expected)
 
     def test_both_languages_keep_the_same_line_count(self):
         for failed in ({1}, {3, 4}, {1, 2, 3, 4, 5}):

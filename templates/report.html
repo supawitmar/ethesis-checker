@@ -224,6 +224,15 @@
        border:1px solid #c9d1dc; border-radius:99px; padding:0 8px; margin:2px 0 4px; }
   .issue.state-false { background:#f6f7f9; border-color:#d9dee6; }
   .issue.state-false .fa-badge { display:inline-block; }
+  /* อัปเดต 2.10: ข้อแดง "นักศึกษาอยู่ผิดช่อง" กับเช็กลิสต์ข้อ (7) — แจ้งในข้อ (7) แล้ว (state-merged) ·
+     ระบบกด "ระบบตรวจผิด" ให้เพราะขั้นที่ 1 ตอบว่าผ่าน (data-fa-auto) */
+  .issue .lm-badge, .issue .fa-why { display:none; font-size:.75rem; font-weight:700; color:#3b4350; background:#e6eaf0;
+       border:1px solid #c9d1dc; border-radius:99px; padding:0 8px; margin:2px 0 4px 4px; }
+  .issue.state-merged { background:#f6f7f9; border-color:#d9dee6; }
+  .issue.state-merged .lm-badge { display:inline-block; }
+  .issue.state-merged .bar { background:#9aa5b4; }
+  .issue.state-merged .loc, .issue.state-merged .found, .issue.state-merged .expected, .issue.state-merged .fix { opacity:.55; }
+  .issue.state-false[data-fa-auto] .fa-why { display:inline-block; }
   .issue.state-false .bar, .cat-group .issue.state-false .bar { background:#9aa5b4; }
   .issue.state-false .loc, .issue.state-false .found, .issue.state-false .expected, .issue.state-false .fix,
   .issue.state-false .notice, .issue.state-false .rule-edited { opacity:.5; text-decoration:line-through; }
@@ -689,13 +698,15 @@
          "เท่ากัน" การ์ดที่เนื้อหาเหมือนกันทุกช่องจึงได้เลขซ้ำ กดผ่านครบแล้วข้อความสรุปยังค้าง "รอยืนยัน" (อัปเดต 1.8)
          จึงวนทั้งโซนด้วย loop.index0 แล้วกรองส่วนของเล่มข้างใน #}
       {% for it in report.issues_by_zone[zone] %}{% if it.section == sec %}
-      <div class="issue {{ zone }}" data-zone="{{ zone }}" data-idx="{{ loop.index0 }}">
+      <div class="issue {{ zone }}" data-zone="{{ zone }}" data-idx="{{ loop.index0 }}"{% if zone == 'RED' and it.layout_item %} data-layout-item="{{ it.layout_item }}"{% endif %}>
         <div class="bar"></div>
         <div class="in">
           {# ไม่แสดงป้ายส่วนของเล่ม (ส่วนนำ/ส่วนเนื้อหา) แล้ว — การ์ดอยู่ในกลุ่มของส่วนนั้น
              อยู่แล้ว และตำแหน่งข้างล่างบอกหน้าชัดเจนกว่า บางข้อป้ายยังขัดกับชื่อกลุ่มด้วย
              (ข้อของ "บทที่ 6" ที่ต้องไปแก้ในสารบัญ ป้ายขึ้นว่า "ส่วนนำ" แต่กลุ่มคือ "สารบัญ") #}
           {% if zone == 'RED' %}<div class="fa-badge" data-th="✕ ระบบตรวจผิด — ไม่นับข้อนี้" data-en="✕ False alarm — not counted">✕ ระบบตรวจผิด — ไม่นับข้อนี้</div>{% endif %}
+          {% if zone == 'RED' and it.layout_item %}<div class="fa-why" data-th="ตอบว่าผ่านในข้อ ({{ it.layout_item }}) ขั้นที่ 1" data-en="Answered pass for item ({{ it.layout_item }}) in step 1">ตอบว่าผ่านในข้อ ({{ it.layout_item }}) ขั้นที่ 1</div>
+          <div class="lm-badge" data-th="↪ แจ้งในข้อ ({{ it.layout_item }}) ของโครงสร้างหน้าลงนามแล้ว — ไม่นับซ้ำ" data-en="↪ Covered by item ({{ it.layout_item }}) of the signature page layout — not counted twice">↪ แจ้งในข้อ ({{ it.layout_item }}) ของโครงสร้างหน้าลงนามแล้ว — ไม่นับซ้ำ</div>{% endif %}
           {% if it.rule_edited %}<div class="rule-edited" data-th="✎ กติกาข้อนี้แก้โดยเจ้าหน้าที่ {{ it.rule_edited.th }}"
                data-en="✎ Rule edited by staff on {{ it.rule_edited.en }}">✎ กติกาข้อนี้แก้โดยเจ้าหน้าที่ {{ it.rule_edited.th }}</div>{% endif %}
           <div class="loc">{% if it.category %}<span class="cat tr-cat">{{ it.category }}</span>{% endif %} <span class="tr-dyn">{{ it.location }}</span></div>
@@ -3006,8 +3017,45 @@ function toggleFalseAlarm(btn){
   if (!card || card.getAttribute('data-zone') !== 'RED') return;
   if (!confirmDropEdits()) return;
   card.classList.toggle('state-false');
+  if (card.dataset && card.dataset.faAuto) rememberLayoutFalseAlarm(card.classList.contains('state-false'));
   renderFalseAlarm(card);
   scheduleSummaryRefresh();
+}
+// ---- ข้อแดง "นักศึกษาอยู่ผิดช่อง" กับเช็กลิสต์ข้อ (7) (อัปเดต 2.10) ----
+// ติ๊กข้อ (7) ใต้ "โครงสร้างหน้าลงนามผิด" = เซิร์ฟเวอร์ตัดข้อแดงนี้ (checker.without_staff_duplicates) การ์ดแสดงว่าแจ้งในข้อ (7) แล้ว
+// เอาข้อ (7) ออก / เลือกตัวเลือกอื่น = ข้อแดงกลับมา
+function renderLayoutMerge(){
+  var layout = document.querySelector('.sf[data-staff="SIGNATURE_LAYOUT"]');
+  var wrong = layout && layout.querySelector('.pf.on[data-choice="SIGNATURE_LAYOUT_WRONG"]');
+  document.querySelectorAll('.issue[data-zone="RED"][data-layout-item]').forEach(function(card){
+    var box = wrong && layout.querySelector('.sig-items input[data-sig-item="' + card.getAttribute('data-layout-item') + '"]');
+    card.classList.toggle('state-merged', !!(box && box.checked));
+  });
+}
+// ขั้นที่ 1 ตอบข้อ (7) ว่าผ่าน ทั้งที่ระบบเสนอไม่ผ่าน = กด "ระบบตรวจผิด" ให้การ์ดนี้ครั้งเดียว (กลไก 1.33 · นับสถิติตามปกติ)
+// เจ้าหน้าที่ยกเลิกแล้วโหลดหน้าใหม่ = ไม่กดซ้ำ (จำไว้ในเบราว์เซอร์ต่องาน)
+function layoutFalseAlarmKey(){ return 'ethesis-layout-fa:' + (JOB_ID || ''); }
+function rememberLayoutFalseAlarm(on){
+  try { if (window.localStorage && JOB_ID) window.localStorage.setItem(layoutFalseAlarmKey(), on ? 'on' : 'off'); } catch(e){}
+}
+function applyLayoutFalseAlarm(){
+  if (!PRECHECK) return false;
+  var answered = (PRECHECK.answered_optional || []).map(String);
+  var failed = (PRECHECK.failed_items || []).map(String);
+  var auto = PRECHECK.auto_items || {};
+  var changed = false;
+  document.querySelectorAll('.issue[data-zone="RED"][data-layout-item]').forEach(function(card){
+    var item = card.getAttribute('data-layout-item');
+    if (answered.indexOf(item) === -1 || failed.indexOf(item) !== -1 || auto[item] !== 'fail') return;
+    var seen = null;
+    try { seen = window.localStorage ? window.localStorage.getItem(layoutFalseAlarmKey()) : null; } catch(e){ seen = null; }
+    card.dataset.faAuto = '1';
+    if (seen === 'off') return;
+    if (!card.classList.contains('state-false')){ card.classList.add('state-false'); changed = true; }
+    renderFalseAlarm(card);
+    rememberLayoutFalseAlarm(true);
+  });
+  return changed;
 }
 // หัวข้อของเจ้าหน้าที่ที่ต้องกดก่อนบันทึก ตามคำตัดสินตอนนี้ (เซิร์ฟเวอร์คิด — checker.staff_blocks) · แดงหายหมดเพราะ
 // ระบบตรวจผิดแล้วเล่มผ่าน = คำถามค่าปรับของเล่มผ่านกลับมาบังคับตอบ
@@ -3414,7 +3462,9 @@ function applyPrecheck(){
   var names = Array.isArray(PRECHECK.name_items) &&
       precheckCard('SIGNATURE_NAMES', PRECHECK.name_items.map(String),
                    'SIGNATURE_NAMES_WRONG', 'SIGNATURE_NAMES_OK');
-  return layout || names;
+  // อัปเดต 2.10: ข้อ (7) ที่ตอบว่าผ่านทั้งที่ระบบพบ — งานก่อน 2.10 ไม่มี answered_optional จึงไม่มีอะไรเปลี่ยน
+  var trusted = applyLayoutFalseAlarm();
+  return layout || names || trusted;
 }
 // ค่าปรับ: เลือกให้ในหัวข้อที่ใช้กับผลตรวจตอนนี้ (เล่มผ่าน = PASS_FEE, ไม่ผ่าน = LATE_FEE) ถ้ายังไม่ได้เลือก
 function autoFee(){
@@ -3500,6 +3550,7 @@ function renderPassAll(zone){
 }
 // บรรทัดใต้สวิตช์ที่บอกว่าตอนนี้ถ้อยคำไหนอยู่ในข้อความสรุป
 function renderStaffState(card){
+  renderLayoutMerge();
   const line = card.querySelector('.sf-state');
   if (!line) return;
   const picked = card.querySelector('.pf.on[data-choice]');

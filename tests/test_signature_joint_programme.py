@@ -38,9 +38,10 @@ class Wording(unittest.TestCase):
             self.assertIn(six, lines, field)
             at = lines.index(six)
             self.assertTrue(lines[at - 1].startswith("(5) "), field)
-            self.assertEqual(lines[at + 1], "", field)                  # บรรทัดว่างก่อน "ดูตัวอย่าง..."
-        self.assertEqual([n for n, _ in checker.signature_layout_items(_choice()["text"])], [1, 2, 3, 4, 5, 6])
-        self.assertEqual([n for n, _ in checker.signature_layout_items(_choice()["text_en"])], [1, 2, 3, 4, 5, 6])
+            # ข้อ (7) นักศึกษาอยู่ผิดช่อง ต่อท้ายตั้งแต่ 2.10 แล้วบรรทัดว่างก่อน "ดูตัวอย่าง..." (tests/test_update210.py)
+            self.assertTrue(lines[at + 1].startswith("(7) "), field)
+        self.assertEqual([n for n, _ in checker.signature_layout_items(_choice()["text"])], [1, 2, 3, 4, 5, 6, 7])
+        self.assertEqual([n for n, _ in checker.signature_layout_items(_choice()["text_en"])], [1, 2, 3, 4, 5, 6, 7])
 
     def test_nothing_ticked_keeps_the_old_five_items(self):
         text = checker.signature_layout_text(_choice()["text"], set())

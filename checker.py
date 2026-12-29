@@ -2064,6 +2064,9 @@ _SIG_CANDIDATE_LABELS = frozenset(norm(label) for label in ('Candidate', 'ผู
 # อัปเดต 2.9 (เจ้าของ 29 ธ.ค. 2569 "บางเคสที่ใส่ชื่อนักศึกษาในลงชื่อแรกฝั่งขวา ... ทำให้ระบบอ่านจำนวนอาจารย์ผิด"):
 # ป้ายของช่องนักศึกษารวม Student / นักศึกษา และ Candidate / ผู้วิจัย ที่สะกดผิดเล็กน้อย ("Canditate")
 _SIG_STUDENT_LABELS = _SIG_CANDIDATE_LABELS | frozenset(norm(label) for label in ('Student', 'นักศึกษา'))
+# ป้ายบทบาทของอาจารย์ใต้ชื่อ/คุณวุฒิในช่องกรรมการ = เช็กลิสต์ข้อ (4) "ลบตำแหน่งที่อยู่ใต้คุณวุฒิ..." (อัปเดต 2.10)
+# ชุดเดียวกับ _SIG_ROLE_LABELS ยกเว้นป้ายของนักศึกษา (Candidate / ผู้วิจัย) · เทียบทั้งช่องด้วย norm ("(Chair)" = "Chair")
+_SIG_COMMITTEE_ROLE_LABELS = _SIG_ROLE_LABELS - _SIG_CANDIDATE_LABELS
 _SIG_STUDENT_LABEL_NEAR = 0.8
 
 
@@ -2193,6 +2196,15 @@ def signature_student_placement(pdf_page, student_names=()):
     return _signature_grid(pdf_page, student_names)[4]
 
 
+def signature_role_labels(pdf_page, student_names=()):
+    """ป้ายบทบาทใต้ชื่อ/คุณวุฒิของช่องกรรมการ — [(ลำดับกรรมการ, ป้าย), ...] (อัปเดต 2.10 เช็กลิสต์ข้อ (4))
+
+    นับเฉพาะช่องกรรมการที่มีชื่อ · ไม่นับช่องนักศึกษา (Candidate / ผู้วิจัย) แถวสถาบัน ข้อความถมขาว
+    และป้ายตาม template เหนือเส้นประแรก (ไม่อยู่ในช่องของใคร) — กริดตัวเดียวกับการนับอาจารย์ (_signature_grid)
+    """
+    return _signature_grid(pdf_page, student_names)[5]
+
+
 def _signature_grid(pdf_page, student_names=()):
     """อ่านตารางลายเซ็นตามกริดตายตัว
 
@@ -2209,7 +2221,7 @@ def _signature_grid(pdf_page, student_names=()):
     # ซ้ำหรือไปโผล่ผิดช่อง แล้วฟ้องผิดว่ามีคนเกิน/ชื่อซ้ำ
     words = [w for w in words if not _is_white_fill(w.get("non_stroking_color"))]
     if not words:
-        return {}, {}, '', {}, ''
+        return {}, {}, '', {}, '', []
     mid = float(getattr(pdf_page, 'width', 595) or 595) / 2
     lines = []
     for w in sorted(words, key=lambda w: (round(float(w['top'])), float(w['x0']))):
@@ -2356,6 +2368,27 @@ def _signature_grid(pdf_page, student_names=()):
         return bool(_DEGREE_ABBR_TOKEN.search(qual) or qualifications.has_qualification(qual))
 
     members, member_quals, member_raw = {}, {}, {}
+    roles = []
+    # ป้ายตาม template อยู่ระหว่างหัวข้อคณะกรรมการกับเส้นประแรกถัดจากนั้น (กติกาเดียวกับ _signature_template_label_zone)
+    # เส้นประใต้ชื่อเรื่องอยู่เหนือหัวข้อ จึงถูกอ่านเป็นแถวของช่องได้ — เล่มจริง: ป้าย "อาจารย์ที่ปรึกษาหลัก" ของ template
+    # ตกไปอยู่ใต้ "ช่อง" ปลอมนั้น (อัปเดต 2.10) · ป้ายที่ไม่อยู่ใต้เส้นประนี้ไม่ใช่ป้ายใต้คุณวุฒิของอาจารย์
+    line_texts = [soft(' '.join(w['text'] for w in ln['words'])) for ln in lines]
+    head = next((i for i, t in enumerate(line_texts) if _SIG_COMMITTEE_HEAD.search(t)), None)
+    if head is None:
+        head = next((i for i, t in enumerate(line_texts) if norm(t).startswith(_SIG_SUBMITTED)), 0)
+    first_slot = next((lines[i]['top'] for i in range(head, len(lines)) if line_dotted[i]), None)
+
+    def role_label(order, name, below, left):
+        """ป้ายบทบาทบรรทัดแรกใต้ชื่อของช่องกรรมการที่มีชื่อ (อัปเดต 2.10) — จดลง roles"""
+        if not _sig_clean_name(name):
+            return
+        for row in below or ():
+            if first_slot is not None and row['top'] <= first_slot:
+                continue
+            text = cell(row, left)
+            if text and norm(text) in _SIG_COMMITTEE_ROLE_LABELS:
+                roles.append((order, soft(text)))
+                return
     # แถวเส้นประสุดท้ายคือช่องสถาบัน (คณบดี / ประธานหลักสูตร) ไม่ใช่กรรมการ — ตัดทิ้ง เว้นแต่ช่องสถาบันไม่อยู่บนหน้า
     # (last_row_is_member อัปเดต 1.24)
     # (เดิมตัดด้วย [:5] ซึ่งพึ่งว่าต้องอ่านเส้นประเจอครบ 6 แถวพอดี ถ้าเจอไม่ครบ
@@ -2376,11 +2409,13 @@ def _signature_grid(pdf_page, student_names=()):
             members[level + 1] = _sig_clean_name(right)              # ขวา → 1..5
             member_raw[level + 1] = right
             member_quals[level + 1] = _sig_qual_text(qual_cell(right_below, left=False))
+            role_label(level + 1, right, right_below, left=False)
         if level >= 1 and not is_candidate_slot(nrow, qrow, left=True):
             left, left_below = name_cell(nrow, qrow, left=True)
             members[10 - level] = _sig_clean_name(left)              # ซ้าย → 9,8,7,6
             member_raw[10 - level] = left
             member_quals[10 - level] = _sig_qual_text(qual_cell(left_below, left=True))
+            role_label(10 - level, left, left_below, left=True)
     # ช่องนักศึกษาอยู่ผิดช่อง (อัปเดต 2.9): ขวาบนสุดเป็นนักศึกษา และฝั่งซ้ายที่มองเห็นไม่มีนักศึกษาเลย
     placement = ""
     if shift and not any(is_candidate_slot(nrow, qrow, left=True) for nrow, qrow in zip(name_rows, qual_rows)):
@@ -2419,7 +2454,7 @@ def _signature_grid(pdf_page, student_names=()):
                 band_text([w for w in band if float(w['x0']) >= mid])
     right = band_text(_right_box_words(band, mid))
     return (members, member_quals, BottomText((reading + '\n' + by_column).strip(), right.strip()), member_raw,
-            placement)
+            placement, sorted(roles))
 
 
 # คำตำแหน่งในช่องสถาบันของหน้าลงนาม (คณบดี / ผู้อำนวยการ / ประธานหลักสูตร) เทียบกับข้อความที่ตัดช่องว่างออกแล้ว
@@ -4883,6 +4918,9 @@ def _signature_pages_location(sig_pages, idxs, page_ref):
 
 
 STUDENT_SLOT_FOUND = "ช่องลงนามของนักศึกษาอยู่ฝั่งขวา ต้องอยู่ฝั่งซ้าย"
+# อัปเดต 2.10: ข้อแดงนี้คือเรื่องเดียวกับเช็กลิสต์โครงสร้างหน้าลงนามข้อ (7) — คีย์บนข้อ (ดู without_staff_duplicates)
+LAYOUT_ITEM_KEY = "layout_item"
+STUDENT_SLOT_ITEM = 7
 STUDENT_SLOT_FIX = "ต้องย้ายช่องนักศึกษาไปช่องซ้ายบนสุด และเลื่อนรายชื่ออาจารย์ฝั่งขวาขึ้น ให้คนแรกอยู่แถวเดียวกับนักศึกษา"
 
 
@@ -4909,8 +4947,13 @@ def _report_student_slot(rep, pdf_path, sig_pages, pages, page_ref, student_name
     """
     hits = student_slot_pages(pdf_path, sig_pages, pages, student_names, skip)
     if hits:
+        before = {zone: len(issues) for zone, issues in rep.zones.items()}
         rep.add("RED", "front_matter", _signature_pages_location(sig_pages, hits, page_ref),
                 STUDENT_SLOT_FOUND, STUDENT_SLOT_FIX, "", "FRONT.COMMITTEE")
+        # อัปเดต 2.10: ป้ายติดข้อที่ระบบสร้าง (ไม่ใช่ถ้อยคำ — ถ้อยคำแก้ได้ที่หน้า /rules) ให้หาเจอเมื่อเจ้าหน้าที่ตอบเช็กลิสต์ข้อ (7)
+        for zone, issues in rep.zones.items():
+            for issue in issues[before.get(zone, 0):]:
+                issue[LAYOUT_ITEM_KEY] = STUDENT_SLOT_ITEM
 
 
 def _report_committee_heading_plural(rep, sig_pages, pages, page_ref, skip=()):
@@ -8131,6 +8174,11 @@ STAFF_CHECKS = [
                          # เข้าข้อความเฉพาะเมื่อติ๊กข้อนี้เอง (SIGNATURE_LAYOUT_OPT_IN) — เล่มที่ไม่ใช่โครงการร่วมไม่ควรเห็น
                          "(6) สำหรับโครงการร่วม ช่องหัวหน้าส่วนงาน (คณบดี/ผู้อำนวยการ) ในหน้าลงนาม 2 "
                          "ให้ใส่เฉพาะหัวหน้าส่วนงานที่อาจารย์ที่ปรึกษาสังกัดเพียงท่านเดียวเท่านั้น"
+                         "\n"
+                         # ข้อ (7) อัปเดต 2.10 — ถ้อยคำเดียวกับข้อแดง "นักศึกษาอยู่ผิดช่อง" (STUDENT_SLOT_FIX อัปเดต 2.9) ·
+                         # เข้าข้อความเฉพาะเมื่อตอบไม่ผ่าน (SIGNATURE_LAYOUT_OPT_IN) · ระบบตอบล่วงหน้าได้ (signature_layout_auto)
+                         "(7) ช่องลงนามของนักศึกษาต้องอยู่ช่องซ้ายบนสุด และเลื่อนรายชื่ออาจารย์ฝั่งขวาขึ้น "
+                         "ให้คนแรกอยู่แถวเดียวกับนักศึกษา"
                          "\n\n"
                          "ดูตัวอย่างการเรียงรายชื่อได้ในคู่มือการจัดรูปแบบ (เรียงตามลูกศรสีเหลือง)"
                          "\n"
@@ -8161,6 +8209,10 @@ STAFF_CHECKS = [
                             "(6) For joint programmes, the Head of the Work Unit (Dean/Director) "
                             "box on signature page 2 must name only one person: the head of the unit "
                             "to which the major advisor is affiliated."
+                            "\n"
+                            "(7) The student's signature slot must be the top-left slot. Move the "
+                            "committee names on the right up so that the first name is on the same "
+                            "row as the student."
                             "\n\n"
                             "See the formatting manual for how to order the names "
                             "(follow the yellow arrows)."
@@ -8366,7 +8418,11 @@ SIGNATURE_ITEM_PREFIX = "SIGNATURE_LAYOUT_ITEM_"
 _LAYOUT_ITEM_LINE = re.compile(r"^\((\d+)\)\s*")
 # ข้อที่เข้าข้อความเฉพาะเมื่อติ๊กเอง — กด "โครงสร้างหน้าลงนามผิด" โดยไม่ติ๊กข้อใด (ทางเก่า = ทุกข้อ) ไม่ได้ข้อเหล่านี้
 # ข้อ (6) โครงการร่วม (อัปเดต 1.34): นักศึกษาที่ไม่ใช่โครงการร่วมไม่ควรเห็นข้อนี้
-SIGNATURE_LAYOUT_OPT_IN = frozenset({6})
+# ข้อ (7) นักศึกษาอยู่ผิดช่อง (อัปเดต 2.10): เล่มส่วนใหญ่ไม่ผิดข้อนี้ และในขั้นที่ 1 เว้นไม่ตอบได้
+SIGNATURE_LAYOUT_OPT_IN = frozenset({6, 7})
+# ข้อที่ขั้นที่ 1 เว้นไม่ตอบได้ (อัปเดต 2.10 "เจ้าหน้าที่ไม่ตอบ = ไม่บังคับ") — ข้ออื่นต้องตอบครบเหมือนเดิม (main.precheck_answer)
+# ไม่ตอบ = ข้อแดงอัตโนมัติ "นักศึกษาอยู่ผิดช่อง" (2.9) ขึ้นตามเดิม
+SIGNATURE_LAYOUT_OPTIONAL = frozenset({7})
 
 
 def signature_layout_items(text):
@@ -8894,6 +8950,33 @@ def without_false_alarms(report, false_alarms=None):
     return view
 
 
+def without_staff_duplicates(report, staff=None):
+    """ตัดข้อแดงที่เรื่องเดียวกับเช็กลิสต์โครงสร้างหน้าลงนามข้อที่เจ้าหน้าที่ตอบไม่ผ่าน (อัปเดต 2.10)
+
+    ข้อแดง "นักศึกษาอยู่ผิดช่อง" (LAYOUT_ITEM_KEY = 7) + เจ้าหน้าที่กด "โครงสร้างหน้าลงนามผิด" และติ๊กข้อ (7)
+    = นักศึกษาได้ข้อความเรื่องนี้ครั้งเดียว (บรรทัด (7) ในข้อโครงสร้าง) ทั้งตัวเลข ข้อความสรุป และชีต · เอาข้อ (7) ออก
+    หรือเปลี่ยนการ์ดโครงสร้างเป็นอย่างอื่น = ข้อแดงกลับมา · ไม่แตะรายงานตัวจริง · ข้อส้ม/เหลืองไม่แตะ (index เดิม)
+    """
+    staff = [str(k) for k in (staff or ())]
+    if SIGNATURE_LAYOUT_WRONG not in staff:
+        return report
+    failed = signature_failed_items(staff)
+    reds = (report.get("issues_by_zone") or {}).get("RED") or []
+    keep = [issue for issue in reds if issue.get(LAYOUT_ITEM_KEY) not in failed]
+    if len(keep) == len(reds):
+        return report
+    return {**report, "issues_by_zone": {**(report.get("issues_by_zone") or {}), "RED": keep}}
+
+
+def _staff_view(report, staff=None, false_alarms=None):
+    """รายงานชุดที่ใช้คิดทุกอย่างจากคำตัดสิน: ตัด "ระบบตรวจผิด" (index เดิม) ก่อน แล้วตัดข้อแดงซ้ำกับเช็กลิสต์ (2.10)"""
+    if report.get(_FALSE_ALARMS_APPLIED):
+        return report
+    view = without_false_alarms(report, false_alarms)
+    view = without_staff_duplicates(view, staff)
+    return view if view.get(_FALSE_ALARMS_APPLIED) else {**view, _FALSE_ALARMS_APPLIED: True}
+
+
 def issues_to_fix(report, failed=None, passed=None, staff=None, false_alarms=None):
     """รายการในกลุ่ม "กรุณาแก้ไข" ของข้อความสรุป — นับเท่ากับกล่อง "ต้องแก้" บนหัวรายงานเสมอ
 
@@ -8916,7 +8999,7 @@ def issues_to_fix(report, failed=None, passed=None, staff=None, false_alarms=Non
 
     false_alarms = การ์ดแดงที่เจ้าหน้าที่กด "ระบบตรวจผิด" (อัปเดต 1.33 — ดู without_false_alarms)
     """
-    report = without_false_alarms(report, false_alarms)
+    report = _staff_view(report, staff, false_alarms)
     failed = set(failed or ())
     passed = set(passed or ())
     items = [it for it in (report["issues_by_zone"].get("RED") or [])
@@ -9296,7 +9379,7 @@ def zone_counts(report, failed=None, passed=None, staff=None, false_alarms=None)
 
     การ์ดแดงที่กด "ระบบตรวจผิด" (false_alarms) ไม่นับ (อัปเดต 1.33)
     """
-    report = without_false_alarms(report, false_alarms)
+    report = _staff_view(report, staff, false_alarms)
     failed, passed = set(failed or ()), set(passed or ())
     zones = report.get("issues_by_zone") or {}
     # จุดที่เจ้าหน้าที่กดเพิ่มเองเป็นคำตัดสินว่าเล่มผิด นับรวมกับสีแดงเหมือนใน
@@ -9335,7 +9418,7 @@ def summary_verdict(report, failed=None, passed=None, staff=None, false_alarms=N
 
     การ์ดแดงที่กด "ระบบตรวจผิด" ไม่นับ — แดงหายหมด = คิดผลตรวจใหม่ (ดู without_false_alarms · อัปเดต 1.33)
     """
-    report = without_false_alarms(report, false_alarms)
+    report = _staff_view(report, staff, false_alarms)
     verdict = report.get("verdict", "")
     counts = zone_counts(report, failed, passed, staff)
     if counts["RED"]:
@@ -9408,7 +9491,7 @@ def plain_summary(report, failed=None, passed=None, staff=None,
     requirements = ปุ่มแนบข้อกำหนดรูปเล่มอิเล็กทรอนิกส์ (REQUIREMENTS_TEXT) ไปพร้อมถ้อยคำปิดท้าย
     false_alarms = การ์ดแดงที่กด "ระบบตรวจผิด" — ไม่อยู่ในข้อความ ไม่นับ (อัปเดต 1.33)
     """
-    report = without_false_alarms(report, false_alarms)
+    report = _staff_view(report, staff, false_alarms)
     items = _dedupe_issues(issues_to_fix(report, failed, passed, staff))
     pending = _dedupe_issues(issues_pending(report, failed, passed))
     verdict = summary_verdict(report, failed, passed, staff)
@@ -9624,7 +9707,7 @@ def sheet_staff_pending(report, failed=None, passed=None, staff=None, false_alar
     เปลี่ยนเป็นไม่ผ่าน คำถามค่าปรับก็เปลี่ยนชุดตามไปเอง
     แดงหายหมดเพราะ "ระบบตรวจผิด" แล้วเล่มกลายเป็นผ่าน = ถามชุด PASS_FEE ตามกติกาเดิม (อัปเดต 1.33)
     """
-    report = without_false_alarms(report, false_alarms)
+    report = _staff_view(report, staff, false_alarms)
     verdict = summary_verdict(report, failed, passed, staff)
     pressed = set(staff or ())
     left = []
@@ -9648,7 +9731,7 @@ def staff_blocks(report, failed=None, passed=None, staff=None, false_alarms=None
     ถ้าแดงหายหมดเพราะ "ระบบตรวจผิด" เล่มกลายเป็นผ่าน คำถามค่าปรับต้องกลับมาบังคับตอบเหมือนเล่มผ่านทั่วไป
     คิดเหมือน sheet_staff_pending (ตัดคำตอบของหัวข้อนั้นเองออกก่อน — กดอยู่หรือไม่ ค่าต้องเท่ากัน)
     """
-    report = without_false_alarms(report, false_alarms)
+    report = _staff_view(report, staff, false_alarms)
     pressed = [str(key) for key in (staff or ())]
     out = {}
     for check in staff_checks_for_book(report_label_style(report)):
@@ -9667,7 +9750,7 @@ def sheet_row(report, failed=None, passed=None, staff=None, false_alarms=None):
 
     การ์ดแดงที่กด "ระบบตรวจผิด" (false_alarms) ไม่เข้าทุกช่อง (อัปเดต 1.33)
     """
-    report = without_false_alarms(report, false_alarms)
+    report = _staff_view(report, staff, false_alarms)
     items = _dedupe_issues(issues_to_fix(report, failed, passed, staff))
     flags = {column: False for column in SHEET_COLUMNS}
     # ช่อง Other ของชีทมีข้อความสั้นกำกับ — เล่มเดียวติ๊ก Other ได้จากหลายเรื่อง
@@ -15085,6 +15168,65 @@ def signature_box_findings(pdf_path, approved, preview):
         rep.marks_unreliable = True
         _signature_box_checks(rep, approved, sig_pages, pages, pdf_path, page_ref)
     return signature_box_items(rep, sig_pages)
+
+
+# ---------- ขั้นที่ 1: ระบบตอบเช็กลิสต์โครงสร้างหน้าลงนามข้อ (4) และ (7) ล่วงหน้า (อัปเดต 2.10) ----------
+# พบ = "fail" · อ่านหน้าลงนามได้ครบและไม่พบ = "pass" · มีแผ่นสแกน / ฟอนต์เพี้ยน / อ่านข้อความไม่ได้ / อ่านช่องกรรมการไม่ได้
+# = ไม่ตอบ (ไม่มีคีย์) · เป็นแค่ค่าเริ่มต้นของหน้า เจ้าหน้าที่แก้ได้ และคำตอบที่บันทึกแล้วไม่ถูกทับ (main.precheck_page)
+# ข้อ (4) = ป้ายบทบาทใต้คุณวุฒิ (signature_role_labels) · ข้อ (7) = ตัวเดียวกับข้อแดงนักศึกษาอยู่ผิดช่อง (student_slot_pages)
+SIGNATURE_AUTO_ITEMS = (4, 7)
+
+
+def signature_layout_auto(pdf_path, approved, preview):
+    """คำตอบที่ระบบเสนอ {"4": {"answer": "fail"|"pass", "pages": ["หน้าลงนาม 1", ...], "labels": [...]}, "7": {...}}
+
+    ข้อที่ไม่ฟันธงไม่มีคีย์ · "labels" (ข้อ (4) ที่ไม่ผ่าน) = ป้ายที่พบ ไม่ซ้ำ เรียงตามที่พบ ให้เจ้าหน้าที่เช็กได้เร็ว ·
+    เสนอ "ผ่าน" เฉพาะเมื่ออ่านครบทั้งสองหน้าลงนาม (หน้าลงนามหน้าเดียว / อ่านได้หน้าเดียว = ไม่เสนอ)
+    """
+    preview = list(preview or [])
+    if not preview or any(p.get("scanned") for p in preview):
+        return {}
+    sig_pages = [p["index"] for p in preview][:2]
+    roles, labels, bad = [], [], set()
+    with pdfplumber.open(pdf_path) as pdf:
+        last = min(max(sig_pages) + 1, len(pdf.pages))
+        pages = [""] * last
+        for idx in sig_pages:
+            if 0 <= idx < last:
+                pages[idx] = _page_text(pdf.pages[idx])
+        if not signature_student_names(approved):
+            for idx in range(min(sig_pages[0], 10, last)):
+                pages[idx] = _page_text(pdf.pages[idx])
+        names = signature_student_names(approved or {}, pages)
+        for idx in sig_pages:
+            if not 0 <= idx < last or not pages[idx] or _has_read_defect(pages[idx]):
+                bad.add(idx)
+                continue
+            pg = pdf.pages[idx]
+            try:
+                damaged = bool(font_damage_score(pg, pages[idx]))
+            except Exception:
+                damaged = True
+            members = signature_committee_slots(pg, names)[0]
+            if damaged or not any(members.values()):
+                bad.add(idx)
+                continue
+            found = signature_role_labels(pg, names)
+            if found:
+                roles.append(idx)
+                for _order, label in found:
+                    if label not in labels:
+                        labels.append(label)
+    # ข้อ (7) ข้ามหน้าที่อ่านไม่ได้แบบเดียวกับข้อแดงในขั้นที่ 1 (_signature_box_checks) · พบบนหน้าที่อ่านได้ = ไม่ผ่านอยู่ดี
+    hits = {4: roles, 7: student_slot_pages(pdf_path, sig_pages, pages, names, bad)}
+    out = {}
+    for item, found in hits.items():
+        if found:
+            out[str(item)] = {"answer": "fail", "pages": [signature_page_position(sig_pages, i) for i in found],
+                              **({"labels": labels} if item == 4 else {})}
+        elif not bad and len(sig_pages) == 2:
+            out[str(item)] = {"answer": "pass", "pages": [signature_page_position(sig_pages, i) for i in sig_pages]}
+    return out
 
 
 _ROMAN_FRONT_LABELS = ("i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x")

@@ -17,8 +17,10 @@
       แล้วต่อด้วย "ดูรายละเอียดในหน้าสรุปผล" (checker.signature_box_findings ฟังก์ชันชุดเดียวกับ run_check)
     - ช่องติ้ก "รายชื่อไม่ถูกต้อง" / "รายชื่อไม่ครบตามที่ได้รับอนุมัติ" ใต้รายชื่อ บฑ.1 / บฑ.2 (อัปเดต 1.5 เจ้าของสั่ง
       20 ต.ค. 2569) ข้อที่ติ้กเป็นจุดที่ต้องแก้ พร้อมรายชื่อตามที่ได้รับอนุมัติ (checker.signature_name_issues)
-    - เช็กลิสต์ (1)-(6) ข้อที่ "ไม่ผ่าน" เท่านั้นที่เข้าข้อความโครงสร้างหน้าลงนาม (checker.signature_layout_text)
+    - เช็กลิสต์ (1)-(7) ข้อที่ "ไม่ผ่าน" เท่านั้นที่เข้าข้อความโครงสร้างหน้าลงนาม (checker.signature_layout_text)
       ข้อ (6) โครงการร่วม (1.34) ตอบเหมือนข้ออื่น — เล่มที่ไม่ใช่โครงการร่วมตอบ "ผ่าน"
+    - อัปเดต 2.10: ข้อ (7) นักศึกษาอยู่ผิดช่อง เว้นไม่ตอบได้ (data-optional) · ระบบตอบข้อ (4)/(7) ให้เป็นค่าเริ่มต้น
+      (data-auto-answer · checker.signature_layout_auto) พร้อมบรรทัด "ระบบเสนอ" ใต้ข้อ — เคยตอบแล้ว = ใช้คำตอบเดิม
     - ค่าปรับคิดจากแบบฟอร์ม (checker.late_fee) หน้ารายงานเลือกถ้อยคำค่าปรับให้เอง
     คำตอบเก็บกับงาน (POST /precheck) หน้ารายงานตั้งค่าให้ตามนี้ และยังแก้ได้ -#}
 <style>
@@ -167,6 +169,13 @@
   .pf button[aria-pressed="true"].p { color:#fff; background:var(--ok); border-color:var(--ok); }
   .pf button[aria-pressed="true"].f { color:#fff; background:var(--bad); border-color:var(--bad); }
   .outcome { margin:10px 0 0; font-size:.86rem; color:var(--ink-2); }
+  /* อัปเดต 2.10: บรรทัดคำตอบที่ระบบเสนอใต้ข้อ (4)/(7) และป้ายข้อที่เว้นไม่ตอบได้ */
+  .item .sys { display:block; margin-top:4px; font-size:.8rem; font-weight:600; }
+  .item .sys.fail { color:var(--bad); }
+  .item .sys.pass { color:var(--ok); }
+  .item .sys.changed { color:var(--ink-2); font-weight:400; }
+  .item .opt { display:block; margin-top:4px; font-size:.78rem; color:var(--ink-2); }
+  .keep-note { margin:8px 0 0; font-size:.82rem; color:var(--bad); font-weight:600; }
   /* ปุ่ม "ผ่านทั้งหมด" ของเช็กลิสต์โครงสร้างหน้าลงนาม — หน้าตาเดียวกับปุ่มในหน้าผลตรวจ คลาสแยกจาก .pf เพราะไม่ใช่คำตอบของข้อใดข้อหนึ่ง */
   .panel-head { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0 0 10px; }
   .panel-head h2 { margin:0; }
@@ -406,14 +415,24 @@
         </div>
         <p class="hint">ตอบทุกข้อ — ข้อที่ "ไม่ผ่าน" เท่านั้นที่เข้าข้อความแจ้งนักศึกษา (เรียงเลขใหม่ให้เอง)</p>
         {% for number, text in items %}
-        <div class="item" data-item="{{ number }}">
-          <div><span class="num">({{ number }})</span>{{ text }}</div>
+        {# อัปเดต 2.10: ข้อ (4)/(7) ระบบตอบให้เป็นค่าเริ่มต้น (data-auto-answer · checker.signature_layout_auto) แก้ได้ ·
+           ข้อ (7) เว้นไม่ตอบได้ (data-optional · checker.SIGNATURE_LAYOUT_OPTIONAL) #}
+        {% set proposal = (layout_auto or {}).get(number | string) or {} %}
+        <div class="item" data-item="{{ number }}"{% if proposal.answer %} data-auto-answer="{{ proposal.answer }}"{% endif %}{% if number in (optional_items or []) %} data-optional="1"{% endif %}>
+          <div><span class="num">({{ number }})</span>{{ text }}
+            {%- set where = 'หน้าลงนาม ' ~ (proposal.pages or []) | map('replace', 'หน้าลงนาม ', '') | join(' และ ') %}
+            {%- if proposal.answer == 'fail' %}<span class="sys fail" data-sys>ระบบเสนอ: ไม่ผ่าน (พบ
+              {%- if proposal.labels %} {% for label in proposal.labels %}"{{ label }}"{% if not loop.last %}, {% endif %}{% endfor %} {% endif -%}
+              ที่{{ where }})</span>
+            {%- elif proposal.answer == 'pass' %}<span class="sys pass" data-sys>ระบบเสนอ: ผ่าน (ไม่พบใน{{ where }})</span>{% endif %}
+            {%- if number in (optional_items or []) %}<span class="opt">ข้อนี้เว้นไม่ตอบได้ — ไม่ตอบ = ใช้ผลที่ระบบตรวจเองในหน้าสรุปผล</span>{% endif %}</div>
           <div class="pf" role="group" aria-label="ข้อ {{ number }}">
             <button type="button" class="p" data-answer="pass" aria-pressed="false">✓ ผ่าน</button>
             <button type="button" class="f" data-answer="fail" aria-pressed="false">✗ ไม่ผ่าน</button>
           </div>
         </div>
         {% endfor %}
+        <p class="keep-note" id="keep-note" aria-live="polite" hidden></p>
         <p class="outcome" id="outcome" aria-live="polite"></p>
       </section>
     </div>
@@ -598,6 +617,10 @@
     }
   }
 
+  // อัปเดต 2.10: คำตอบที่ระบบเสนอ (ข้อ (4)/(7)) และข้อที่เว้นไม่ตอบได้ (ข้อ (7))
+  function proposed(row){ return row.dataset.autoAnswer || undefined; }
+  function required(row){ return !row.dataset.optional; }
+  var keepNote = document.getElementById('keep-note');
   function setAnswer(row, value){
     answers[row.dataset.item] = value;
     row.classList.toggle('pass', value === 'pass');
@@ -605,6 +628,9 @@
     row.querySelectorAll('button').forEach(function(b){
       b.setAttribute('aria-pressed', String(b.dataset.answer === value));
     });
+    // คำตอบต่างจากที่ระบบเสนอ = บรรทัดระบบเสนอจางลง (ยังอ่านได้ว่าระบบพบอะไร)
+    var sys = row.querySelector('[data-sys]');
+    if (sys) sys.classList.toggle('changed', !!proposed(row) && value !== proposed(row));
   }
   // ปุ่ม "ผ่านทั้งหมด" (เจ้าของสั่ง 31 ต.ค. 2569) — กด = ทุกข้อผ่าน เหมือนกดทีละข้อ กดไม่ผ่านข้อไหนต่อได้ตามปกติ และปุ่มกลับเป็น
   // "ผ่านทั้งหมด" · ทุกข้อผ่านอยู่แล้ว = ปุ่มเป็น "ยกเลิกผ่านทั้งหมด" ล้างคำตอบกลับเป็นยังไม่ตอบ (เหมือนปุ่มในหน้าผลตรวจ)
@@ -621,13 +647,40 @@
     layoutPassAll.textContent = undo ? 'ยกเลิกผ่านทั้งหมด' : '✓ ผ่านทั้งหมด';
     layoutPassAll.setAttribute('aria-pressed', String(undo));
   }
+  // อัปเดต 2.10 (หัวหน้าทีมตกลง 30 ธ.ค. 2569): ข้อที่ระบบเสนอไม่ผ่านและยังไม่ผ่านอยู่ ปุ่มนี้ไม่กดผ่านให้ — บรรทัดเตือนบอกเฉพาะข้อที่คงไว้
+  // ไม่ใช้ confirm · ข้อที่เจ้าหน้าที่กดผ่านเองแล้วไม่ถูกดึงกลับ · "ยกเลิกผ่านทั้งหมด" คืนคำตอบก่อนกดปุ่ม (ไม่ใช่แค่ค่าที่ระบบเสนอ)
+  var beforePassAll = null, keptItems = [];
+  // บรรทัดเตือนบอกเฉพาะข้อที่ยังคงไม่ผ่านจริง — กดผ่านข้อนั้นเองแล้วข้อนั้นหายจากบรรทัด
+  function renderKeepNote(){
+    keptItems = keptItems.filter(function(n){ return answers[n] === 'fail'; });
+    keepNote.hidden = !keptItems.length;
+    keepNote.textContent = keptItems.length
+      ? 'ระบบพบว่าข้อ ' + keptItems.map(function(n){ return '(' + n + ')'; }).join(', ')
+        + ' ไม่ผ่าน จึงไม่ได้กดผ่านให้ ถ้าดูแล้วระบบพบผิด ให้กดผ่านที่ข้อนั้นเอง' : '';
+  }
   layoutPassAll.addEventListener('click', function(){
     var undo = allLayoutPassed();
     var keepItemOne = namesMarkedWrong();
-    items.forEach(function(row){
-      if (undo) setAnswer(row, undefined);
-      else if (!(keepItemOne && row.dataset.item === '1')) setAnswer(row, 'pass');
-    });
+    var kept = [];
+    if (undo){
+      items.forEach(function(row){
+        setAnswer(row, beforePassAll ? beforePassAll[row.dataset.item] : proposed(row));
+      });
+      beforePassAll = null;
+    } else {
+      // กดซ้ำก่อนยกเลิก = ยังจำคำตอบก่อนกดครั้งแรก (ข้อที่เจ้าหน้าที่กดเองระหว่างนั้นจดทับไว้แล้ว — ดูปุ่มของแต่ละข้อ)
+      if (!beforePassAll){
+        beforePassAll = {};
+        items.forEach(function(row){ beforePassAll[row.dataset.item] = answers[row.dataset.item]; });
+      }
+      items.forEach(function(row){
+        if (keepItemOne && row.dataset.item === '1') return;
+        if (proposed(row) === 'fail' && answers[row.dataset.item] === 'fail') { kept.push(row.dataset.item); return; }
+        setAnswer(row, 'pass');
+      });
+    }
+    keptItems = kept;
+    renderKeepNote();
     refresh();
   });
   function refresh(){
@@ -637,7 +690,7 @@
       s.classList.toggle('has-problem', !!s.querySelector('[data-name-item]:checked'));
     });
     var left = ticks.filter(function(t){ return !t.checked; }).length;
-    var unanswered = items.filter(function(r){ return !answers[r.dataset.item]; }).length;
+    var unanswered = items.filter(function(r){ return required(r) && !answers[r.dataset.item]; }).length;
     var failed = items.filter(function(r){ return answers[r.dataset.item] === 'fail'; }).length;
     outcome.textContent = unanswered ? '' : (failed
       ? 'ไม่ผ่าน ' + failed + ' ข้อ — ผลตรวจจะมีข้อ "โครงสร้างหน้าลงนาม" แจ้งนักศึกษาเฉพาะข้อที่ไม่ผ่าน'
@@ -674,7 +727,15 @@
   });
   items.forEach(function(row){
     row.querySelectorAll('button').forEach(function(b){
-      b.addEventListener('click', function(){ setAnswer(row, b.dataset.answer); refresh(); });
+      b.addEventListener('click', function(){
+        // ข้อที่เว้นไม่ตอบได้ (ข้อ (7)) กดปุ่มเดิมซ้ำ = ยกเลิกคำตอบ กลับเป็นไม่ตอบ
+        var off = !required(row) && answers[row.dataset.item] === b.dataset.answer;
+        setAnswer(row, off ? undefined : b.dataset.answer);
+        // กดเองหลังกด "ผ่านทั้งหมด" = คำตอบของเจ้าหน้าที่ ต้องคงไว้แม้กด "ยกเลิกผ่านทั้งหมด"
+        if (beforePassAll) beforePassAll[row.dataset.item] = answers[row.dataset.item];
+        renderKeepNote();
+        refresh();
+      });
     });
   });
   // กลับมาหน้านี้อีกครั้ง (ย้อนกลับ/เปิดลิงก์ผลตรวจก่อนตอบ) — คงคำตอบเดิมไว้
@@ -683,8 +744,13 @@
     var nameSet = (ANSWERED.name_items || []).map(String);
     nameBoxes.forEach(function(box){ box.checked = nameSet.indexOf(box.dataset.nameItem) !== -1; });
     var failedSet = (ANSWERED.failed_items || []).map(String);
+    // ข้อที่เว้นไม่ตอบได้ ตอบแล้วเมื่ออยู่ใน answered_optional (อัปเดต 2.10 · คำตอบรุ่นก่อนไม่มีคีย์นี้ = ไม่ได้ตอบ)
+    var optionalSet = (ANSWERED.answered_optional || []).map(String);
     items.forEach(function(row){
-      setAnswer(row, failedSet.indexOf(row.dataset.item) !== -1 ? 'fail' : 'pass');
+      var item = row.dataset.item;
+      if (failedSet.indexOf(item) !== -1) setAnswer(row, 'fail');
+      else if (required(row) || optionalSet.indexOf(item) !== -1) setAnswer(row, 'pass');
+      else setAnswer(row, undefined);
     });
     var tii = ANSWERED.turnitin;
     if (tii && tiiRadios.length){
@@ -694,6 +760,8 @@
   } else {
     // ยังไม่เคยตอบ — ช่องที่ระบบตรวจแล้วติ้กไว้ให้เป็นค่าเริ่มต้น (อัปเดต 1.23 · 1.24 ทุกชุด) เจ้าหน้าที่เอาออกได้
     ticks.forEach(function(t){ if (t.dataset.auto) t.checked = true; });
+    // ข้อ (4)/(7) ที่ระบบตอบให้ (อัปเดต 2.10) — เฉพาะตอนยังไม่เคยตอบ คำตอบที่บันทึกแล้วไม่ถูกทับ
+    items.forEach(function(row){ if (proposed(row)) setAnswer(row, proposed(row)); });
   }
   refresh();
 
@@ -745,7 +813,9 @@
     // ช่องที่ระบบติ้กให้ (อัปเดต 1.23) ยังไม่นับเป็นคำตอบของเจ้าหน้าที่ จนกว่าจะเปลี่ยน
     return ticks.some(function(t){ return t.checked !== (!ANSWERED && !!t.dataset.auto); })
       || nameBoxes.some(function(b){ return b.checked; })
-      || Object.keys(answers).some(function(k){ return !!answers[k]; }) || !!tiiChoice()
+      // คำตอบที่ระบบเสนอ (อัปเดต 2.10) ยังไม่นับเป็นคำตอบของเจ้าหน้าที่ จนกว่าจะเปลี่ยน
+      || items.some(function(r){ var a = answers[r.dataset.item]; return ANSWERED ? !!a : a !== proposed(r); })
+      || !!tiiChoice()
       || !!(tiiInput && String(tiiInput.value || '').trim());
   }
   function goBack(){

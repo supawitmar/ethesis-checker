@@ -47,6 +47,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 from checker import (
     STAFF_CHOICE_BY_ID,
+    SIGNATURE_LAYOUT_OPTIONAL,
     SIGNATURE_LAYOUT_WRONG,
     SIGNATURE_NAMES_WRONG,
     SIGNATURE_NAME_PROBLEMS,
@@ -65,6 +66,7 @@ from checker import (
     signature_preview,
     precheck_auto_ticks,
     signature_box_findings,
+    signature_layout_auto,
     signature_tab_labels,
     sheet_row,
     SHEET_NOTE_EDITED,
@@ -1487,6 +1489,23 @@ def _sig_auto(job_id, job, preview):
     return auto
 
 
+def _layout_auto(job_id, job, preview):
+    """คำตอบที่ระบบเสนอของเช็กลิสต์ข้อ (4) และ (7) (อัปเดต 2.10 checker.signature_layout_auto) — คำนวณครั้งเดียวแล้วเก็บกับงาน
+
+    อ่านไม่ได้ / ไม่มีไฟล์ = ไม่เสนอสักข้อ ({}) · ใช้เป็นค่าเริ่มต้นเฉพาะตอนที่ยังไม่เคยตอบ (precheck.html)
+    อ่านพร้อมกับ _sig_auto (ไม่ขึ้นต่อกัน) — เล่มจริง 39 เล่ม ตัวนี้ใช้ราว 0.45 วินาที (มัธยฐาน) จึงไม่ทำให้ขั้นที่ 1 ช้าลงเพิ่ม
+    """
+    if job.get("layout_auto") is not None:
+        return job["layout_auto"]
+    path = _book_path(job)
+    try:
+        auto = signature_layout_auto(str(path), job.get("approved") or {}, preview) if path else {}
+    except Exception:
+        auto = {}
+    _update_job(job_id, layout_auto=auto)
+    return auto
+
+
 @app.get("/precheck/{job_id}", response_class=HTMLResponse)
 async def precheck_page(request: Request, job_id: str):
     job = _get_job(job_id)
@@ -1495,7 +1514,8 @@ async def precheck_page(request: Request, job_id: str):
     if job.get("cancelled"):
         return _cancelled_page(job)
     preview = await asyncio.to_thread(_sig_preview, job_id, job)
-    auto = await asyncio.to_thread(_sig_auto, job_id, job, preview)
+    auto, layout_auto = await asyncio.gather(asyncio.to_thread(_sig_auto, job_id, job, preview),
+                                             asyncio.to_thread(_layout_auto, job_id, job, preview))
     approved = job.get("approved") or {}
     _check, wrong = STAFF_CHOICE_BY_ID[SIGNATURE_LAYOUT_WRONG]
     return templates.TemplateResponse(request=request, name="precheck.html", context={
@@ -1508,6 +1528,9 @@ async def precheck_page(request: Request, job_id: str):
         "tab_labels": signature_tab_labels(preview, approved.get("program_language")),
         "name_problems": PRECHECK_NAME_PROBLEMS,
         "items": signature_layout_items(wrong["text"]),
+        # คำตอบที่ระบบเสนอของข้อ (4)/(7) (อัปเดต 2.10) และข้อที่เว้นไม่ตอบได้
+        "layout_auto": layout_auto,
+        "optional_items": sorted(SIGNATURE_LAYOUT_OPTIONAL),
         "fee": _fee_view(job.get("late_fee")),
         "turnitin": job.get("turnitin"),
         "has_turnitin": _turnitin_path(job) is not None,
@@ -1569,8 +1592,13 @@ async def precheck_answer(job_id: str, request: Request):
     _check, wrong = STAFF_CHOICE_BY_ID[SIGNATURE_LAYOUT_WRONG]
     numbers = {n for n, _line in signature_layout_items(wrong["text"])}
     answers = payload.get("items") or {}
+    # ข้อ (7) เว้นไม่ตอบได้ (อัปเดต 2.10 SIGNATURE_LAYOUT_OPTIONAL) — คำขอที่ตอบแค่ (1)-(6) แบบเดิมยังรับ
+    if isinstance(answers, dict):
+        answers = {k: v for k, v in answers.items() if v is not None}
+    given = {int(k) for k in answers if str(k).isdigit()} if isinstance(answers, dict) else set()
     if (not isinstance(answers, dict)
-            or {int(k) for k in answers if str(k).isdigit()} != numbers
+            or not numbers - SIGNATURE_LAYOUT_OPTIONAL <= given <= numbers
+            or len(given) != len(answers)
             or any(v not in ("pass", "fail") for v in answers.values())):
         return JSONResponse({"error": "กรุณาตอบเช็กลิสต์โครงสร้างหน้าลงนามให้ครบทุกข้อก่อน"}, status_code=400)
     failed = sorted(int(k) for k, v in answers.items() if v == "fail")
@@ -1592,6 +1620,10 @@ async def precheck_answer(job_id: str, request: Request):
     if (job.get("turnitin") or {}).get("similarity") is not None or not job.get("turnitin"):
         turnitin = None
     answer = {"failed_items": failed, "name_items": name_items}
+    # ข้อที่เว้นไม่ตอบได้ซึ่งตอบแล้ว (อัปเดต 2.10) — ไม่มีคีย์ = ไม่ได้ตอบ (คำตอบหน้าตาเดิม) · ข้อแดงอัตโนมัติขึ้นตามเดิม
+    answered_optional = sorted(SIGNATURE_LAYOUT_OPTIONAL & given)
+    if answered_optional:
+        answer["answered_optional"] = answered_optional
     if turnitin:
         answer["turnitin"] = turnitin
     # ชุดที่ระบบติ้ก "ตรวจแล้ว" ให้ (อัปเดต 1.23) ไว้ตรวจย้อนหลัง — ตอบซ้ำ (ย้อนกลับมาแก้) หน้าใช้คำตอบเดิม ไม่ติ้กทับ
@@ -1601,6 +1633,11 @@ async def precheck_answer(job_id: str, request: Request):
                   sorted(key for key, value in (job.get("sig_auto") or {}).items() if value.get("tick")))
     if auto_ticks:
         answer["auto_ticks"] = auto_ticks
+    # คำตอบที่ระบบเสนอของข้อ (4)/(7) ตอนตอบครั้งแรก (อัปเดต 2.10) ไว้ตรวจย้อนหลัง — ตอบซ้ำคงรายการเดิมเหมือน auto_ticks
+    auto_items = (dict(previous.get("auto_items") or {}) if previous else
+                  {k: v["answer"] for k, v in sorted((job.get("layout_auto") or {}).items())})
+    if auto_items:
+        answer["auto_items"] = auto_items
     _update_job(job_id, precheck=answer)
     _settle_turnitin(job_id)
     return {"ok": True, **answer}
