@@ -15,6 +15,7 @@ import struct
 import datetime
 import threading
 import unicodedata
+import weakref
 from collections import namedtuple
 from pathlib import Path
 import pdfplumber
@@ -263,6 +264,7 @@ def _page_text(page):
     ของฐานเสมอ → ผูก mark กลับเข้ากับฐานที่ขอบขวา (x1) ใกล้ x0 ของ mark ที่สุด
     แล้วประกอบใหม่เรียงตามพิกัด x  หน้าที่ไม่มี chars (หน้าภาพ/สแกน) คืน extract_text()
     """
+    real_font_names(page)                      # อัปเดต 2.8.2: ชื่อฟอนต์จริงก่อนอ่านตัวอักษร
     chars = getattr(page, 'chars', None)
     if not chars:
         return page.extract_text() or ''
@@ -373,6 +375,7 @@ def font_damage_score(page, text=None):
     - อักขระจากฟอนต์สูตรคณิตศาสตร์ (x̄ ในตารางสถิติ ดู _MATH_FONT)
     """
     bad = formula_cids = page_cids = 0
+    real_font_names(page)                      # อัปเดต 2.8.2: ฟอนต์สูตรคณิตศาสตร์ที่ไฟล์ซ่อนชื่อ (CIDFont+F8 = Cambria Math)
     # รหัสของฟอนต์ TH Sarabun New ที่ถอดกลับได้ตรงตัว (อัปเดต 1.12.1) และวรรณยุกต์ของ TH SarabunPSK / Cordia New ที่ถอด
     # จากรูปร่าง glyph ได้ (อัปเดต 1.24) ไม่ใช่ร่องรอยฟอนต์เพี้ยน
     for c in _decode_outline_glyphs(_decode_sarabun_cids(getattr(page, 'chars', None) or []),
@@ -426,6 +429,7 @@ def _fonts_missing_sara_aa(page):
     อ่านตารางไม่ได้ (pdfminer เปลี่ยน API / ฟอนต์ไม่มี ToUnicode) = คืนเซตว่าง
     แล้วอ่านแบบเดิม ดีกว่าซ่อมด้วยข้อมูลที่ไม่ครบ
     """
+    real = real_font_names(page)              # อัปเดต 2.8.2: คืนชื่อแบบเดียวกับ fontname ของตัวอักษร
     try:
         from io import BytesIO
         from pdfminer.cmapdb import CMapParser, FileUnicodeMap
@@ -439,6 +443,7 @@ def _fonts_missing_sara_aa(page):
         try:
             spec = resolve1(ref) or {}
             name = getattr(resolve1(spec.get('BaseFont')), 'name', None)
+            name = real.get(name, name)
             if not name or 'ToUnicode' not in spec:
                 continue
             table_map = FileUnicodeMap()
@@ -921,6 +926,249 @@ def _sfnt_outline_key(data, tables, glyph):
     return hashlib.sha1(shape.encode('ascii')).hexdigest()[:16]
 
 
+# ---- ชื่อจริงของฟอนต์ที่ไฟล์ตั้งชื่อไม่มีความหมาย (อัปเดต 2.8.2 เจ้าของสั่ง "ทำให้ระบบสามารถอ่านฟ้อนประหลาดๆ แบบนี้ได้ด้วยสิ" 29 ธ.ค. 2569) ----
+# เล่มจริง (PDF จาก Microsoft Print to PDF) ตั้งชื่อฟอนต์ทุกตัวเป็น "CIDFont+F1" ... "CIDFont+F12" ชื่อจริง (TimesNewRomanPS-BoldMT
+# BrowalliaNew ฯลฯ) อยู่ในตาราง name (nameID 6 = ชื่อ PostScript) ของฟอนต์ที่ฝังมา ตัวถอดฟอนต์ไทยและการดูตัวหนาดูจากชื่อ จึงไม่ทำงานเลย
+# (บทคัดย่อไทยขาดวรรณยุกต์/เลข · สารบัญ "ไฟล์นี้ไม่มีฟอนต์ที่บอกว่าเป็นตัวหนา" ทั้งที่หัวข้อหนาครบ)
+#   - อ่านเฉพาะชื่อที่ไม่มีความหมาย (_UNNAMED_FONT หลังรหัสฟอนต์ย่อย) และฟอนต์ที่ฝังแบบ TrueType/OpenType (มีตาราง name)
+#   - ต่อหน้า: ชื่อเดียวกันคนละหน้าอาจเป็นคนละฟอนต์ (ดู bold_is_undetectable) · หน้าเดียวชื่อเดียวชี้หลายฟอนต์ที่ชื่อจริงต่างกัน
+#     หรือฟอนต์ไหนอ่านชื่อไม่ได้ = ไม่แตะชื่อนั้น
+#   - ชื่อใหม่ = ชื่อเดิม + "+" + ชื่อจริง ("CIDFont+F6+BrowalliaNew") ไม่ซ้ำกันแม้สองฟอนต์มีชื่อจริงเดียวกัน ตัวถอดที่ผูกกับชื่อฟอนต์
+#     จึงไม่ปนรหัสของสองฟอนต์ · อ่านไม่ได้ = ชื่อเดิม ทำงานเหมือน 2.8.1
+_UNNAMED_FONT = re.compile(r'(?:[A-Z]{6}\+)?(?:CIDFont\+)?F\d+')
+_POSTSCRIPT_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._,-]{0,62}')
+_SUBSET_PREFIX = re.compile(r'^[A-Z]{6}\+')
+_FONT_NAME_CACHE = weakref.WeakKeyDictionary()     # สตรีมฟอนต์ที่ฝังมา -> ชื่อจริง (None = อ่านไม่ได้) จำต่อไฟล์ที่เปิด
+
+
+def _sfnt_postscript_name(data):
+    """ชื่อ PostScript (nameID 6) ของฟอนต์ TrueType/OpenType — ไม่มี/อ่านไม่ได้/ไม่มีความหมาย = None"""
+    if data[:4] not in (b'\x00\x01\x00\x00', b'true', b'OTTO'):
+        return None
+    tables = _sfnt_tables(data)
+    if 'name' not in tables:
+        return None
+    base = tables['name'][0]
+    count, strings = struct.unpack_from('>HH', data, base + 2)
+    found = {}
+    for i in range(count):
+        platform, encoding, _language, name_id, length, offset = struct.unpack_from('>6H', data, base + 6 + 12 * i)
+        if name_id != 6:
+            continue
+        raw = data[base + strings + offset:base + strings + offset + length]
+        if platform in (0, 3):
+            found.setdefault(0, raw.decode('utf-16-be', 'replace'))
+        elif platform == 1 and encoding == 0:
+            found.setdefault(1, raw.decode('latin-1'))
+    for key in sorted(found):
+        name = _SUBSET_PREFIX.sub('', found[key].strip().replace(' ', ''))
+        if _POSTSCRIPT_NAME.fullmatch(name) and not _UNNAMED_FONT.fullmatch(name):
+            return name
+    return None
+
+
+def _embedded_font_name(spec):
+    """ชื่อจริงของฟอนต์ตาม dict ฟอนต์ในไฟล์ (Type0 อ่านจาก DescendantFonts) — ไม่ได้ฝัง TrueType/OpenType หรืออ่านไม่ได้ = None"""
+    from pdfminer.pdftypes import resolve1, stream_value
+    desc = spec
+    if getattr(resolve1(spec.get('Subtype')), 'name', None) == 'Type0':
+        desc = resolve1(resolve1(spec.get('DescendantFonts'))[0])
+    descriptor = resolve1(desc.get('FontDescriptor')) or {}
+    stream = resolve1(descriptor.get('FontFile2') or descriptor.get('FontFile3'))
+    if stream is None:
+        return None
+    try:
+        return _FONT_NAME_CACHE[stream]
+    except (KeyError, TypeError):
+        pass
+    name = _sfnt_postscript_name(stream_value(stream).get_data())
+    try:
+        _FONT_NAME_CACHE[stream] = name
+    except TypeError:
+        pass
+    return name
+
+
+def real_font_names(page):
+    """{ชื่อฟอนต์ในไฟล์: ชื่อใหม่ที่มีชื่อจริง} ของหน้านี้ และเปลี่ยน fontname ของตัวอักษรบนหน้าให้เป็นชื่อใหม่ (ดูหัวข้อข้างบน)
+
+    เรียกได้ซ้ำ (จำผลไว้กับหน้า) · ทุกฟังก์ชันที่ดูชื่อฟอนต์จากตัวอักษรของหน้าเรียกตัวนี้ก่อน — คำจาก extract_words
+    ได้ชื่อใหม่ด้วยเพราะสร้างจากตัวอักษรชุดเดียวกัน · อ่านตารางฟอนต์ของหน้าไม่ได้ = {} (ไม่แตะอะไร)
+    """
+    names = getattr(page, '_real_font_names', None)
+    if names is None:
+        names = _page_font_names(page)
+        try:
+            page._real_font_names = names
+        except Exception:
+            pass
+    if names:                                  # ทุกครั้ง: หลัง flush_cache ตัวอักษรถูกอ่านใหม่ ได้ชื่อเดิมในไฟล์กลับมา
+        for c in getattr(page, 'chars', None) or []:
+            new = names.get(c.get('fontname'))
+            if new:
+                c['fontname'] = new
+    return names
+
+
+def _page_font_names(page):
+    """ตารางชื่อของ real_font_names อ่านจากตารางฟอนต์ของหน้า — อ่านไม่ได้ = {}"""
+    try:
+        from pdfminer.pdftypes import resolve1
+        table = resolve1((page.page_obj.resources or {}).get('Font')) or {}
+        found = {}
+        for ref in list(table.values()):
+            name = None
+            try:
+                spec = resolve1(ref) or {}
+                name = getattr(resolve1(spec.get('BaseFont')), 'name', None)
+                if name and _UNNAMED_FONT.fullmatch(name):
+                    found.setdefault(name, set()).add(_embedded_font_name(spec))
+            except Exception:
+                if name:
+                    found.setdefault(name, set()).add(None)
+        return {name: f'{name}+{next(iter(real))}' for name, real in found.items()
+                if len(real) == 1 and None not in real}
+    except Exception:
+        return {}
+
+
+# ---- ฟอนต์ไทยแบบ Type0 ที่ ToUnicode ไม่มีรูปสำรอง (อัปเดต 2.8.2) ----
+# เล่มจริง: Browallia New แบบ Type0 (CIDFontType2 Identity-H) ToUnicode ไม่มีวรรณยุกต์ตัวต่ำ/การันต์/นิคหิต/ไม้ไต่คู้รูปสำรอง และเลข
+# รูปสำรอง pdfminer จึงได้ "(cid:201)" "(cid:344)" แล้วถูกทิ้ง ("ทีปรึกษา" · จำนวนหน้า/รหัสนักศึกษาหาย) — ตัวถอดเดิมรับเฉพาะ TrueType
+# ถอดเฉพาะ "(cid:N)" (เดิมอ่านไม่ได้อยู่แล้ว) ของฟอนต์ Type0 ที่ ToUnicode มีอักษรไทย ด้วยหลักฐานในฟอนต์ที่ฝังมาเท่านั้น
+#   1. รูปร่าง glyph ตรงกับ _THAI_FONT_OUTLINES (เลข CID → เลข glyph ตาม CIDToGIDMap เหมือน _type0_glyph_codes)
+#   2. ตาราง GSUB แบบแทนตัวเดียว (lookup 1): glyph นี้เป็นรูปสำรองของ glyph ต้นทางตัวเดียว (หรือหลายตัวที่เป็นอักษรเดียวกัน)
+#      และรู้ว่าต้นทางเป็นอักษรอะไรจาก ToUnicode — หรือ glyph ต้นทางอยู่ช่วง 3-97 ของฟอนต์ที่เรียง glyph ตามลำดับมาตรฐาน
+#      (glyph + 29 = รหัส ASCII: 3 = ช่องว่าง 19-28 = เลข 0-9) ซึ่งต้องยืนยันด้วยคู่ใน ToUnicode อย่างน้อย _ASCII_ORDER_MIN คู่
+#      และไม่มีคู่ไหนขัด (เล่มจริงเลขรูปสำรอง 344-353 → 19-28 ซึ่ง ToUnicode ไม่มีเพราะเล่มไม่ได้ใช้รูปปกติ)
+#   รูปร่างกับ GSUB ได้คนละตัว / ต้นทางหลายตัวคนละอักษร / ต้นทางที่ไม่รู้ / glyph ไม่มีเส้นขอบ (วาดแล้วไม่เห็นอะไร แต่ตัวกว้างศูนย์
+#   ที่เป็นช่องว่างจะกลายเป็นนิคหิตใน _thai_chars) = ไม่ถอด คงเป็นอักษรที่อ่านไม่ได้เหมือนเดิม
+_ASCII_ORDER_FIRST, _ASCII_ORDER_LAST, _ASCII_ORDER_SHIFT = 3, 97, 29
+_ASCII_ORDER_MIN = 8
+
+
+def _sfnt_coverage(data, offset):
+    """glyph ในตาราง Coverage ของ OpenType เรียงตามลำดับ coverage index"""
+    fmt, count = struct.unpack_from('>HH', data, offset)
+    if fmt == 1:
+        return list(struct.unpack_from(f'>{count}H', data, offset + 4))
+    if fmt == 2:
+        ordered = []
+        for r in range(count):
+            start, end, first = struct.unpack_from('>HHH', data, offset + 4 + 6 * r)
+            ordered.extend((first + k, start + k) for k in range(end - start + 1))
+        return [glyph for _index, glyph in sorted(ordered)]
+    return []
+
+
+def _sfnt_single_substitutes(data, tables):
+    """{glyph รูปสำรอง: {glyph ต้นทาง}} จาก GSUB แบบแทนตัวเดียว (lookup 1 และที่ห่อด้วย extension lookup 7) — ไม่มี/อ่านไม่ได้ = {}"""
+    if 'GSUB' not in tables:
+        return {}
+    try:
+        base = tables['GSUB'][0]
+        lookups = base + struct.unpack_from('>H', data, base + 8)[0]
+        out = {}
+        for k in range(struct.unpack_from('>H', data, lookups)[0]):
+            lookup = lookups + struct.unpack_from('>H', data, lookups + 2 + 2 * k)[0]
+            kind, _flag, count = struct.unpack_from('>HHH', data, lookup)
+            for s in range(count):
+                sub = lookup + struct.unpack_from('>H', data, lookup + 6 + 2 * s)[0]
+                sub_kind = kind
+                if kind == 7:
+                    _fmt, sub_kind, offset = struct.unpack_from('>HHI', data, sub)
+                    sub += offset
+                if sub_kind != 1:
+                    continue
+                fmt, coverage = struct.unpack_from('>HH', data, sub)
+                glyphs = _sfnt_coverage(data, sub + coverage)
+                if fmt == 1:
+                    delta = struct.unpack_from('>h', data, sub + 4)[0]
+                    pairs = [(glyph, (glyph + delta) & 0xFFFF) for glyph in glyphs]
+                elif fmt == 2:
+                    total = struct.unpack_from('>H', data, sub + 4)[0]
+                    pairs = list(zip(glyphs, struct.unpack_from(f'>{total}H', data, sub + 6)))
+                else:
+                    continue
+                for glyph, alternate in pairs:
+                    if alternate != glyph:
+                        out.setdefault(alternate, set()).add(glyph)
+        return out
+    except Exception:
+        return {}
+
+
+def _thai_type0_glyph_codes(spec, manager, texts):
+    """รหัส "(cid:N)" ที่ถอดได้ของฟอนต์ไทยแบบ Type0 หนึ่งตัว (_Type0Codes) — ดูหัวข้อข้างบน · ไม่ใช่ฟอนต์ไทย/อ่านไม่ได้ = {}
+
+    จำผลต่อเนื้อฟอนต์ + ToUnicode + CIDToGIDMap (ฟอนต์เดียวกันอ่านซ้ำทุกหน้า)
+    """
+    from pdfminer.pdftypes import resolve1, stream_value
+    desc = resolve1(resolve1(spec.get('DescendantFonts'))[0])
+    data = stream_value(resolve1(desc.get('FontDescriptor'))['FontFile2']).get_data()
+    to_unicode = resolve1(spec.get('ToUnicode'))
+    cid_map = resolve1(desc.get('CIDToGIDMap'))
+    cid_map = None if cid_map is None or getattr(cid_map, 'name', None) == 'Identity' else stream_value(cid_map).get_data()
+    cache_key = ('thai-type0', hashlib.sha1(data).digest(),
+                 hashlib.sha1(stream_value(to_unicode).get_data() if to_unicode is not None else b'').digest(),
+                 hashlib.sha1(cid_map or b'').digest())
+    char_of = _OUTLINE_CODES_CACHE.get(cache_key)
+    if char_of is None:
+        pairs = dict(getattr(getattr(manager.get_font(None, spec), 'unicode_map', None), 'cid2unichr', None) or {})
+
+        def glyph_of(cid):
+            if cid_map is None:
+                return cid
+            return struct.unpack_from('>H', cid_map, 2 * cid)[0] if 2 * cid + 2 <= len(cid_map) else 0
+
+        if not any(_THAI_IN_FONT_TABLE.search(text or '') for text in pairs.values()):
+            char_of = (lambda cid: None)
+        else:
+            tables = _sfnt_tables(data)
+            glyph_count = struct.unpack_from('>H', data, tables['maxp'][0] + 4)[0]
+            labels = {}
+            for cid, text in pairs.items():
+                labels.setdefault(glyph_of(cid), set()).add(text)
+            known = {glyph: next(iter(texts_)) for glyph, texts_ in labels.items() if len(texts_) == 1}
+            low = [(glyph, text) for glyph, text in known.items()
+                   if _ASCII_ORDER_FIRST <= glyph <= _ASCII_ORDER_LAST and len(text) == 1]
+            ascii_order = (len(low) >= _ASCII_ORDER_MIN
+                           and all(ord(text) == glyph + _ASCII_ORDER_SHIFT for glyph, text in low))
+            substitutes = _sfnt_single_substitutes(data, tables)
+
+            def source_char(glyph):
+                text = known.get(glyph)
+                if text is None and ascii_order and _ASCII_ORDER_FIRST <= glyph <= _ASCII_ORDER_LAST:
+                    text = chr(glyph + _ASCII_ORDER_SHIFT)
+                return text if _visible_text(text) else None
+
+            memo = {}
+
+            def char_of(cid):
+                if cid not in memo:
+                    glyph = glyph_of(cid)
+                    shape = _sfnt_outline_key(data, tables, glyph) if 0 < glyph < glyph_count else None
+                    by_shape = _THAI_FONT_OUTLINES.get(shape)
+                    sources = {source_char(g) for g in substitutes.get(glyph, ())}
+                    by_gsub = next(iter(sources)) if len(sources) == 1 else None
+                    if shape in (None, _EMPTY_OUTLINE) or (by_shape and by_gsub and not _same_glyph_text(by_shape, by_gsub)):
+                        memo[cid] = None
+                    else:
+                        memo[cid] = by_shape or by_gsub
+                return memo[cid]
+
+        if len(_OUTLINE_CODES_CACHE) >= 512:
+            _OUTLINE_CODES_CACHE.clear()
+        _OUTLINE_CODES_CACHE[cache_key] = char_of
+    out = _Type0Codes()
+    for text in texts:
+        if _CID_GLYPH.fullmatch(text or ''):
+            char = char_of(int(text[5:-1]))
+            if char:
+                out[text] = char
+    return out
+
+
 # ข้อความที่ pdfminer ส่งออกสำหรับรหัสที่ไม่มีใน ToUnicode: อักขระตัวเดียวที่ไม่ใช่อักษรไทย/ช่องว่าง (รหัส 0x25 = "%",
 # 0xA5 = "¥" ตามตารางรหัสของฟอนต์) หรือ "(cid:N)"
 _UNMAPPED_CODE = re.compile(r'[^\s\u0e00-\u0e7f]|\(cid:\d+\)')
@@ -987,6 +1235,7 @@ def _outline_glyph_codes(page):
     เลข 0-9 เก็บเฉพาะเมื่อทุกรหัสที่ pdfminer ส่งข้อความนั้นออกมาเป็น glyph เลขตัวเดียวกัน (ดูหัวข้อข้างบน)
     อ่านไม่ได้ = {} · รหัสที่ไม่มีใน cmap = glyph 0 (.notdef) ตามข้อกำหนด TrueType ฟอนต์ไม่มีอักษรตัวนั้นเลย = ช่องว่าง
     """
+    real = real_font_names(page)              # อัปเดต 2.8.2: ชื่อฟอนต์จริง (ตัวอักษรได้ชื่อใหม่ก่อนอ่าน)
     chars = getattr(page, 'chars', None) or []
     wanted = {c.get('fontname') for c in chars
               if _OUTLINE_FONT.search(c.get('fontname') or '') and _UNMAPPED_CODE.fullmatch(c.get('text') or '')
@@ -999,7 +1248,14 @@ def _outline_glyph_codes(page):
             type0_texts.setdefault(c.get('fontname'), set()).add(c.get('text') or '')
     # TH Sarabun New ที่ป้ายเลขต่ำผิด (อัปเดต 2.0.2) — เฉพาะฟอนต์ที่ใช้เลข glyph เดิม และมีตัวที่ไม่ใช่รหัส (cid:N) บนหน้า
     sarabun = {c.get('fontname') for c in chars if not _CID_GLYPH.fullmatch(c.get('text') or '')} & _sarabun_glyph_fonts(chars)
-    if not wanted and not type0_texts and not sarabun:
+    # ฟอนต์ไทยแบบ Type0 ที่มี "(cid:N)" (อัปเดต 2.8.2) — ไม่รวมฟอนต์ที่ตัวถอดอื่นดูแลอยู่แล้ว
+    thai_type0_texts = {}
+    for c in chars:
+        font = c.get('fontname') or ''
+        if (_CID_GLYPH.fullmatch(c.get('text') or '') and not _TYPE0_OUTLINE_FONT.search(font)
+                and not _SARABUN_NEW_FONT.search(font)):
+            thai_type0_texts.setdefault(font, set()).add(c.get('text'))
+    if not wanted and not type0_texts and not sarabun and not thai_type0_texts:
         return {}
     try:
         from pdfminer.pdfinterp import PDFResourceManager
@@ -1014,6 +1270,7 @@ def _outline_glyph_codes(page):
         try:
             spec = resolve1(ref) or {}
             name = getattr(resolve1(spec.get('BaseFont')), 'name', None)
+            name = real.get(name, name)
             seen[name] = seen.get(name, 0) + 1
             subtype = getattr(resolve1(spec.get('Subtype')), 'name', None)
             if name in sarabun and subtype == 'Type0':
@@ -1023,6 +1280,11 @@ def _outline_glyph_codes(page):
                 continue
             if name in type0_texts and subtype == 'Type0':
                 codes = _type0_glyph_codes(spec, manager, type0_texts[name])
+                if codes:
+                    found[name] = codes
+                continue
+            if name in thai_type0_texts and subtype == 'Type0':
+                codes = _thai_type0_glyph_codes(spec, manager, thai_type0_texts[name])
                 if codes:
                     found[name] = codes
                 continue
@@ -1283,6 +1545,7 @@ def _overlaid_digit_spaces(chars):
 
 def page_words(pdf_page, **kwargs):
     """extract_words ของหน้า โดยไม่นับช่องว่างที่วาดทับตัวเลข (_overlaid_digit_spaces) — หน้าที่ไม่มีได้ผลเดิมทุกตัว"""
+    real_font_names(pdf_page)                  # อัปเดต 2.8.2: คำได้ชื่อฟอนต์จริง (ดูตัวหนาของหัวบท)
     drop = _overlaid_digit_spaces(getattr(pdf_page, 'chars', None) or [])
     if not drop:
         return pdf_page.extract_words(**kwargs)
@@ -11483,6 +11746,7 @@ def bold_is_undetectable(pdf_page):
     วัดกับเล่มจริง 9 เล่ม: 8 เล่มมีฟอนต์ที่ชื่อบอกว่าหนาบนหน้าสารบัญ (ตรวจต่อตามปกติ)
     มีเล่ม 6736605 เล่มเดียวที่ไม่มี ซึ่งเป็นเล่มที่ทำตัวหนาเทียม
     """
+    real_font_names(pdf_page)                  # อัปเดต 2.8.2: ชื่อจริงจากตาราง name ของฟอนต์ที่ฝังมา
     names = {(c.get('fontname') or '') for c in (pdf_page.chars or [])
              if (c.get('text') or '').strip()}
     if not names:
@@ -11516,6 +11780,7 @@ def _strip_trailing_leader(text):
 
 def _font_lines(pdf_page, tolerance=2.5):
     """Group extracted PDF words into visual lines and calculate their bold ratio."""
+    real_font_names(pdf_page)                  # อัปเดต 2.8.2: คำได้ชื่อฟอนต์จริงก่อนดูตัวหนา
     words = sorted(
         pdf_page.extract_words(extra_attrs=['fontname']) or [],
         key=lambda word: (float(word.get('top', 0)), float(word.get('x0', 0))),
@@ -11786,6 +12051,8 @@ def _report_front_bold(rep, pdf_path, pages, page_ref, cover_idx, sig_pages, abs
     try:
         with pdfplumber.open(pdf_path) as pdf:
             wanted = sorted({idx for idx, *_ in checks if idx < len(pdf.pages)})
+            for i in wanted:
+                real_font_names(pdf.pages[i])      # อัปเดต 2.8.2
             has_bold_font = any(_is_bold_font(c.get('fontname')) for i in wanted
                                 for c in (pdf.pages[i].chars or []) if (c.get('text') or '').strip())
             if not has_bold_font:
