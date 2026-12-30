@@ -11831,6 +11831,56 @@ def printed_title(page_text, student_name="", title=""):
     return _printed_title_block(page_text, student_name, title)[0]
 
 
+# ---------- หัวกระดาษเหนือบล็อกชื่อเรื่อง (อัปเดต 2.10.2) ----------
+# เล่มจริง 30 ธ.ค. 2569: หน้าบทคัดย่อพิมพ์หัวกระดาษแบบย่อ "Fac. of Grad. Studies, Mahidol Univ. iv" ไม่มี "/" —
+# _without_running_head ไม่ตัด (ต้องมี "/") และ _ABS_RUNNING_HEAD รู้จักแต่ชื่อเต็ม บล็อกจึงเริ่มที่หัวกระดาษ แล้ว 2.10.1 แจ้งว่า
+# หัวกระดาษเป็นคำเกินของชื่อเรื่อง · ไฟล์ Turnitin มีหัวกระดาษ "Page 12 of 83 - Integrity Submission Submission ID ..." ทุกหน้า
+# ถดถอยแบบเดียวกัน (หน้าปก) · ตัวนี้ใช้หาจุดเริ่มบล็อกเท่านั้น ไม่ใช่กฎใหม่เรื่องหัวกระดาษ
+_PAGE_HEAD_INSTITUTION = re.compile(
+    r'\bfac(?:ulty\b|\.|\b)[\s.,]*of[\s.,]*grad(?:uate\b|\.|\b)[\s.,]*stud(?:ies\b|\.|\b)'
+    r'|\bmahidol[\s.,]*u(?:niv(?:ersity)?)?(?:\.|\b)|บัณฑิตวิทยาลัย|มหาวิทยาลัยมหิดล|ม\s*\.\s*มหิดล', re.I)
+# เฉพาะหน้าของเล่ม ("Integrity Submission") — หน้าของ Turnitin เอง ("Cover Page" / "Integrity Overview") ไม่ใช่หน้าเล่ม คงผลเดิม
+# เลขหน้าอาจมีเลขกำกับแหล่งที่ตรงกันของ Turnitin แทรก ("Page 9 9 of 120")
+_PAGE_HEAD_TURNITIN = re.compile(r'^page\s+\d+(?:\s+\d+)*\s+of\s+\d+\s*-\s*integrity\s+submission\b.*\bsubmission\s+id\b', re.I)
+# ส่วนที่ตามมาในหัวกระดาษได้: ประเภทเล่ม · ชื่อย่อปริญญา (คำที่มีจุด เช่น M.Sc. Ph.D. วท.ม.) และสาขาในวงเล็บ · เลขหน้า
+_PAGE_HEAD_TYPE = re.compile(r'\b(?:thesis|thematic\s+paper|independent\s+study|dissertation)\b'
+                             r'|วิทยานิพนธ์|สารนิพนธ์|การค้นคว้าอิสระ', re.I)
+_PAGE_HEAD_BRACKET = re.compile(r'\([^()]{0,80}\)')   # ตัดก่อน — "M.Sc.(Tech. of Info.)" ไม่งั้นวงเล็บขาดครึ่ง
+_PAGE_HEAD_DEGREE = re.compile(r'\S*\.\S*')
+_PAGE_HEAD_LABEL = re.compile(r'(?:\d{1,4}|[ivxlcdm]{1,8}|[ก-ฮ])', re.I)
+# มีชื่อมหาวิทยาลัยและลงท้ายด้วยเลขหน้าส่วนนำ (โรมันตัวเล็ก/อักษรไทยตัวเดียว) หรือทั้งบรรทัดเป็น "คณะ... มหาวิทยาลัยมหิดล" = หัวกระดาษ
+# แม้มีคำอื่น ("Faculty of Medicine Example Hospital, Mahidol University iv") — โรมันตัวใหญ่ไม่นับ ("... MAHIDOL UNIVERSITY PHASE II")
+_PAGE_HEAD_ENDS_IN_LABEL = re.compile(r'\s(?:[ivxl]{1,8}|[ก-ฮ])$')
+_PAGE_HEAD_FACULTY = re.compile(r'^(?:fac(?:ulty)?\b|graduate\s+studies\b|คณะ|วิทยาลัย|สถาบัน).*'
+                                r'(?:\bmahidol[\s.,]*u(?:niv(?:ersity)?)?\.?|มหาวิทยาลัยมหิดล|ม\s*\.\s*มหิดล)$', re.I)
+
+
+def _title_page_head(line, title=""):
+    """บรรทัดนี้เป็นหัวกระดาษ (ชื่อบัณฑิตวิทยาลัย/มหาวิทยาลัยแบบเต็มหรือย่อ + ประเภทเล่ม/ปริญญา/เลขหน้า หรือหัวกระดาษ Turnitin)
+
+    ไม่ใช่หัวกระดาษเมื่อมีคำอื่นปนอยู่ ("QUIET GARDENS AT MAHIDOL UNIVERSITY") หรือเป็นท่อนหนึ่งของชื่อเรื่องที่อนุมัติ
+    (ชื่อเรื่องที่ห่อให้ "MAHIDOL UNIVERSITY" อยู่บรรทัดแรก) — ชื่อเรื่องที่มีคำพวกนี้จริงต้องไม่ถูกตัดทิ้ง
+    """
+    line = (line or '').strip()
+    if not line:
+        return False
+    if _PAGE_HEAD_TURNITIN.match(line):
+        return True
+    if not _PAGE_HEAD_INSTITUTION.search(line) or (title and norm(line) in norm(title)):
+        return False
+    if _PAGE_HEAD_ENDS_IN_LABEL.search(line) or _PAGE_HEAD_FACULTY.match(line):
+        return True
+    rest = _PAGE_HEAD_BRACKET.sub(' ', _PAGE_HEAD_INSTITUTION.sub(' ', line))
+    rest = _PAGE_HEAD_DEGREE.sub(' ', _PAGE_HEAD_TYPE.sub(' ', rest)).replace('/', ' ')
+    words = rest.split()
+    # เลขหน้าอยู่หน้าหรือท้ายหัวกระดาษ
+    if words and _PAGE_HEAD_LABEL.fullmatch(words[-1]):
+        words.pop()
+    if words and _PAGE_HEAD_LABEL.fullmatch(words[0]):
+        words.pop(0)
+    return not any(re.search(r'[^\W\d_]', word) for word in words)
+
+
 def _printed_title_block(page_text, student_name="", title=""):
     """printed_title พร้อมบอกว่าบล็อก "จบที่ขอบ" หรือไม่ → (ข้อความ, bounded) (อัปเดต 2.10.1)
 
@@ -11845,7 +11895,7 @@ def _printed_title_block(page_text, student_name="", title=""):
             break
     if start is None:
         start = next((i for i, line in enumerate(lines)
-                      if len(norm(line)) >= 8 and not _ABS_RUNNING_HEAD.search(line)), None)
+                      if len(norm(line)) >= 8 and not _title_page_head(line, title)), None)
     if start is None:
         return "", False
     want_name = norm(_strip_student_title(student_name)) if student_name else ""
