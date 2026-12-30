@@ -11828,6 +11828,15 @@ def printed_title(page_text, student_name="", title=""):
     อย่าไปเอาชื่อมารวม" — เดิมหยุดเฉพาะชื่อที่สะกดตรงข้อมูลอนุมัติ ชื่อที่สะกดผิดจึงถูกรวมเข้ามา)
     ยกเว้นเล่มที่ไม่ได้พิมพ์ชื่อไว้เลย ซึ่งบรรทัดในช่องนั้นเป็นท่อนหนึ่งของชื่อเรื่อง (title = ข้อมูลอนุมัติ)
     """
+    return _printed_title_block(page_text, student_name, title)[0]
+
+
+def _printed_title_block(page_text, student_name="", title=""):
+    """printed_title พร้อมบอกว่าบล็อก "จบที่ขอบ" หรือไม่ → (ข้อความ, bounded) (อัปเดต 2.10.1)
+
+    bounded = หยุดเพราะเจอข้อความ template ที่ตามหลังชื่อเรื่อง ชื่อ/บรรทัดชื่อ-รหัสนักศึกษา ช่องชื่อบนหน้าปก
+    หรือหัวข้อกรรมการ — ไม่ใช่หมดบรรทัดหรือครบ 6 บรรทัด (กรณีนั้นไม่รู้ว่าบล็อกจบตรงไหนจริง)
+    """
     lines = [soft(line) for line in (page_text or '').splitlines() if soft(line)]
     start = None
     for i, line in enumerate(lines):
@@ -11838,26 +11847,31 @@ def printed_title(page_text, student_name="", title=""):
         start = next((i for i, line in enumerate(lines)
                       if len(norm(line)) >= 8 and not _ABS_RUNNING_HEAD.search(line)), None)
     if start is None:
-        return ""
+        return "", False
     want_name = norm(_strip_student_title(student_name)) if student_name else ""
     name_slot = _cover_name_slot(lines)
     out = []
+    bounded = False
     for i in range(start, min(start + 6, len(lines))):
         line = lines[i]
         if (_TITLE_STOP.match(line.strip()) or _starts_loosely(line, _TITLE_STOP_TH)
                 or _ABS_STUDENT_LINE.search(line) or _ABS_COMMITTEE_HEADING.search(line)):
+            bounded = True
             break
         if want_name and want_name in norm(line):
+            bounded = True
             break
         if i == name_slot and not (title and norm(line) and norm(line) in norm(title)):
+            bounded = True
             break
         # หน้าบทคัดย่อพิมพ์ชื่อเรื่องสองภาษาต่อกัน (เล่มจริง 31 ต.ค. 2569) — เดิมยกอีกภาษามารวม วรรณยุกต์เพี้ยนจึงกลายเป็นชื่อเรื่องผิด
         if _other_language_title_line(line, title):
             if out:
+                bounded = True
                 break
             continue
         out.append(line)
-    return _join_wrapped(out).strip()
+    return _join_wrapped(out).strip(), bounded
 
 
 # ข้อความ template ที่พิมพ์ต่อจากชื่อนักศึกษาบนหน้าปกเสมอ ทุกภาษาและทุกประเภทเล่ม
@@ -11944,6 +11958,201 @@ def _title_as_printed(compared, page_text, expected, student_name=""):
     return recheck
 
 
+# ---------- ชื่อเรื่องมีคำเกินหน้า/หลังชื่อเรื่องที่อนุมัติ (อัปเดต 2.10.1) ----------
+# เจ้าของ 30 ธ.ค. 2569: ระบบไม่แจ้งชื่อเรื่องผิดในหน้าบทคัดย่อ — เล่มจริงพิมพ์คำเกินไว้หน้าชื่อเรื่องบนหน้าบทคัดย่อภาษาไทย
+# compare_reference_text ตอบ exact ทันทีที่พบชื่อเรื่องที่อนุมัติ "ที่ไหนก็ได้ในหน้า" จึงไม่เคยดูบล็อกชื่อเรื่องที่พิมพ์จริง
+# ตัวนี้ดูบล็อก (printed_title) เฉพาะหน้าที่ตอบ exact แล้ว: หาชื่อเรื่องที่อนุมัติในบล็อกด้วย norm() (ไม่สนวรรณยุกต์/สระ
+# ที่ระบบอ่านสลับที่ และช่องว่าง) ส่วนที่เหลือหน้า/หลังคือคำเกิน — ยกเว้นส่วนที่เป็นของ template หรือมีข้อแจ้งของตัวเองแล้ว
+_TITLE_EDGE_PUNCT = ' \t.…·:;,-–—"\'“”‘’*_'
+# ป้าย template ที่อาจติดหน้าชื่อเรื่องในบล็อก — หน้าลงนาม "วิทยานิพนธ์ / เรื่อง" "Thesis / entitled" · หน้าบทคัดย่อ
+# "THESIS TITLE" / "หัวข้อวิทยานิพนธ์ภาษาไทย" (ช่องของ template ก่อนแทนด้วยชื่อเรื่อง) — ยาวก่อน สั้นทีหลัง
+_TITLE_LABEL_KEYS = tuple(sorted(_loose_keys(
+    'หัวข้อวิทยานิพนธ์ภาษาไทย', 'หัวข้อวิทยานิพนธ์ภาษาอังกฤษ', 'หัวข้อสารนิพนธ์ภาษาไทย', 'หัวข้อสารนิพนธ์ภาษาอังกฤษ',
+    'หัวข้อการค้นคว้าอิสระภาษาไทย', 'หัวข้อการค้นคว้าอิสระภาษาอังกฤษ', 'หัวข้อวิทยานิพนธ์', 'หัวข้อสารนิพนธ์',
+    'หัวข้อการค้นคว้าอิสระ', 'ชื่อเรื่อง', 'วิทยานิพนธ์', 'สารนิพนธ์', 'การค้นคว้าอิสระ', 'เรื่อง',
+    'THESIS TITLE', 'THEMATIC PAPER TITLE', 'INDEPENDENT STUDY TITLE', 'DISSERTATION TITLE', 'TITLE', 'ENTITLED',
+    'THESIS', 'THEMATIC PAPER', 'INDEPENDENT STUDY', 'DISSERTATION'), key=len, reverse=True))
+# บรรทัดประเภทเล่ม + "เรื่อง"/"entitled" เหนือชื่อเรื่องบนหน้าลงนามที่สะกดผิด มีข้อแจ้งของตัวเอง (FRONT.SIGNATURE_TYPE_LINES
+# อัปเดต 2.7) — ไม่ใช่คำเกินของชื่อเรื่อง · เทียบทั้งท่อนหน้าชื่อเรื่องกับคู่ "ประเภท + คำนำ" แบบใกล้เคียง
+_TITLE_TYPE_KEYS = _loose_keys('วิทยานิพนธ์', 'สารนิพนธ์', 'การค้นคว้าอิสระ', 'THESIS', 'THEMATIC PAPER',
+                               'INDEPENDENT STUDY', 'DISSERTATION', '')
+_TITLE_LEAD_KEYS = _loose_keys('เรื่อง', 'ENTITLED', '')
+_TITLE_LABEL_NEAR = 0.7
+
+
+def _misspelt_title_label(text):
+    """ท่อนหน้าชื่อเรื่องคือบรรทัดประเภทเล่ม/คำนำที่สะกดผิดเล็กน้อย (ต่างไม่เกิน 2 ตัว)"""
+    head = norm(text)
+    if not head:
+        return False
+    for kind in _TITLE_TYPE_KEYS:
+        for lead in _TITLE_LEAD_KEYS:
+            label = kind + lead
+            if (label and abs(len(label) - len(head)) <= 2
+                    and difflib.SequenceMatcher(None, head, label).ratio() >= _TITLE_LABEL_NEAR):
+                return True
+    return False
+
+
+# เลขหน้า/อักษรหน้าที่ค้างอยู่ในบล็อก (ไม่ใช่คำ)
+_TITLE_PAGE_LABEL = re.compile(r'^[(\[]?(?:\d{1,4}|[ivxlcdm]{1,6}|[ก-ฮ]{1,2})[)\]]?$', re.I)
+
+
+def _norm_positions(text):
+    """norm(text) พร้อมตำแหน่งในข้อความเดิมของแต่ละตัว — ''.join(ตัว) == norm(text)"""
+    letters, where = [], []
+    for i, ch in enumerate(text or ''):
+        for letter in norm(ch):
+            letters.append(letter)
+            where.append(i)
+    return ''.join(letters), where
+
+
+def _cut_after_letters(text, count):
+    """ตัด count ตัวแรกตามแบบ norm() ออกจาก text (พร้อมตัวเล็กบน/ล่างของตัวสุดท้าย)"""
+    letters, where = _norm_positions(text)
+    if count <= 0 or count > len(letters):
+        return text
+    end = where[count - 1] + 1
+    while end < len(text) and _TH_MARKS.match(text[end]):
+        end += 1
+    return text[end:]
+
+
+def _strip_title_labels(text):
+    """ตัดป้าย template ที่ขึ้นต้นข้อความ (ซ้ำได้ เช่น "วิทยานิพนธ์ เรื่อง") — ป้ายอังกฤษต้องจบที่ขอบคำ"""
+    while True:
+        text = text.strip(_TITLE_EDGE_PUNCT)
+        head = norm(text)
+        for key in _TITLE_LABEL_KEYS:
+            if head.startswith(key):
+                rest = _cut_after_letters(text, len(key))
+                if _THAI_LETTER.match(key) or not rest or not rest[0].isalnum():
+                    text = rest
+                    break
+        else:
+            return text
+
+
+class _TitleBlockUnsure(Exception):
+    """ส่วนที่เกินชี้ว่าบล็อกชื่อเรื่องไม่ได้จบตรงที่ควร — คงผลเดิม ไม่เดา"""
+
+
+def _title_surplus_part(text, title, student_name, front):
+    """ส่วนหน้า (front) หรือหลังชื่อเรื่องในบล็อก → คำเกินที่ต้องแจ้ง หรือ "" ถ้าไม่ใช่คำของชื่อเรื่อง"""
+    text = _strip_title_labels(text) if front else text.strip(_TITLE_EDGE_PUNCT)
+    if not norm(text) or _TITLE_PAGE_LABEL.match(text) or (front and _misspelt_title_label(text)):
+        return ""
+    if not norm(_ABS_RUNNING_HEAD.sub('', text)):
+        return ""
+    # อีกภาษา = ชื่อเรื่องอีกภาษา (มีข้อแจ้ง FRONT.TITLE_ONE_LANGUAGE ของมันเอง) ไม่ใช่คำเกินของชื่อเรื่องนี้
+    if title_script(text) != title_script(title):
+        return ""
+    name = norm(_strip_student_title(student_name)) if student_name else ""
+    if (name and name in norm(text)) or _ABS_STUDENT_LINE.search(text):
+        raise _TitleBlockUnsure
+    return text
+
+
+# ข้อความหน้ารหัสนักศึกษาที่ไม่ใช่ชื่อ ("รหัสนักศึกษา 6000000 XXXX/M") — บรรทัดนี้ไม่มีชื่อ ชื่ออยู่บรรทัดก่อนหน้า
+_STUDENT_ID_LABEL = re.compile(r'รหัส(?:ประจำตัว)?(?:นักศึกษา)?|(?:student|id|code|no)\b', re.I)
+_STUDENT_NAME_NEAR = 0.7
+
+
+def _mark_student_name_lines(page_text, title, student_name):
+    """ให้บล็อกชื่อเรื่องจบก่อนชื่อนักศึกษาที่สะกดไม่ตรงข้อมูลอนุมัติ (อัปเดต 2.10.1)
+
+    บล็อกหยุดเองเมื่อบรรทัดมีชื่อที่สะกดตรง หรือมีรหัสนักศึกษา — ชื่อที่สะกดผิดซึ่งอยู่คนละบรรทัดกับรหัสจึงถูกนับเป็น
+    คำเกินของชื่อเรื่อง แล้วบอกให้นักศึกษาลบชื่อตัวเอง (ชื่อผิดมีข้อแจ้งของมันเองอยู่แล้ว) · สองทางที่รู้ว่าเป็นชื่อ:
+    ใกล้เคียงชื่อที่อนุมัติ (บรรทัดเดียวหรือสองบรรทัดต่อกัน) หรือเป็นบรรทัดก่อนบรรทัดรหัสที่ไม่มีชื่อ เมื่อชื่อเรื่องครบก่อนหน้านั้นแล้ว
+    """
+    lines = [soft(line) for line in (page_text or '').splitlines() if soft(line)]
+    wanted = norm(title)
+    name = norm(_strip_student_title(student_name)) if student_name else ''
+
+    def name_score(text):
+        text = norm(_strip_student_title(text))
+        return difflib.SequenceMatcher(None, name, text).ratio() if text and text not in wanted else 0.0
+
+    for i, line in enumerate(lines[:12]):
+        student_id = _ABS_STUDENT_LINE.search(line)
+        if student_id:
+            if (i and not norm(_STUDENT_ID_LABEL.sub('', line[:student_id.start()]))
+                    and wanted in norm(''.join(lines[:i - 1]))):
+                lines[i - 1:i + 1] = [f'{lines[i - 1]} {line}']
+            break
+        if not name:
+            continue
+        if name_score(line) >= _STUDENT_NAME_NEAR:
+            lines[i] = student_name
+            break
+        # ชื่อกับนามสกุลคนละบรรทัด: บรรทัดแรกต้องไม่ใช่ส่วนของชื่อเรื่อง และต่อกันแล้วต้องใกล้ชื่อกว่าบรรทัดหลังเดี่ยว ๆ — ไม่งั้น
+        # ท้ายชื่อเรื่องที่สั้น ("TOWNS" เหนือชื่อ) หรือคำเกินสั้น ๆ ถูกนับเป็นชื่อไปด้วย
+        following = lines[i + 1] if i + 1 < len(lines) else ''
+        if norm(line) not in wanted and name_score(f'{line} {following}') >= max(
+                _STUDENT_NAME_NEAR, name_score(following) + 0.01):
+            lines[i:i + 2] = [student_name]
+            break
+    return '\n'.join(lines)
+
+
+def title_with_surplus(compared, page_text, expected, student_name=""):
+    """ชื่อเรื่องที่พิมพ์มีคำเกินหน้า/หลัง/บรรทัดเกิน ทั้งที่มีชื่อเรื่องที่อนุมัติครบ → ผลเทียบที่ชี้คำเกิน (อัปเดต 2.10.1)
+
+    ใช้กับผล exact ของ compare_reference_text เท่านั้น · คืน compared เดิมเมื่อ: หาบล็อกชื่อเรื่องไม่เจอ · ในบล็อกไม่มี
+    ชื่อเรื่องที่อนุมัติ (ไม่สนวรรณยุกต์/สระ/ช่องว่าง) · ส่วนที่เกินเป็นป้าย template เลขหน้า หัวกระดาษ จุด อัญประกาศ
+    หรืออีกภาษา · ส่วนที่เกินมีชื่อ/บรรทัดชื่อ-รหัสนักศึกษา หรือยาวกว่าชื่อเรื่อง (บล็อกจบผิดที่)
+    ส่วนหลังนับเฉพาะเมื่อบล็อกจบที่ขอบ (_printed_title_block bounded) · ช่องว่างล้วนยังผ่าน
+    ท่อนชื่อเรื่องในบล็อกที่ต่างแค่วรรณยุกต์/สระ (ระบบอ่านสลับที่) แสดงเป็นถ้อยคำที่อนุมัติ ข้อแจ้งจึงชี้เฉพาะคำเกิน
+
+    กลับกัน: บล็อกที่จบที่ขอบแต่ไม่มีชื่อเรื่องที่อนุมัติเลย (คำขาด/ผิด) ต้องไม่ผ่านเพียงเพราะเนื้อความบทคัดย่อหรือ
+    ส่วนอื่นของหน้ายกชื่อเรื่องที่ถูกไว้ — เทียบบล็อกตรง ๆ (ต่างแค่วรรณยุกต์/สระ = คงผลเดิม เพราะอาจเป็นระบบอ่านเพี้ยน)
+    """
+    if compared.get('status') != 'exact' or not expected:
+        return compared
+    page_text = join_line_end_hyphens(_without_running_head(page_text), expected)
+    page_text = _mark_student_name_lines(page_text, expected, student_name)
+    block, bounded = _printed_title_block(page_text, student_name, expected)
+    letters, where = _norm_positions(block)
+    target = norm(expected)
+    at = letters.find(target) if target else -1
+    if at < 0:
+        if not (bounded and block and title_script(block) == title_script(expected)):
+            return compared
+        recheck = compare_values(block, expected, 'title')
+        if recheck['status'] == 'exact' or recheck.get('marks_only'):
+            return compared
+        return recheck
+    start, end = where[at], where[at + len(target) - 1] + 1
+    while end < len(block) and _TH_MARKS.match(block[end]):
+        end += 1
+    try:
+        before = _title_surplus_part(block[:start], expected, student_name, True)
+        after = _title_surplus_part(block[end:], expected, student_name, False) if bounded else ""
+    except _TitleBlockUnsure:
+        return compared
+    if not before and not after:
+        return compared
+    if len(norm(before + after)) > len(target):
+        return compared
+    part = block[start:end]
+    check = compare_values(part, expected, 'title')
+    if check['status'] == 'exact' or check.get('marks_only'):
+        part = soft(expected)
+    actual = before
+    if before:
+        actual += ' ' if block[:start].rstrip() != block[:start] else ''
+    actual += part
+    if after:
+        actual += (' ' if block[end:].lstrip() != block[end:] else '') + after
+    recheck = compare_values(actual, expected, 'title')
+    if recheck['status'] == 'exact':
+        return compared
+    # คำเกินล้วน = ชี้คำที่ต้องลบได้เสมอ แม้ความคล้ายต่ำกว่า _TITLE_DIFF_SCORE (คำเกินยาวเมื่อเทียบกับชื่อเรื่องสั้น)
+    recheck['surplus'] = True
+    return recheck
+
+
 _TITLE_NOT_FOUND_SCORE = 0.4
 # ชื่อเรื่องที่คล้ายกันตั้งแต่ระดับนี้ชี้จุดต่างได้ แม้ต่ำกว่าเกณฑ์ "พิมพ์ผิด" (typo_threshold 0.90) — เล่มจริง 16 พ.ย. 2569
 # มีคำว่า "อำเภอเมืองสุราษฎร์ธานี" เกินมาทั้งก้อน คล้าย 0.87 จึงเป็น mismatch แล้วไม่ไล่จุดต่างเลย ข้อความสรุปเหลือแค่
@@ -11966,7 +12175,8 @@ def title_mismatch_detail(label, compared, expected=''):
     # ไม่ใกล้เคียงเลย = หน้านี้ไม่มีชื่อเรื่อง ไม่ใช่ชื่อเรื่องผิด — เดิมยกหัวกระดาษหรือประโยคในบทคัดย่อมาอ้าง (เล่มจริง 31 ต.ค. 2569)
     if compared['status'] == 'mismatch' and compared.get('score', 1.0) < _TITLE_NOT_FOUND_SCORE:
         detail = f'ไม่พบ{label.replace("ในรูปเล่ม", "").strip()}ที่ตรงกับข้อมูลในระบบบนหน้านี้'
-    near = compared['status'] == 'mismatch' and compared.get('score', 0.0) >= _TITLE_DIFF_SCORE
+    near = compared['status'] == 'mismatch' and (compared.get('score', 0.0) >= _TITLE_DIFF_SCORE
+                                                 or compared.get('surplus', False))
     if expected and (compared['status'] in ('typo', 'case') or near):
         # ขอบคำจากพจนานุกรม (อัปเดต 2.0 — ใช้กับทุกจุดที่เรียก analyze_diff)
         analysis = analyze_diff(compared['actual'], expected, case=True, words=True)
@@ -16794,6 +17004,9 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                 if compared['status'] != 'exact':
                     compared = _title_as_printed(compared, spot_text,
                                                  main_title, primary_student_name)
+                else:
+                    # พบชื่อเรื่องครบ แต่บล็อกชื่อเรื่องอาจมีคำเกินหน้า/หลัง (อัปเดต 2.10.1)
+                    compared = title_with_surplus(compared, spot_text, main_title, primary_student_name)
                 rep.add_verification("ชื่อเรื่อง (ตาม บฑ.1)", spot_name,
                                      "pass" if compared['status'] == 'exact'
                                      else rep.mismatch_status(compared.get('marks_only'), compared['actual']),
@@ -16814,6 +17027,9 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                     alt_student_name = student_name if thai_book else student_name_th
                     compared = _title_as_printed(compared, pages[alt_abs],
                                                  alt_title, alt_student_name or primary_student_name)
+                else:
+                    compared = title_with_surplus(compared, pages[alt_abs], alt_title,
+                                                  (student_name if thai_book else student_name_th) or primary_student_name)
                 rep.add_verification("ชื่อเรื่อง (ตาม บฑ.1)", f"{alt_lbl} ({page_ref(alt_abs)})",
                                      "pass" if compared['status'] == 'exact'
                                      else rep.mismatch_status(compared.get('marks_only'), compared['actual']),
