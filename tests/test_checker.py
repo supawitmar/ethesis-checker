@@ -17016,7 +17016,7 @@ class Update252AckAuthorTitle(unittest.TestCase):
     def test_a_title_before_a_correct_name_is_one_yellow_item(self):
         name = self.BOOK.NAME
         for printed, title in ((f"Dr. {name}", "Dr."), (f"MISS {name.upper()}", "MISS"), (f"(Ms. {name})", "Ms."),
-                               (f"Pol. Capt. {name}", "Pol. Capt.")):
+                               (f"Pol. Capt. {name}", "Pol. Capt."), (f"Acting Sub Lt. {name}", "Acting Sub Lt.")):
             with self.subTest(printed=printed):
                 [item] = self.items(printed)
                 self.assertEqual("YELLOW", item["zone"])
@@ -17038,6 +17038,7 @@ class Update252AckAuthorTitle(unittest.TestCase):
     def test_thai_titles(self):
         name = "สมหญิง ตัวอย่างดี"
         for printed, title in (("นางสาวสมหญิง ตัวอย่างดี", "นางสาว"), ("ว่าที่ ร.ต.หญิง สมหญิง ตัวอย่างดี", "ว่าที่ ร.ต.หญิง"),
+                               ("ว่าที่ ร.ต.หญิง นางสาวสมหญิง ตัวอย่างดี", "ว่าที่ ร.ต.หญิง นางสาว"),
                                ("สมหญิง ตัวอย่างดี", ""), ("ผู้วิจัย สมหญิง ตัวอย่างดี", "")):
             self.assertEqual(title, checker_module.ack_author_title(["ขอขอบพระคุณทุกท่าน", printed], name), printed)
 

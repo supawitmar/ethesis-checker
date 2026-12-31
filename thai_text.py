@@ -69,32 +69,74 @@ def fold_sara_am_in(value):
 # "อักษรไทย 1-4 ตัวคั่นด้วยจุด" เป็นรูปแบบเดียว — ชื่อคนไทยไม่มีจุดอยู่แล้ว จึงไม่ไปโดนชื่อจริง
 # ฝั่งอังกฤษยศมักตามด้วยเลขชั้น ("CPO 3 ...") จึงเผื่อเลขท้ายคำนำหน้าไว้ด้วย · หน่วยที่นำหน้ายศตัดไปพร้อมยศ
 # (Pol. = ตำรวจ · VDC = กองอาสารักษาดินแดน ไฟล์ eThesis เขียน "VDC Lt Col ..." ต.ค. 2569)
+#
+# อัปเดต 2.11 (เจ้าของ 30 ธ.ค. 2569 "สั่งให้ระบบไม่ต้องเช็คคำนำหน้านาม ของนักศึกษาในกรณีที่มันไม่ใช่ นาย นาง นางสาว หน่อย
+# เช็คแค่ชื่อก็พอ" · BUG-007): ข้อมูลอนุมัติ "Acting SUB LT <ชื่อ> <สกุล>" ตัดเหลือ "SUB LT ..." แล้วแดงผิด — เพิ่มยศเต็ม/ย่อ
+# ทุกเหล่า (ว่าที่/Acting + ยศใดก็ได้ · ตำรวจ · อากาศ · เรือ) ฐานันดร สมณศักดิ์ และตำแหน่งวิชาการ · ตัดทีละคำจากหน้าสุด
+# และต้องเหลือชื่อ-สกุลอย่างน้อย 2 คำ (strip_student_title) · คำไทยที่เป็นต้นชื่อจริงได้ (พระ/พระมหา) ต้องมีเว้นวรรคตามหลัง
+_THAI_RANK = (r'(?:พลเรือ|พล|พัน|ร้อย|นาวา|เรือ|พันจ่า|จ่าสิบ|จ่า|สิบ)(?:ตำรวจ|อากาศ|เรือ)?(?:เอก|โท|ตรี|จัตวา)'
+              r'|(?:จ่าสิบ|ดาบ|พล)ตำรวจ')
+_THAI_ABBR = r'(?:[ก-๙]{1,4}\.\s*){1,4}'
+# คำนำหน้าอังกฤษหนึ่งคำ (หรือคำคู่ที่แยกกันไม่ได้) — ตัดทีละคำ ยศหลายคำ ("Lieutenant Colonel" "Pol. Snr. Sgt. Maj.") จึงหมดเอง
+_EN_TITLE_WORD = (
+    r'(?:Acting|Sub-?\s*(?:Lt|Lieut|Lieutenant)|Sub|(?:1st|2nd|First|Second)\s*(?:Lt|Lieut|Lieutenant)\b'
+    r'|First\s+Class|Lt\.?\s*\(?JG\)?|\(?JG\)?'
+    r'|(?:Rear|Vice)\s+Admiral|Special(?=\s+Col)|Lance(?=\s+Corporal)|Leading\s+Aircraftman|Gen|General|Lt|Lieut|Lieutenant|Col|Colonel|Maj|Major|Capt|Cpt|Captain|Sgt|Sergeant|Snr|Sen|Sr|Cpl|Corporal'
+    r'|Pvt|Private|Cdr|Commander|Adm|Admiral|Brig|Brigadier|Ens|Ensign|C?PO\d*|Pol|Police|VDC|Mom\s+(?:Luang|Rajawongse|Chao)'
+    r'|Flying\s+Officer|Pilot\s+Officer|Plt\.?\s*Off|Flight\s+Lieutenant|Flt|Squadron\s+Leader|Sqn\.?\s*Ldr'
+    r'|Wing\s+Commander|Wg\.?\s*Cdr|Group\s+Captain|Gp\.?\s*Capt|Air(?:\s+(?:Vice|Chief))?\s+Marshal'
+    r'|(?:Chief\s+)?Petty\s+Officer|Warrant\s+Officer|(?:Master|Staff)\s+Sergeant'
+    r'|Phra\s*Maha|Phra|Ven|Venerable|Rev|Reverend|Sister|Prof|Professor|Asst|Assistant|Assoc|Associate|Pharm'
+    r'|Mr|Mrs|Miss|Ms|Dr)')
 STUDENT_TITLE_PREFIX = re.compile(
     r'^\s*(?:'
     # "หญิง" ต่อท้ายยศได้ เช่น "ร.ต.อ.หญิง" / "พันเอกหญิง" ต้องตัดไปด้วย
-    r'(?:[ก-๙]{1,4}\.\s*){1,4}(?:หญิง)?'
-    r'|ว่าที่\s*(?:ร้อยตรี|ร้อยโท|ร้อยเอก|(?:[ก-๙]{1,4}\.\s*){1,4})(?:หญิง)?|'
-    r'นายแพทย์|แพทย์หญิง|ทันตแพทย์|สัตวแพทย์|เภสัชกร|'   # ต้องมาก่อน "นาย"
-    r'(?:พล|พัน|ร้อย|พันจ่า|จ่าสิบ|สิบ|นาวา|เรือ)(?:เอก|โท|ตรี)(?:หญิง)?|'
-    r'นางสาว|นาง|นาย(?=\s|[ก-๙])|'
+    + _THAI_ABBR + r'(?:หญิง)?'
+    r'|ว่าที่\s*(?=' + _THAI_RANK + r'|' + _THAI_ABBR + r')|'
+    r'นายแพทย์|แพทย์หญิง|ทันตแพทย์หญิง|ทันตแพทย์|สัตวแพทย์หญิง|สัตวแพทย์|เภสัชกรหญิง|เภสัชกร|'   # ต้องมาก่อน "นาย"
+    r'(?:' + _THAI_RANK + r')(?:หญิง)?|'
+    r'หม่อมราชวงศ์|หม่อมหลวง|หม่อมเจ้า|พระมหา(?=\s)|พระครู(?:ปลัด|สังฆรักษ์|สมุห์|ใบฎีกา|วินัยธร|ธรรมธร)?|พระ(?=\s)|สามเณร|แม่ชี|'
+    r'เด็กชาย|เด็กหญิง|พลทหาร|อาสาสมัครทหารพราน|(?:ผู้ช่วย|รอง)?ศาสตราจารย์|อาจารย์|'
+    r'นางสาว|นาง(?=\s|[ก-ฮเ-ไ])|นาย(?=\s|[ก-ฮเ-ไ])|'
     r'(?:[A-Z]\.){2,4}'
     r'|Dental\s+Surgeon\b|Dentist\b|Pharmacist\b'
-    r'|(?:(?:Pol|VDC)\.?\s*)?(?:Gen|Lt|Col|Maj|Capt|Sgt|Cpl|Pvt|CPO|PO|Cdr|Adm|Lieut|'
-    r'Mr|Mrs|Miss|Ms|Dr)\b\.?'
-    r')\s*\.?\s*\d*\s*', re.I)
+    r'|' + _EN_TITLE_WORD + r'(?![A-Za-z])\.?'
+    r')\s*\.?\s*(?:\d+(?![A-Za-z0-9]))?\s*', re.I)   # เลขชั้น "CPO 3" แต่ไม่กิน "2" ของ "2nd Lt."
 # นาย/นาง/นางสาว ไม่ซ้อนกัน จึงตัดได้ครั้งเดียว — ไม่งั้นชื่อที่ขึ้นต้นด้วยคำเดียวกัน ("นางสาว นางนวล ...") ถูกกินต่อ
 _HONORIFIC_TH = re.compile(r'^\s*(?:นางสาว|นาง|นาย)')
 
 
-def strip_student_title(name):
-    """ตัดคำนำหน้า/ยศออกจากชื่อนักศึกษา เหลือเฉพาะชื่อ-สกุล — ตัดซ้ำจนหมด ("VDC Lt Col ..." "ว่าที่ ร.ต. ดร. ...")"""
+def student_title_parts(name):
+    """(คำนำหน้าที่ตัดออกทีละคำ, ชื่อ-สกุลที่เหลือ) — ตัดซ้ำจนหมด ("VDC Lt Col ..." "ว่าที่ ร.ต. ดร. ...")
+
+    อัปเดต 2.11: หยุดก่อนตัดถ้าจะเหลือชื่อไม่ถึง 2 คำ ทั้งที่ก่อนตัดมีอย่างน้อย 2 คำ ("Major Smith" / "Sister Jones" เป็นชื่อ-สกุล)
+    """
     s = (name or "").strip()
-    prev, honorific_done = None, False
-    while s and s != prev:
-        prev = s
+    parts, honorific_done = [], False
+    while s:
         if _HONORIFIC_TH.match(s):
             if honorific_done:
                 break
             honorific_done = True
-        s = STUDENT_TITLE_PREFIX.sub('', s, count=1).strip()
-    return s or (name or "").strip()
+        nxt = STUDENT_TITLE_PREFIX.sub('', s, count=1).strip()
+        if nxt == s or not nxt or (len(s.split()) >= 2 and len(nxt.split()) < 2):
+            break
+        parts.append(s[:len(s) - len(nxt)].strip())
+        s = nxt
+    return parts, s
+
+
+def strip_student_title(name):
+    """ตัดคำนำหน้า/ยศออกจากชื่อนักศึกษา เหลือเฉพาะชื่อ-สกุล (ดู student_title_parts)"""
+    return student_title_parts(name)[1] or (name or "").strip()
+
+
+# คำนำหน้าทั่วไปบนหน้าปก/บทคัดย่อ = ส้ม (อัปเดต 2.11 เจ้าของ 30 ธ.ค. 2569) — นอกจากนี้ (ยศ ว่าที่ ดร. นพ. ม.ล. ฯลฯ)
+# เหลืองทุกหน้า · "นายแพทย์" ไม่ใช่ "นาย" · "น.ส." อาจติดอยู่ท้ายยศย่อในก้อนเดียว ("ร.ต.น.ส.")
+_PLAIN_HONORIFIC = re.compile(r'(?<![ก-๙])(?:นางสาว|นาง|นาย)(?!แพทย์)|(?<![ก-๙])น\.\s*ส\.'
+                              r'|(?<![A-Za-z])(?:Mrs|Mr|Miss|Ms)(?![A-Za-z])\.?', re.I)
+
+
+def plain_honorifics(title):
+    """คำนำหน้าทั่วไป (นาย/นาง/นางสาว/น.ส./Mr./Mrs./Miss/Ms.) ที่อยู่ในคำนำหน้าที่ตัดออกมา — '' ถ้าไม่มี"""
+    return ' '.join(m.group(0) for m in _PLAIN_HONORIFIC.finditer(title or ''))

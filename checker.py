@@ -38,7 +38,7 @@ from ethesis_rules import (
     rule_reference,
     rule_zone,
 )
-from thai_text import fix_thai_pua, fold_sara_am, fold_sara_am_in, strip_student_title
+from thai_text import fix_thai_pua, fold_sara_am, fold_sara_am_in, plain_honorifics, strip_student_title
 from glyph_outlines import TYPE0_OUTLINE_CHARS
 import thai_words
 import qualifications
@@ -2214,6 +2214,8 @@ def _signature_grid(pdf_page, student_names=()):
       bottom_text = ข้อความช่องล่างสุด (คณบดี + ประธานหลักสูตร) เรียงตาม "ลำดับการอ่าน"
                     บน→ล่าง ซ้าย→ขวา ไว้ตรวจชื่อคณะ/หลักสูตร
       member_raw = dict{ลำดับ → ข้อความดิบของช่อง (ยังมีตำแหน่งวิชาการ)} ไว้เทียบตำแหน่ง
+      qual_lines = [(แถว, ฝั่ง, ชื่อ, คุณวุฒิเต็ม, ข้อความอีกคอลัมน์ในบรรทัดเดียวกัน)] ทุกคนที่มีชื่อและคุณวุฒิบนหน้า รวมแถวคณบดี/ประธานหลักสูตร เรียงตามตำแหน่ง
+                   บนหน้า (บน→ล่าง ซ้าย→ขวา) — คุณวุฒิเต็มต่อบรรทัดที่ตัดขึ้นใหม่ในช่องเดียวกัน (อัปเดต 2.11)
     """
     words = _sig_words(pdf_page)
     # ข้อความที่ถมขาวไว้ (มองไม่เห็นบนหน้ากระดาษ) ต้องไม่นับเป็นเนื้อหาของช่อง
@@ -2221,7 +2223,7 @@ def _signature_grid(pdf_page, student_names=()):
     # ซ้ำหรือไปโผล่ผิดช่อง แล้วฟ้องผิดว่ามีคนเกิน/ชื่อซ้ำ
     words = [w for w in words if not _is_white_fill(w.get("non_stroking_color"))]
     if not words:
-        return {}, {}, '', {}, '', []
+        return {}, {}, '', {}, '', [], []
     mid = float(getattr(pdf_page, 'width', 595) or 595) / 2
     lines = []
     for w in sorted(words, key=lambda w: (round(float(w['top'])), float(w['x0']))):
@@ -2293,6 +2295,26 @@ def _signature_grid(pdf_page, student_names=()):
             if text and norm(text) not in _SIG_ROLE_LABELS:
                 return text
         return ''
+
+    def qual_full(rows, left, beside=None):
+        """คุณวุฒิทั้งหมดใต้ชื่อ (อัปเดต 2.11) — บรรทัดแรกแบบ qual_cell แล้วต่อบรรทัดถัดไปในช่องเดียวกัน (คุณวุฒิยาวตัดบรรทัด
+        ")" ตกไปบรรทัดล่าง / คุณวุฒิหลายใบ) จนถึงบรรทัดว่าง ป้ายบทบาท ป้ายนักศึกษา หรือคำตำแหน่งของช่องสถาบัน (คณบดี / Dean ...)
+        beside (list) = เก็บข้อความอีกคอลัมน์ของบรรทัดเดียวกัน ไว้ดูว่าวงเล็บถูกย้ายข้ามคอลัมน์หรือไม่
+        """
+        parts = []
+        for row in rows or ():
+            text = cell(row, left)
+            if not text:
+                if parts:
+                    break
+                continue
+            if (norm(text) in _SIG_ROLE_LABELS or signature_student_label(text)
+                    or _SIG_INSTITUTION_ROLE.search(re.sub(r'\s+', '', text))):
+                break
+            parts.append(text)
+            if beside is not None:
+                beside.append(cell(row, not left))
+        return soft(' '.join(parts))
 
     def name_cell(nrow, rows, left):
         """ชื่อในช่องหนึ่งของแถว — คืน (ชื่อ, บรรทัดที่เหลือใต้ชื่อ) ชื่อยาวตัดบรรทัดได้ (อัปเดต 1.8.3)
@@ -2369,6 +2391,15 @@ def _signature_grid(pdf_page, student_names=()):
 
     members, member_quals, member_raw = {}, {}, {}
     roles = []
+    qual_lines = []
+
+    def note_qual(row_no, left, name, below):
+        """จดคุณวุฒิของคนในช่องนี้ (อัปเดต 2.11) — ไม่มีชื่อจริง / คุณวุฒิว่างหรือเป็นข้อความตัวอย่างของ template = ไม่จด"""
+        clean = _sig_clean_name(name)
+        beside = []
+        qual = qual_full(below, left, beside)
+        if clean and not _sig_is_dotted(name) and _sig_qual_text(qual):
+            qual_lines.append((row_no, 0 if left else 1, clean, qual, soft(' '.join(beside))))
     # ป้ายตาม template อยู่ระหว่างหัวข้อคณะกรรมการกับเส้นประแรกถัดจากนั้น (กติกาเดียวกับ _signature_template_label_zone)
     # เส้นประใต้ชื่อเรื่องอยู่เหนือหัวข้อ จึงถูกอ่านเป็นแถวของช่องได้ — เล่มจริง: ป้าย "อาจารย์ที่ปรึกษาหลัก" ของ template
     # ตกไปอยู่ใต้ "ช่อง" ปลอมนั้น (อัปเดต 2.10) · ป้ายที่ไม่อยู่ใต้เส้นประนี้ไม่ใช่ป้ายใต้คุณวุฒิของอาจารย์
@@ -2409,13 +2440,23 @@ def _signature_grid(pdf_page, student_names=()):
             members[level + 1] = _sig_clean_name(right)              # ขวา → 1..5
             member_raw[level + 1] = right
             member_quals[level + 1] = _sig_qual_text(qual_cell(right_below, left=False))
+            note_qual(idx, False, right, right_below)
             role_label(level + 1, right, right_below, left=False)
         if level >= 1 and not is_candidate_slot(nrow, qrow, left=True):
             left, left_below = name_cell(nrow, qrow, left=True)
             members[10 - level] = _sig_clean_name(left)              # ซ้าย → 9,8,7,6
             member_raw[10 - level] = left
             member_quals[10 - level] = _sig_qual_text(qual_cell(left_below, left=True))
+            note_qual(idx, True, left, left_below)
             role_label(10 - level, left, left_below, left=True)
+    # แถวคณบดี / ประธานหลักสูตร (แถวเส้นประสุดท้ายที่ไม่ใช่กรรมการ) ก็มีคุณวุฒิใต้ชื่อ (อัปเดต 2.11)
+    if name_rows and not last_member and len(name_rows) > len(member_rows):
+        nrow, qrow = name_rows[-1], qual_rows[-1]
+        for side in (True, False):
+            if not is_candidate_slot(nrow, qrow, left=side):
+                name, below = name_cell(nrow, qrow, left=side)
+                note_qual(len(name_rows) - 1, side, name, below)
+    qual_lines.sort(key=lambda q: (q[0], q[1]))
     # ช่องนักศึกษาอยู่ผิดช่อง (อัปเดต 2.9): ขวาบนสุดเป็นนักศึกษา และฝั่งซ้ายที่มองเห็นไม่มีนักศึกษาเลย
     placement = ""
     if shift and not any(is_candidate_slot(nrow, qrow, left=True) for nrow, qrow in zip(name_rows, qual_rows)):
@@ -2454,7 +2495,7 @@ def _signature_grid(pdf_page, student_names=()):
                 band_text([w for w in band if float(w['x0']) >= mid])
     right = band_text(_right_box_words(band, mid))
     return (members, member_quals, BottomText((reading + '\n' + by_column).strip(), right.strip()), member_raw,
-            placement, sorted(roles))
+            placement, sorted(roles), qual_lines)
 
 
 # คำตำแหน่งในช่องสถาบันของหน้าลงนาม (คณบดี / ผู้อำนวยการ / ประธานหลักสูตร) เทียบกับข้อความที่ตัดช่องว่างออกแล้ว
@@ -2582,9 +2623,9 @@ _strip_student_title = strip_student_title
 
 
 def _student_title_in_page(page_text, core_name):
-    """คำนำหน้าที่เล่มพิมพ์ไว้หน้าชื่อนักศึกษา ('' ถ้าไม่มี)
+    """คำนำหน้าที่เล่มพิมพ์ไว้หน้าชื่อนักศึกษา และต้องลบ ('' ถ้าไม่มี)
 
-    ใช้เตือน (ส้ม) ว่า "ชื่อนักศึกษาไม่ควรมีคำนำหน้า" โดยไม่ตีตกเล่ม
+    ใช้เตือนว่า "ชื่อนักศึกษาไม่ควรมีคำนำหน้า" โดยไม่ตีตกเล่ม — สีดูที่ _report_student_name_style / FRONT.ACK_AUTHOR
     """
     key = norm(core_name)
     if not key:
@@ -2694,6 +2735,10 @@ def _report_student_name_style(rep, page_text, core_name, loc, label, kind, rule
     if bad_case and kind != "signature":
         zone = "RED"
     elif kind == "signature" and not bad_case:
+        zone = "YELLOW"
+    elif not bad_case and not plain_honorifics(found_title):
+        # คำนำหน้าที่ไม่ใช่ นาย/นาง/นางสาว/น.ส./Mr./Mrs./Miss/Ms. (ยศ ว่าที่ ดร. นพ. ม.ล. ฯลฯ) = เหลืองทุกหน้า รวมหน้าปก/บทคัดย่อ
+        # (อัปเดต 2.11 เจ้าของ 30 ธ.ค. 2569 "เหลืองไหม เพราะสาระที่จะแดงคือ ชื่อนักศึกษาผิด" แล้วเลือก "เหลืองทุกหน้า")
         zone = "YELLOW"
     else:
         zone = "ORANGE"
@@ -3594,6 +3639,106 @@ def signature_blank_line_text(blank):
         if rows:
             parts.append(f"{label} แถวที่ {', '.join(rows)}")
     return f"มีเส้นลงนามที่ไม่มีชื่อ {len(blank)} เส้น ({' และ '.join(parts)})"
+
+
+
+# ---------- คุณวุฒิใต้ชื่ออาจารย์ขาดวงเล็บ (อัปเดต 2.11 เจ้าของ 30 ธ.ค. 2569 "คุณวุฒิอาจารย์ที่ขาดวงเล็บ ส้ม") ----------
+# เดิมตรวจแค่ว่ามีบรรทัดคุณวุฒิทุกคน "ค.ด. (สาขาวิชา" ไม่มี ")" จึงผ่านเงียบ (BUG-005) · นับเฉพาะวงเล็บที่ไม่ครบคู่ (จำนวน "(" ไม่เท่า ")")
+# คุณวุฒิที่ไม่มีวงเล็บเลย ("M.D., Ph.D.") ไม่แจ้ง · คุณวุฒิต่อบรรทัด/หลายใบ/วงเล็บซ้อน นับรวมทั้งช่อง (qual_full)
+# ข้อความถมขาวและข้อความตัวอย่างของ template ไม่ใช่คุณวุฒิของใคร (_signature_grid ตัดทิ้ง / _sig_qual_text)
+_QUAL_OPEN, _QUAL_CLOSE = "(\uff08", ")\uff09"
+_QUAL_BREAK = re.compile('[,;]')
+
+
+def qualification_bracket_points(qual):
+    """วงเล็บที่ขาดในคุณวุฒิ — [(วงเล็บ, คำที่อ้าง)] · ครบคู่หรือไม่มีวงเล็บ = []
+
+    ขาด ")" = คำสุดท้ายหลัง "(" ที่ไม่มีคู่ (ถึงจุลภาค/อัฒภาคถัดไป — วงเล็บซ้อนข้างในนับเป็นคำ "(Cell)")
+    ขาด "(" = คำแรกที่ไม่ใช่ตัวย่อปริญญา (มีจุด) ก่อน ")" ที่ไม่มีคู่ (นับจากจุลภาค/อัฒภาคก่อนหน้า)
+    """
+    text = soft(qual)
+    opens = sum(text.count(c) for c in _QUAL_OPEN)
+    closes = sum(text.count(c) for c in _QUAL_CLOSE)
+    if opens == closes:
+        return []
+    stack, orphans = [], []
+    for i, ch in enumerate(text):
+        if ch in _QUAL_OPEN:
+            stack.append(i)
+        elif ch in _QUAL_CLOSE:
+            if stack:
+                stack.pop()
+            else:
+                orphans.append(i)
+    points = []
+    if opens > closes:
+        for at in stack[-(opens - closes):]:
+            words = _QUAL_BREAK.split(text[at + 1:])[0].split()
+            word = words[-1] if words else ""
+            if not any(c in word for c in _QUAL_CLOSE):
+                word = word.lstrip(_QUAL_OPEN)
+            points.append((")", word))
+    else:
+        for at in orphans[:closes - opens]:
+            words = _QUAL_BREAK.split(text[:at])[-1].split()
+            subject = [w for w in words if '.' not in w] or words
+            points.append(("(", subject[0].strip(_QUAL_OPEN + _QUAL_CLOSE) if subject else ""))
+    return points
+
+
+def signature_qualification_brackets(pdf_page, student_names=()):
+    """[(ชื่อ, คุณวุฒิที่พิมพ์, [(วงเล็บ, คำ)])] ของคนบนหน้าลงนามที่คุณวุฒิขาดวงเล็บ เรียงตามตำแหน่งบนหน้า (อัปเดต 2.11)
+
+    บรรทัดเดียวกันที่ฝั่งหนึ่งขาด ")" อีกคอลัมน์เกิน ")" (หรือกลับกัน) = ตัวดึงข้อความย้ายวงเล็บข้ามคอลัมน์ ตัดสินไม่ได้ ไม่แจ้ง ·
+    ดูข้อความอีกคอลัมน์ทั้งบรรทัด ไม่ใช่แค่คุณวุฒิของอีกคน — เล่มจริง: คำแรกของคุณวุฒิ "Ph.D.(Public…" เริ่มชิดเส้นแบ่งคอลัมน์
+    จึงตกไปอยู่ในช่องนักศึกษา ("Candidate Ph.D.(Public…") ช่องขวาเหลือ "…Administration)"
+    """
+    lines = _signature_grid(pdf_page, student_names)[6]
+    balance = lambda text: (sum(soft(text).count(c) for c in _QUAL_OPEN)
+                            - sum(soft(text).count(c) for c in _QUAL_CLOSE))
+    found = []
+    for _row, _side, name, qual, beside in lines:
+        own, other = balance(qual), balance(beside)
+        if not own or (other and (own > 0) != (other > 0)):
+            continue
+        points = qualification_bracket_points(qual)
+        if points and all(word for _label, word in points):
+            found.append((name, soft(qual), points))
+    return found
+
+
+def signature_qualification_brackets_text(people):
+    """ที่พบ ของข้อคุณวุฒิขาดวงเล็บ — ทุกคนบนหน้าเดียวกันในข้อเดียว"""
+    return (f"คุณวุฒิใต้ชื่ออาจารย์ขาดวงเล็บ {len(people)} ท่าน: "
+            + " · ".join(f'"{name}" เขียนว่า "{qual}"' for name, qual, _points in people))
+
+
+QUALIFICATION_BRACKETS_EXPECTED = 'คุณวุฒิต้องเปิดและปิดวงเล็บให้ครบ เช่น "ปร.ด. (การจัดการ)"'
+
+
+def _report_signature_qualification_brackets(rep, pdf_path, sig_pages, page_ref, student_names=()):
+    """ส้ม FRONT.COMMITTEE ข้อเดียวต่อหน้าลงนาม รวมทุกคนบนหน้านั้น (อัปเดต 2.11) · ดู signature_qualification_brackets"""
+    if not sig_pages:
+        return
+    found = {}
+    try:
+        with pdfplumber.open(pdf_path) as _pl:
+            for idx in sig_pages[:2]:
+                if 0 <= idx < len(_pl.pages):
+                    found[idx] = signature_qualification_brackets(_pl.pages[idx], student_names)
+    except Exception:
+        return
+    for idx in sig_pages[:2]:
+        people = found.get(idx)
+        if not people:
+            continue
+        rep.add("ORANGE", "front_matter",
+                f"{signature_page_position(sig_pages, idx)} ({page_ref(idx)})",
+                signature_qualification_brackets_text(people),
+                QUALIFICATION_BRACKETS_EXPECTED,
+                "\n".join(f'"{name}": {step}' for name, _qual, points in people
+                          for step in degree_brackets_fix(points)),
+                "FRONT.COMMITTEE")
 
 
 def _report_signature_blank_lines(rep, pdf_path, sig_pages, page_ref):
@@ -9937,6 +10082,22 @@ def _report_degree_prefix(rep, spot_name, spot_text, expected_degree, expected_l
     return True
 
 
+def _degree_brackets_spot(rep, spot_name, spot_text, expected_degree, expected_line, thai_line):
+    """หน้าปก / หน้าลงนาม: ชื่อปริญญาขาดวงเล็บ = แดง (อัปเดต 2.11) คืน True ถ้าแจ้ง
+
+    เล่มไทยที่ขาดคำว่า "ปริญญา" ด้วย = ส้ม FORM.DEGREE_PREFIX อีกข้อตามเดิม (สีต่างกัน ไม่รวมการ์ด ข้อหนึ่งไม่กลบอีกข้อ)
+    """
+    missing = degree_missing_brackets(spot_text, expected_degree)
+    if not missing:
+        return False
+    _report_degree_brackets(rep, spot_name, spot_name, missing, expected_line)
+    if thai_line:
+        printed = degree_line_missing_prefix(spot_text, expected_degree)
+        if printed:
+            _add_degree_prefix(rep, spot_name, printed, "ปริญญา", expected_line)
+    return True
+
+
 def _add_degree_prefix(rep, spot_name, printed, word, expected_line):
     """การ์ดส้ม FORM.DEGREE_PREFIX — word = คำนำหน้าชื่อปริญญาตาม template ("ปริญญา" / "for the degree of")"""
     rep.add(DEGREE_PREFIX_ZONE, "front_matter", spot_name,
@@ -10050,6 +10211,117 @@ def degree_line_extras(page_text, expected, abstract=False):
     return min(hits, key=len) if hits else ""
 
 
+# ---- ชื่อปริญญาขาดวงเล็บ (อัปเดต 2.11 เจ้าของ 30 ธ.ค. 2569 "ชื่อปริญญาที่ขาด "(" หรือ ")" ต้องแดง") ----
+# ตัวเทียบชื่อปริญญา (norm) ไม่นับวงเล็บ ชื่อปริญญาที่ขาด ")" จึงผ่านเงียบบนหน้าปก/หน้าลงนาม และได้แค่เหลืองบนบทคัดย่อ (BUG-004)
+# เทียบเฉพาะ "ตัวอักษรฐาน" (ตัดวรรณยุกต์/สระบน-ล่างทิ้ง เพราะตัวดึงข้อความไทยสลับที่ได้) ต้องตรงข้อมูลอนุมัติทุกตัว แล้วนับวงเล็บ
+# ในช่วงนั้น (รวมตัวคั่นก่อนตัวแรกและหลังตัวสุดท้ายไปจนถึงตัวอักษรถัดไป ซึ่งข้ามบรรทัดได้ — วงเล็บที่ตัดไปอยู่บรรทัดอื่นจึงนับ)
+# ขาด = วงเล็บชนิดนั้นในช่วงนี้น้อยกว่าข้อมูลอนุมัติ · จำนวนเท่ากันแต่อยู่ผิดที่ (ตัวดึงข้อความย้ายวงเล็บ) ไม่นับว่าขาด
+# วงเล็บเต็มความกว้าง （ ） นับเป็นวงเล็บ · ข้อมูลอนุมัติไม่มีวงเล็บ = ไม่มีข้อนี้ · พบชื่อปริญญาครบวงเล็บที่ใดในโซน = ไม่มีข้อนี้
+_DEGREE_OPEN = "(\uff08"
+_DEGREE_CLOSE = ")\uff09"
+_DEGREE_BASE_LETTER = re.compile('[A-Za-z0-9\u0e01-\u0e30\u0e32\u0e33\u0e3f-\u0e46\u0e4f-\u0e5b]')
+_DEGREE_THAI_MARK = re.compile('[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]')
+_DEGREE_WORD_SPLIT = re.compile('[\\s()\uff08\uff09]+')
+
+
+def _degree_letters(text):
+    """(ตัวอักษรฐาน, ตัวคั่น n+1 ช่อง, ตำแหน่งตัวอักษรใน text) — สระอำนับเป็น า (นิคหิตที่แยกตัวถูกตัดทิ้งเป็นวรรณยุกต์)"""
+    letters, seps, pos = [], [''], []
+    for i, ch in enumerate(text):
+        if _DEGREE_BASE_LETTER.match(ch):
+            letters.append('\u0e32' if ch == '\u0e33' else ch.upper())
+            pos.append(i)
+            seps.append('')
+        elif not _DEGREE_THAI_MARK.match(ch):
+            seps[-1] += ch
+    return letters, seps, pos
+
+
+def _bracket_count(seps, chars):
+    return sum(sep.count(c) for sep in seps for c in chars)
+
+
+def degree_missing_brackets(page_text, expected, abstract=False):
+    """ชื่อปริญญาที่ตัวอักษรตรงข้อมูลอนุมัติแต่ขาดวงเล็บ — คืน (ข้อความที่พิมพ์, [(วงเล็บ, คำที่อ้าง), ...]) · ไม่ขาด/ตัดสินไม่ได้ = None
+
+    คำที่อ้างมาจากข้อมูลอนุมัติ: ขาด ")" = คำก่อนตำแหน่งนั้น · ขาด "(" = คำหลังตำแหน่งนั้น
+    หาในส่วนที่บรรทัดชื่อปริญญาอยู่ได้เท่านั้น (degree_line_search_text — ไม่รวมโซนกรรมการ/ช่องประธานหลักสูตร)
+    """
+    want = soft(expected)
+    w_letters, w_seps, w_pos = _degree_letters(want)
+    w_open, w_close = _bracket_count(w_seps, _DEGREE_OPEN), _bracket_count(w_seps, _DEGREE_CLOSE)
+    if not w_letters or not (w_open or w_close):
+        return None
+    text = "\n".join(line for line in (soft(raw) for raw in degree_line_search_text(page_text, abstract).splitlines())
+                     if line)
+    letters, seps, pos = _degree_letters(text)
+    n = len(w_letters)
+    first = None
+    for k in range(len(letters) - n + 1):
+        if letters[k:k + n] != w_letters:
+            continue
+        got = seps[k:k + n + 1]
+        if _bracket_count(got, _DEGREE_OPEN) >= w_open and _bracket_count(got, _DEGREE_CLOSE) >= w_close:
+            return None
+        if first is None:
+            first = (k, got)
+    if first is None:
+        return None
+    k, got = first
+    points = []
+    for chars, label in ((_DEGREE_OPEN, "("), (_DEGREE_CLOSE, ")")):
+        short = (w_open if label == "(" else w_close) - _bracket_count(got, chars)
+        for i, (g, w) in enumerate(zip(got, w_seps)):
+            lack = sum(w.count(c) for c in chars) - sum(g.count(c) for c in chars)
+            while lack > 0 and short > 0:
+                if label == ")" and i:
+                    end = w_pos[i - 1] + 1
+                    while end < len(want) and _DEGREE_THAI_MARK.match(want[end]):
+                        end += 1
+                    word = _DEGREE_WORD_SPLIT.split(want[:end].strip())[-1]
+                elif label == "(" and i < n:
+                    word = _DEGREE_WORD_SPLIT.split(want[w_pos[i]:].strip())[0]
+                else:
+                    word = ""
+                if not word:
+                    return None
+                points.append((label, word, i))
+                lack -= 1
+                short -= 1
+    if not points:
+        return None
+    points.sort(key=lambda p: (p[2], p[0] == ")"))
+    start = text.count("\n", 0, pos[k])
+    end = text.count("\n", 0, pos[k + n - 1])
+    printed = soft(" ".join(text.split("\n")[start:end + 1]))
+    return printed, [(label, word) for label, word, _i in points]
+
+
+def degree_brackets_found(printed, points):
+    """ที่พบ ของข้อชื่อปริญญาขาดวงเล็บ — ขาดวงเล็บปิด / เปิด / ทั้งคู่"""
+    kinds = {label for label, _word in points}
+    if kinds == {")"}:
+        return f'ชื่อปริญญาขาดวงเล็บปิด ")": "{printed}"'
+    if kinds == {"("}:
+        return f'ชื่อปริญญาขาดวงเล็บเปิด "(": "{printed}"'
+    return f'ชื่อปริญญาขาดวงเล็บ "( )": "{printed}"'
+
+
+def degree_brackets_fix(points):
+    """ขั้นตอนให้นักศึกษา บรรทัดละวงเล็บที่ขาด — [ "ให้เติม ")" หลัง "<คำ>"" ...] อ้างคำในข้อมูลอนุมัติ/คุณวุฒิที่พิมพ์"""
+    return [f'ให้เติม ")" หลัง "{word}"' if label == ")" else f'ให้เติม "(" หน้า "{word}"' for label, word in points]
+
+
+def _report_degree_brackets(rep, box, vloc, missing, expected_line):
+    """แดง FORM.APPROVED_MATCH ข้อเดียวต่อหน้า: ชื่อปริญญาขาดวงเล็บ (อัปเดต 2.11) — missing = ผลของ degree_missing_brackets"""
+    printed, points = missing
+    rep.add_verification("ชื่อปริญญา", vloc, "fail", degree_brackets_found(printed, points))
+    rep.add("RED", "front_matter", box,
+            degree_brackets_found(printed, points),
+            f'ต้องเป็น "{expected_line}"',
+            "\n".join(degree_brackets_fix(points)), "FORM.APPROVED_MATCH")
+
+
 def degree_abbr_expected(abbr):
     """บรรทัด "ควรเป็น" ของข้อชื่อปริญญาแบบย่อในบทคัดย่อ
 
@@ -10078,11 +10350,13 @@ def _abbr_separators(text):
     return letters, re.split(_ABBR_LETTER, text)
 
 
-def degree_abbr_punctuation_diffs(page_text, abbr):
+def degree_abbr_punctuation_diffs(page_text, abbr, skip_missing_brackets=False):
     """(ที่พิมพ์, [จุดที่ต่าง]) ของบรรทัดชื่อปริญญาแบบย่อที่ตัวอักษรตรงข้อมูลอนุมัติแต่จุด/ช่องว่าง/วงเล็บต่าง — ไม่ต่าง = None
 
     หาจากส่วนที่บรรทัดชื่อปริญญาอยู่ได้ (degree_line_search_text) ทีละบรรทัด แล้วสองบรรทัดติดกัน (ห่อคำ) · มีที่ไหนพิมพ์ตรงทุกตัว
     = ไม่มีข้อ · หลายที่ต่าง เลือกบรรทัดที่สั้นที่สุด (บรรทัดชื่อปริญญา ไม่ใช่บรรทัดคุณวุฒิกรรมการ)
+    skip_missing_brackets = วงเล็บที่ขาดมีข้อแดงของมันแล้ว (อัปเดต 2.11) — ไม่นับเป็นจุดที่ต่าง ที่เหลือ (จุด ช่องว่าง วงเล็บเกิน)
+    ยังเป็นเหลืองตามเดิม
     """
     abbr = soft(abbr)
     letters, want_seps = _abbr_separators(abbr)
@@ -10116,6 +10390,13 @@ def degree_abbr_punctuation_diffs(page_text, abbr):
         return None
     diffs = []
     for i, (got, want) in enumerate(zip(got_seps, want_seps)):
+        if skip_missing_brackets:
+            for chars in (_DEGREE_OPEN, _DEGREE_CLOSE):
+                lack = sum(want.count(c) for c in chars) - sum(got.count(c) for c in chars)
+                for c in chars:
+                    while lack > 0 and c in want:
+                        want = want.replace(c, '', 1)
+                        lack -= 1
         if got == want:
             continue
         before = letters[i - 1] if i else ''
@@ -11881,6 +12162,35 @@ def _title_page_head(line, title=""):
     return not any(re.search(r'[^\W\d_]', word) for word in words)
 
 
+def _short_title_start(lines, i, title):
+    """บรรทัดสั้น (norm ไม่ถึง 8 ตัว) ที่ i เป็นต้นบล็อกชื่อเรื่องหรือไม่ (อัปเดต 2.11 · BUG-006)
+
+    ชื่อเรื่องที่บรรทัดแรกสั้น ("THE" / "AI IN" / "การ") เดิมถูกข้ามเพราะบล็อกเริ่มที่บรรทัดแรกที่ยาวพอ แล้ว 2.10.1 อ่านบล็อกที่ขาด
+    คำแรกเป็นชื่อเรื่องผิด · เริ่มที่บรรทัดสั้นได้เมื่อบรรทัดสั้นที่ติดกัน (หลายบรรทัดได้) ต่อกันเป็นต้นของชื่อเรื่องที่อนุมัติ และ
+    บรรทัดยาวถัดไปขึ้นต้นตรงกับส่วนที่เหลือของชื่อเรื่อง (4 ตัวแรก) — เลขหน้า "i" "iv" "ก" "ง" ที่บังเอิญเป็นตัวแรกของชื่อเรื่อง
+    ("IMPACT…" "การ…") ไม่ผ่าน เพราะบรรทัดถัดไปขึ้นต้นด้วยตัวนั้นซ้ำ · ทั้งชื่อเรื่องอยู่บนบรรทัดสั้นล้วน = ผ่านเมื่อต่อกันได้ครบพอดี
+    ตัดสินไม่ได้ = คงผลเดิม (เริ่มที่บรรทัดยาว) · คำเกินที่เป็นบรรทัดสั้นเหนือชื่อเรื่องยังไม่แจ้ง (ข้อจำกัดเดิม)
+    """
+    want = norm(title)
+    if not want:
+        return False
+    acc = ""
+    for line in lines[i:i + 6]:
+        if _title_page_head(line, title):
+            return False
+        letters = norm(line)
+        if not letters:
+            return False
+        if len(letters) >= 8:
+            return bool(acc) and want[len(acc):].startswith(letters[:4])
+        acc += letters
+        if not want.startswith(acc):
+            return False
+        if acc == want:
+            return True
+    return False
+
+
 def _printed_title_block(page_text, student_name="", title=""):
     """printed_title พร้อมบอกว่าบล็อก "จบที่ขอบ" หรือไม่ → (ข้อความ, bounded) (อัปเดต 2.10.1)
 
@@ -11895,7 +12205,8 @@ def _printed_title_block(page_text, student_name="", title=""):
             break
     if start is None:
         start = next((i for i, line in enumerate(lines)
-                      if len(norm(line)) >= 8 and not _title_page_head(line, title)), None)
+                      if (len(norm(line)) >= 8 or _short_title_start(lines, i, title))
+                      and not _title_page_head(line, title)), None)
     if start is None:
         return "", False
     want_name = norm(_strip_student_title(student_name)) if student_name else ""
@@ -15969,6 +16280,8 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     _report_signature_page_count(rep, sig_pages, scanned_sig, front_label_style)
     _report_signature_dot_overflow(rep, pdf_path, sig_pages, page_ref)    # อัปเดต 1.11 (เจ้าของ 25 พ.ย. 2569)
     _report_signature_blank_lines(rep, pdf_path, sig_pages, page_ref)     # อัปเดต 1.27 (เจ้าของ 11 ธ.ค. 2569)
+    _report_signature_qualification_brackets(rep, pdf_path, sig_pages, page_ref,      # อัปเดต 2.11 (เจ้าของ 30 ธ.ค. 2569)
+                                             signature_student_names(approved or {}, pages))
     _report_signature_no_dots(rep, pdf_path, sig_pages, page_ref)         # อัปเดต 2.3 (เจ้าของอนุมัติ "แดง")
     _report_signature_title_dots(rep, pages, sig_pages, page_ref)         # อัปเดต 1.11.1 (เจ้าของ 25 พ.ย. 2569)
     sig_label_reported = _report_signature_page_labels(
@@ -17475,6 +17788,10 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                             "ไม่มีคำอื่นต่อท้าย",
                             "ลบข้อความเกินออกจากบรรทัดชื่อปริญญา", "FORM.APPROVED_MATCH")
                     continue
+                # ตัวอักษรตรงทุกตัวแต่ขาดวงเล็บ = แดงข้อเดียวต่อหน้า (อัปเดต 2.11) · ขาดคำว่า "ปริญญา" ด้วย = ส้มเดิมอีกข้อ ไม่รวมกัน
+                if compared['status'] == 'exact' and _degree_brackets_spot(
+                        rep, spot_name, spot_text, expected_degree, expected_line, thai_book and own_line):
+                    continue
                 if compared['status'] == 'exact':
                     # เล่มหลักสูตรไทย: ชื่อตรงแต่ไม่มีคำว่า "ปริญญา" นำหน้า = ส้ม (อัปเดต 1.14) · เล่มอังกฤษ ("for the degree of") ไม่อยู่ในกฎนี้
                     if thai_book and own_line and _report_degree_prefix(rep, spot_name, spot_text,
@@ -17528,15 +17845,20 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
                         f"บรรทัดนี้ต้องเป็น \"{abbr}\" เท่านั้น ไม่มีคำอื่นนำหน้าหรือต่อท้าย",
                         "ลบข้อความเกินออกจากบรรทัดชื่อปริญญา", "FORM.APPROVED_MATCH")
             elif compared['status'] == 'exact':
+                # ขาดวงเล็บ = แดง (อัปเดต 2.11) · จุด/ช่องว่าง/วงเล็บเกินที่ต่างด้วยยังเป็นเหลืองข้อเดิม ไม่ยกเรื่องวงเล็บซ้ำ
+                brackets = degree_missing_brackets(abstract_text, abbr, abstract=True)
+                if brackets:
+                    _report_degree_brackets(rep, box, vloc, brackets, abbr)
                 # ตัวอักษรตรงทุกตัว แต่จุด/ช่องว่างต่าง ("M. Sc." "วท.ม") = ข้อสังเกตสีเหลือง หน้าละข้อ (อัปเดต 1.29)
-                punctuation = degree_abbr_punctuation_diffs(abstract_text, abbr)
+                punctuation = degree_abbr_punctuation_diffs(abstract_text, abbr, skip_missing_brackets=bool(brackets))
                 if punctuation:
-                    rep.add_verification("ชื่อปริญญา", vloc, "notice", "ต่างเฉพาะวรรคตอน/ช่องว่าง")
+                    if not brackets:
+                        rep.add_verification("ชื่อปริญญา", vloc, "notice", "ต่างเฉพาะวรรคตอน/ช่องว่าง")
                     rep.add(DEGREE_SPACING_ZONE, "front_matter", box,
                             degree_abbr_punctuation_text(*punctuation),
                             degree_abbr_expected(abbr),
                             "แก้จุด วงเล็บ และช่องว่างในชื่อปริญญาแบบย่อให้ตรงข้อมูลอนุมัติ", "FORM.DEGREE_SPACING")
-                else:
+                elif not brackets:
                     rep.add_verification("ชื่อปริญญา", vloc, "pass")
             elif degree_differs_only_in_spacing(abbr, abstract_text, abstract=True):
                 # ตัวอักษรครบ ต่างเฉพาะวรรคตอน/ช่องว่าง = ข้อสังเกตสีเหลือง ผ่านได้

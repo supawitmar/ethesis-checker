@@ -46,6 +46,20 @@
        border-radius:99px; padding:7px 14px; font-size:.82rem; cursor:pointer; white-space:nowrap; }
   .langbtn { font-weight:700; color:var(--navy); min-width:52px; }
   .logout-form { margin:0; }
+  /* อัปเดต 2.11: ปุ่มคู่มือแอดมิน (แท็บใหม่) — จอเล็กเหลือแต่ไอคอน ชื่อปุ่มยังอ่านได้ด้วยโปรแกรมอ่านจอ */
+  .top-manual { text-decoration:none; font-size:.82rem; font-weight:600; color:var(--navy); white-space:nowrap;
+       background:#fff; border:1px solid var(--line-ctl); border-radius:99px; padding:7px 14px; }
+  .top-manual:focus-visible { outline:none; box-shadow:var(--ring); }
+  @media (max-width:720px) {
+    .topbar-in { padding:10px 14px; gap:10px; }
+    .brand-sub { display:none; }
+    .top-new { display:none; }
+    .topbar-in { flex-wrap:wrap; row-gap:8px; }
+    /* ปุ่มบนหน้านี้มีห้าปุ่ม จอแคบวางไม่พอในแถวเดียวกับชื่อระบบ — ขึ้นแถวที่สองชิดขวา */
+    .top-actions { gap:6px; width:100%; justify-content:flex-end; }
+    .top-manual { padding:7px 11px; }
+    .top-manual .tm-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  }
   .top-new:focus-visible, .langbtn:focus-visible, .logout-form button:focus-visible,
   .tool input:focus-visible, .zf:focus-visible { outline:none; box-shadow:var(--ring); }
 
@@ -163,6 +177,7 @@
     </div>
     <div class="top-actions">
       <a class="top-new" href="/" data-th="＋ ตรวจเล่มใหม่" data-en="＋ New check">＋ ตรวจเล่มใหม่</a>
+      <a class="top-manual" href="/manual/admin" target="_blank" rel="noopener"><span aria-hidden="true">📘</span> <span class="tm-text" data-th="คู่มือแอดมิน" data-en="Admin manual (Thai)">คู่มือแอดมิน</span></a>
       <button type="button" class="admin-btn" id="admin-btn" aria-pressed="false"
               {% if not admin.configured or not admin.available %}disabled{% endif %}>✎ แก้กติกา</button>
       <button type="button" class="langbtn" id="langbtn" onclick="toggleLang()">EN</button>

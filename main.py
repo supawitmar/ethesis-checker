@@ -924,6 +924,48 @@ def rules_view(request: Request):
         "false_alarms": false_alarm_log.counts()})
 
 
+# ---- คู่มือการใช้งาน (อัปเดต 2.11 เจ้าของสั่ง "ใส่ใน 2.11") — ไฟล์ HTML ไฟล์เดียวในโฟลเดอร์ manual/ (ไม่อยู่ใน static/ ซึ่งเปิดได้
+# โดยไม่ต้องล็อกอิน) · ต้องล็อกอินเหมือนหน้าอื่น (require_login) · ไม่มีไฟล์ = 404 ข้อความไทย ไม่ใช่ 500
+# ไฟล์คู่มือใช้ <style> ในหน้าและรูป data: เท่านั้น ไม่มีสคริปต์ จึงตั้ง CSP ของสองหน้านี้ให้แคบกว่าหน้าอื่น (ไม่เปิดสคริปต์
+# ไม่โหลดอะไรจากภายนอก) — หน้าอื่นใช้ CONTENT_SECURITY_POLICY เดิม · หน้าคู่มือไม่มีสัญญาณ /alive จึงไม่นับเป็นหน้าของระบบ
+# ตอนปิดระบบอัตโนมัติ และเปิดในแท็บใหม่ แท็บเดิมไม่ได้ปิด (ไม่ส่ง pagehide) ระบบจึงยังนับแท็บเดิม
+MANUAL_DIR = BASE / "manual"
+MANUAL_PAGES = {"staff": "staff.html", "admin": "admin.html"}
+MANUAL_SECURITY_POLICY = "; ".join((
+    "default-src 'none'",
+    "style-src 'unsafe-inline'",
+    "img-src data:",
+    "font-src data:",
+    "script-src 'none'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+))
+
+
+def _manual_page(kind):
+    name = MANUAL_PAGES[kind]
+    try:
+        html = (MANUAL_DIR / name).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return HTMLResponse(
+            "<h2>ไม่พบไฟล์คู่มือ</h2>"
+            f"<p>เครื่องนี้ไม่มีไฟล์ manual/{name} กรุณาอัปเดตระบบเป็นรุ่นล่าสุด หรือแจ้งผู้ดูแลระบบ</p>",
+            status_code=404)
+    return HTMLResponse(html, headers={"Content-Security-Policy": MANUAL_SECURITY_POLICY})
+
+
+@app.get("/manual", response_class=HTMLResponse)
+def manual_staff():
+    return _manual_page("staff")
+
+
+@app.get("/manual/admin", response_class=HTMLResponse)
+def manual_admin():
+    return _manual_page("admin")
+
+
 # ---- โหมดแก้กติกา (อัปเดต 1.31) — รหัสผู้ดูแล ADMIN_PASSWORD แยกจาก APP_PASSWORD ตั้งที่เครื่องเท่านั้น ----
 # เปิดได้ชั่วคราว RULES_ADMIN_MINUTES นาที (คุกกี้เซ็นชื่อ ผูกกับรหัสผู้ดูแล — เปลี่ยนรหัส = คุกกี้เดิมใช้ไม่ได้)
 # ใส่ผิดติดกัน 3 ครั้ง = หน่วงเวลา 30 วิ แล้วเท่าตัวทุกครั้งที่ผิดต่อ (สูงสุด 15 นาที) · รหัสไม่ถูกเขียน log ที่ใด

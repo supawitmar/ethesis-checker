@@ -50,6 +50,13 @@
        background:linear-gradient(135deg,var(--navy) 0%,var(--navy-3) 100%); border-radius:99px; padding:7px 16px;
        box-shadow:0 6px 14px -8px rgba(27,63,122,.7); }
   .top-new:hover { filter:brightness(1.08); }
+  /* อัปเดต 2.11: ปุ่มคู่มือการใช้งาน (แท็บใหม่) — จอเล็กเหลือแต่ไอคอน ชื่อปุ่มยังอ่านได้ด้วยโปรแกรมอ่านจอ */
+  .top-manual { text-decoration:none; font-size:.82rem; font-weight:600; color:var(--navy); white-space:nowrap;
+       background:#fff; border:1px solid var(--line-ctl); border-radius:99px; padding:7px 14px; }
+  .top-manual:hover { background:var(--navy-soft); border-color:var(--navy-3); }
+  .top-manual:focus-visible { outline:none; box-shadow:var(--ring); }
+  /* แถบบนกว้างเต็ม 980px: บรรทัดรองภาษาอังกฤษพอดีบรรทัดเดียว ไม่ให้ตัดเป็นสองบรรทัดเพราะมีปุ่มคู่มือเพิ่ม */
+  @media (min-width:1040px) { .brand-sub { white-space:nowrap; } }
   .langbtn, .logout-form button { background:#fff; color:var(--ink-2); border:1px solid var(--line-ctl);
        border-radius:99px; padding:7px 14px; font-size:.82rem; cursor:pointer; white-space:nowrap; transition:all .15s; }
   .langbtn { font-weight:700; color:var(--navy); min-width:52px; }
@@ -389,7 +396,7 @@
 
   @media print {
     body { background:#fff; }
-    .topbar, .actions, .cmt-btn, .note-editor, .langbtn, .logout-form, .book-open, .top-new, .pass-all { display:none !important; }
+    .topbar, .actions, .cmt-btn, .note-editor, .langbtn, .logout-form, .book-open, .top-new, .top-manual, .pass-all { display:none !important; }
     .page { padding:0; max-width:none; }
     .panel, .copybox, .stat, .issue, .hc, .cat-group, .vf-group { box-shadow:none !important; }
     /* การ์ดทั้งใบห้ามตั้ง break-inside:avoid — การ์ดที่ไม่พอดีหน้าจะถูกดันไปหน้าใหม่ทั้งใบ
@@ -410,6 +417,8 @@
     .brand-name { font-size:.95rem; }
     .brand-mark { width:36px; height:36px; font-size:1.05rem; }
     .top-new { display:none; }
+    .top-manual { padding:7px 11px; }
+    .top-manual .tm-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
     .page { padding:18px 12px 32px; }
     .hero h1 { font-size:1.25rem; }
     .panel { padding:18px 16px 20px; border-radius:14px; }
@@ -468,6 +477,7 @@
     </div>
     <div class="top-actions">
       <a class="top-new" href="/" data-th="＋ ตรวจเล่มใหม่" data-en="＋ New check">＋ ตรวจเล่มใหม่</a>
+      <a class="top-manual" href="/manual" target="_blank" rel="noopener"><span aria-hidden="true">📘</span> <span class="tm-text" data-th="คู่มือการใช้งาน" data-en="User manual (Thai)">คู่มือการใช้งาน</span></a>
       <button type="button" class="langbtn" id="langbtn" onclick="toggleLang()">EN</button>
       <form class="logout-form" action="/logout" method="post"><button type="submit" data-th="ออกจากระบบ" data-en="Sign out">ออกจากระบบ</button></form>
     </div>
@@ -1224,6 +1234,16 @@ var TR = [
   [/หัวข้อหน้านี้เขียนว่า ("[^"]*")/g, 'The heading on this page reads $1'],
   [/^เติมคำว่า "ปริญญา" หน้าชื่อปริญญา$/g, 'Add the word "ปริญญา" (degree) before the degree name'],
   [/^ไม่มีคำว่า "ปริญญา" นำหน้า: (.+)$/g, 'No word "ปริญญา" (degree) before the degree name: $1'],
+  // อัปเดต 2.11: ชื่อปริญญาขาดวงเล็บ (FORM.APPROVED_MATCH แดง) · คุณวุฒิใต้ชื่ออาจารย์ขาดวงเล็บ (FRONT.COMMITTEE ส้ม)
+  // วิธีแก้บรรทัดละวงเล็บ "ให้เติม ")" หลัง "…"" ใช้กฎคำสั่งเดี่ยวเดิม · ข้อคุณวุฒินำหน้าด้วยชื่ออาจารย์ในเครื่องหมายคำพูด
+  [/^ชื่อปริญญาขาดวงเล็บปิด "\)": ("[^"]*")$/g, 'The degree name is missing the closing bracket ")": $1'],
+  [/^ชื่อปริญญาขาดวงเล็บเปิด "\(": ("[^"]*")$/g, 'The degree name is missing the opening bracket "(": $1'],
+  [/^ชื่อปริญญาขาดวงเล็บ "\( \)": ("[^"]*")$/g, 'The degree name is missing both brackets "( )": $1'],
+  [/^คุณวุฒิใต้ชื่ออาจารย์ขาดวงเล็บ (\d+) ท่าน: (.+)$/g, 'Missing bracket in the qualification under $1 name(s): $2'],
+  [/^("[^"]*") เขียนว่า ("[^"]*") · (.+)$/g, '$1 reads $2 · $3'],
+  [/^("[^"]*") เขียนว่า ("[^"]*")$/g, '$1 reads $2'],
+  [/^คุณวุฒิต้องเปิดและปิดวงเล็บให้ครบ เช่น ("[^"]*")$/g, 'Each qualification must open and close its brackets, e.g. $1'],
+  [/^("[^"]*"): (ให้เติม .+)$/g, '$1: $2'],
   // อัปเดต 1.17.3: เล่มอังกฤษขาด "for the degree of" หน้าชื่อปริญญา (FORM.DEGREE_PREFIX กติกาเดียวกัน)
   [/^บรรทัดชื่อปริญญาไม่มีคำว่า ("for the degree of"|"FOR THE DEGREE OF") นำหน้า: ("[^"]*")$/g,
    'The degree line does not start with $1: $2'],

@@ -58,6 +58,10 @@
        background:#fff; border:1px solid var(--line-ctl); border-radius:99px; padding:7px 16px; white-space:nowrap; }
   .rules-link:hover { background:#eaf1fc; }
   .rules-link + .logout { margin-left:0; }
+  /* อัปเดต 2.11: ปุ่มคู่มือการใช้งาน (แท็บใหม่) ข้างลิงก์กฎ — จอเล็กเหลือแต่ไอคอน ชื่อปุ่มยังอ่านได้ด้วยโปรแกรมอ่านจอ */
+  .rules-link + .manual-link { margin-left:0; }
+  .manual-link + .logout { margin-left:0; }
+  .sr-small { white-space:nowrap; }
   .logout button { background:#fff; color:var(--ink-2); border:1px solid var(--line-ctl); border-radius:99px;
        padding:7px 16px; font-size:.82rem; cursor:pointer; transition:all .15s; white-space:nowrap; }
   .logout button:hover { color:#a12626; border-color:#e8bcb7; background:#fdf6f5; }
@@ -304,8 +308,10 @@
     .primary { flex:1; }
   }
   @media (max-width:720px) {
-    .topbar-in { padding:10px 14px; }
+    .topbar-in { padding:10px 14px; gap:10px; }
     .brand-sub { display:none; }
+    .rules-link, .manual-link { padding:7px 11px; }
+    .sr-small { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
     .brand-name { font-size:.95rem; }
     .brand-mark { width:36px; height:36px; font-size:1.05rem; }
     .page { padding:18px 12px 24px; }
@@ -332,7 +338,8 @@
       <div class="brand-name">E-Thesis Staff Checker{% if app_release %}<span class="ver-badge" title="อัปเดต {{ app_release }}">v. {{ app_release }}</span>{% endif %}</div>
       <div class="brand-sub">ตรวจรูปเล่มวิทยานิพนธ์อิเล็กทรอนิกส์ · บัณฑิตวิทยาลัย มหาวิทยาลัยมหิดล</div>
     </div>
-    <a class="rules-link" href="/rules">📖 กฎและกติกาการตรวจ</a>
+    <a class="rules-link" href="/rules"><span aria-hidden="true">📖</span> <span class="sr-small">กฎและกติกาการตรวจ</span></a>
+    <a class="rules-link manual-link" href="/manual" target="_blank" rel="noopener"><span aria-hidden="true">📘</span> <span class="sr-small">คู่มือการใช้งาน</span></a>
     <form class="logout" action="/logout" method="post"><button type="submit">ออกจากระบบ</button></form>
   </div>
 </header>

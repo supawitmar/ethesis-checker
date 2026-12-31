@@ -603,12 +603,13 @@ class StudentNameIgnoresTitles(unittest.TestCase):
         self.assertEqual(_strip_student_title("Dental Surgeon WIPAWEE APIRATANACHAI"),
                          "WIPAWEE APIRATANACHAI")
 
-    def test_book_that_prints_the_title_is_flagged_orange(self):
-        """เล่มพิมพ์ "Dental Surgeon" นำหน้าชื่อบนบทคัดย่อ = ส้ม (ข้อมูลอนุมัติตัดคำนำหน้าก่อนเทียบ)"""
+    def test_title_printed_in_the_book_is_named(self):
+        """เล่มพิมพ์ "Dental Surgeon" นำหน้าชื่อบนบทคัดย่อ — ข้อมูลอนุมัติตัดคำนำหน้าก่อนเทียบ (สีตามชนิดคำนำหน้า อัปเดต 2.11)"""
         self.assertEqual(
             _student_title_in_page("Dental Surgeon WIPAWEE APIRATANACHAI 6836119 PHMP/M",
                                    "WIPAWEE APIRATANACHAI"),
             "Dental Surgeon")
+        self.assertEqual(_student_title_in_page("Mr. SOMCHAI JAIDEE 6000000 XXXX/M", "SOMCHAI JAIDEE"), "Mr.")
 
     def test_plain_names_are_untouched(self):
         for raw in ("ณัชนพ เพชรสุข", "NUTCHANOP PETSUK", "นภา ใจดี",
@@ -631,11 +632,17 @@ class StudentNameIgnoresTitles(unittest.TestCase):
         self.assertIn('"นาย"', rep.zones["ORANGE"][0]["found"])
 
     def test_rank_prefix_is_named_in_the_message(self):
-        out = self._oranges("พ.จ.ต. ณัชนพ เพชรสุข\n", "ณัชนพ เพชรสุข")
+        """ยศนำหน้าชื่อในเล่ม = เหลืองทุกหน้า (อัปเดต 2.11 เจ้าของ 30 ธ.ค. 2569 แทนส้มเดิม) · ยศ + "นาย" = ส้มตาม "นาย\""""
+        for page, core, title in (("พ.จ.ต. สมชาย ใจดี\n", "สมชาย ใจดี", "พ.จ.ต."),
+                                  ("CPO 3 SOMCHAI JAIDEE\n", "SOMCHAI JAIDEE", "CPO 3")):
+            for kind in ("cover", "abstract"):
+                zones = self._run(page, core, kind).zones
+                self.assertEqual((zones["RED"], zones["ORANGE"]), ([], []), title)
+                [item] = zones["YELLOW"]
+                self.assertIn(f'มีคำนำหน้านาม "{title}"', item["found"])
+        out = self._oranges("พ.จ.ต. นายสมชาย ใจดี\n", "สมชาย ใจดี")
         self.assertEqual(len(out), 1)
-        self.assertIn('"พ.จ.ต."', out[0])
-        self.assertEqual(self._oranges("CPO 3 NUTCHANOP PETSUK\n",
-                                       "NUTCHANOP PETSUK")[0].count('"CPO 3"'), 1)
+        self.assertIn('มีคำนำหน้านาม "พ.จ.ต. นาย"', out[0])
 
     def test_clean_name_reports_nothing(self):
         self.assertEqual(self._oranges("ณัชนพ เพชรสุข\n", "ณัชนพ เพชรสุข"), [])
