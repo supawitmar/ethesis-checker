@@ -7198,6 +7198,7 @@ def back_matter_sections(pages):
     if last_chapter is None:
         return []
     found = {}
+    sentences = appendix_sentence_lines(pages)       # "Appendix C presents …" ในย่อหน้า ไม่ใช่หัวข้อ (อัปเดต 2.11.1)
     for i in range(last_chapter + 1, len(pages)):
         for line in tops[i]:
             nl = norm(line)
@@ -7207,7 +7208,7 @@ def back_matter_sections(pages):
             if (terms and (nl in N_REF or terms > 1)) or is_misnamed_reference_heading(line):
                 found.setdefault("ref", (i, "บรรณานุกรม" if ("BIBLIOGRAPH" in nl or norm("บรรณานุกรม") in nl)
                                          and terms == 1 else "รายการอ้างอิง"))
-            elif is_appendix_heading(line):
+            elif is_appendix_heading(line, i, sentences):
                 found.setdefault("app", (i, "ภาคผนวก"))
             elif is_biography_heading(line, pages[i]):
                 found.setdefault("bio", (i, "ประวัติผู้วิจัย"))
@@ -7274,6 +7275,82 @@ def _report_unnumbered_body_pages(rep, pages, page_labels, start_idx, edge_numbe
     rep.add("RED", "body/end", "ส่วนเนื้อหา และส่วนท้าย",
             f"{len(missing)} หน้าไม่ได้พิมพ์เลขหน้าไว้ คือแผ่นที่ {shown} ของไฟล์{more}",
             "ทุกหน้าต้องมีเลขหน้าอารบิก", "เพิ่มเลขหน้าให้ครบทุกหน้า", "PAGE.NUMBERING")
+
+
+# หน้าแรกของบทไม่มีเลขหน้า (อัปเดต 2.11.1 · เจ้าของสั่ง 1 ม.ค. 2570 "หน้าแรกของแต่ละบทมันไม่มีเลขหน้า อยากให้ปรับการแจ้ง"
+# แล้วอนุมัติร่างถ้อยคำ "ใช้แบบนี้") — เล่มจริงที่หน้าแรกของบทที่ 1–6 ไม่มีเลข ได้แดง 2 ข้อ "เลขหน้าอารบิกแรกที่พบคือ 2" กับ
+# "6 หน้าไม่ได้พิมพ์เลขหน้าไว้ คือแผ่นที่ …" ซึ่งไม่บอกว่าเป็นหน้าแรกของบท และไม่บอกเลขที่ต้องเติม
+CHAPTER_PAGE_NUMBER_EXPECTED = "ทุกหน้าต้องมีเลขหน้าอารบิก รวมหน้าแรกของบท"
+CHAPTER_PAGE_NUMBER_FIX = "เติมเลขหน้าที่มุมขวาบน"
+
+
+def unnumbered_chapter_first_pages(pages, page_labels, chapters, edge_numbered, skip=()):
+    """[(เลขบท, ดัชนีหน้า, เลขหน้าที่ควรเป็น หรือ None)] ของหน้าแรกของบทที่ไม่มีเลขหน้า (อัปเดต 2.11.1)
+
+    chapters = หัวบทบทละตัว (pick_chapter_headings ของ body_ch: เลขบทซ้ำใช้ตัวที่ชื่อตรงสารบัญ ไม่มีก็ตัวแรก) · ข้อยกเว้นเดียวกับ _report_unnumbered_body_pages: หน้าว่างจริง (skip)
+    หน้าที่มีแต่เลขหน้า/ภาพ หน้าที่แถบหัว/ท้ายกระดาษมีสิ่งที่อาจเป็นเลขหน้า (edge_numbered) และหน้าที่อ่านเลขได้แม้เป็นชนิดอื่น
+    เลขที่ควรเป็น — คำนวณจากหน้าที่อ่านเลขอารบิกได้ก่อนและหลัง (ในส่วนเนื้อหาขึ้นไป) ที่สอดคล้องกันเท่านั้น หน้าว่างจริงไม่นับเลข
+    แบบตัวตรวจความต่อเนื่อง · บทแรกไม่มีหน้าก่อนให้เทียบ ใช้หน้าถัดไปได้เมื่อได้เลข 1 (หน้าถัดไปคือ 2) · ไม่สอดคล้อง/ไม่มีให้เทียบ
+    = None (บอกแค่ว่าขาด ไม่เดา)
+    """
+    skip = set(skip or ())
+    first = {}
+    for chapter in chapters:
+        first.setdefault(chapter[0], chapter[2])
+    if not first:
+        return []
+    start = min(first.values())
+    numbers = {i: int(label) for i, label in page_labels.items() if i >= start and str(label).isdigit()}
+
+    def steps(a, b):
+        return sum(1 for k in range(a + 1, b + 1) if k not in skip)
+
+    out = []
+    for number in sorted(first):
+        i = first[number]
+        if i in skip or i in edge_numbered or page_labels.get(i) or _is_blank_page_text(pages[i]):
+            continue
+        before = max((k for k in numbers if k < i), default=None)
+        after = min((k for k in numbers if k > i), default=None)
+        want = None
+        if after is not None:
+            from_after = numbers[after] - steps(i, after)
+            if before is None:
+                want = 1 if from_after == 1 and i == start else None
+            elif numbers[before] + steps(before, i) == from_after:
+                want = from_after
+        out.append((number, i, want if want and want > 0 else None))
+    return out
+
+
+def first_label_after_unnumbered_chapter_one(seq, first_chapter, page_labels, pages, edge_numbered, skip=()):
+    """เลขอารบิกแรกที่พบ (seq[0]) เป็น 2 เพราะหน้าแรกของบทที่ 1 ไม่มีเลข และหน้าถัดไปคือ 2 — ข้อ "เลขหน้าอารบิกแรกที่พบคือ 2"
+    ไม่ต้องแจ้ง ข้อหน้าแรกของบทแจ้งแทน (อัปเดต 2.11.1) · ข้อยกเว้นเดียวกับ unnumbered_chapter_first_pages"""
+    skip = set(skip or ())
+    if not seq or seq[0][1] != 2 or first_chapter is None or seq[0][0] <= first_chapter:
+        return False
+    i = first_chapter
+    if i in skip or i in edge_numbered or page_labels.get(i) or _is_blank_page_text(pages[i]):
+        return False
+    return sum(1 for k in range(i + 1, seq[0][0] + 1) if k not in skip) == 1
+
+
+def _report_unnumbered_chapter_pages(rep, missing, first_label=None):
+    """แดง PAGE.NUMBERING ข้อเดียว — หน้าแรกของบทที่ไม่มีเลขหน้า ถ้อยคำที่เจ้าของอนุมัติ 1 ม.ค. 2570 (อัปเดต 2.11.1)
+
+    missing = unnumbered_chapter_first_pages · วิธีแก้บรรทัดละบท "บทที่ N หน้า M" เฉพาะบทที่คำนวณเลขได้ ·
+    first_label = (ตำแหน่ง, เลข) ของข้อ "เลขหน้าอารบิกแรกที่พบคือ 2" ที่ run_check งดไว้ เพราะคิดว่าหน้าแรกของบทที่ 1 อธิบายได้
+    แต่ตัวหาบทของส่วนเนื้อหาไม่ได้ให้บทที่ 1 เลข 1 — แจ้งข้อเดิมที่นี่แทน (ไม่หาย) · อยู่ในฟังก์ชันของตัวเอง รหัสกรณีใน run_check ไม่เลื่อน
+    """
+    if first_label and not any(number == 1 and want == 1 for number, _i, want in missing):
+        rep.add("RED", "body", first_label[0], f"เลขหน้าอารบิกแรกที่พบคือ {first_label[1]}",
+                "เลขหน้าอารบิกต้องเริ่มที่ 1 ณ บทที่ 1", "แก้การตั้งเลขหน้า", "PAGE.NUMBERING")
+    if not missing:
+        return
+    chapters = _chapter_list([number for number, _i, _w in missing])
+    rows = [f"บทที่ {number} หน้า {want}" for number, _i, want in missing if want is not None]
+    rep.add("RED", "body", f"หน้าแรกของบทที่ {chapters}", f"หน้าแรกของบทที่ {chapters} ไม่มีเลขหน้า", CHAPTER_PAGE_NUMBER_EXPECTED,
+            "\n".join([CHAPTER_PAGE_NUMBER_FIX] + rows), "PAGE.NUMBERING")
 
 
 def strip_name_prefix(name):
@@ -9463,6 +9540,9 @@ def _summary_sentence(issue, skip_location=False):
              if text and not is_staff_only_line(text)), "")
         if directive:
             lines.append(directive)
+        # หน้าแรกของบทไม่มีเลขหน้า (อัปเดต 2.11.1 เจ้าของอนุมัติ 1 ม.ค. 2570) — วิธีแก้บรรทัดละบท "บทที่ N หน้า M" ต้องถึงนักศึกษาครบ
+        if issue.get("rule_id") == "PAGE.NUMBERING" and issue.get("expected") == CHAPTER_PAGE_NUMBER_EXPECTED:
+            lines += [line.strip() for line in (issue.get("fix") or "").split("\n") if line.strip()]
     # ขั้นตอนที่นักศึกษาต้องไปทำต่อนอกเล่ม (เช่นยื่นขออนุมัติโครงบทที่ต่างจากประกาศ)
     # ต้องติดไปกับข้อนั้นเสมอ ไม่ใช่อยู่แต่บนการ์ดที่เจ้าหน้าที่เห็นคนเดียว
     #
@@ -13760,18 +13840,113 @@ def reference_terms(heading):
 N_APPENDIX = ['APPENDIX', 'APPENDICES', norm('ภาคผนวก')]
 
 
-def is_appendix_heading(line):
+def is_appendix_heading(line, page=None, sentences=None):
     """บรรทัดนี้หน้าตาเป็นหัวข้อภาคผนวก — ขึ้นต้นด้วยคำ "ภาคผนวก" / "APPENDIX" / "APPENDICES" เอง (อัปเดต 1.25)
 
     รับ "ภาคผนวก" "ภาคผนวก ก" "ภาคผนวก ก ชื่อภาคผนวก" "ภาคผนวก (ก)" "APPENDIX A: ..." "APPENDICES" ·
     บรรทัดที่ขึ้นต้นด้วยวงเล็บ/เครื่องหมายไม่ใช่หัวข้อ: เล่มจริง (เจ้าของส่ง 3 ธ.ค. 2569) หน้าเนื้อหาบทที่ 4 มีบรรทัด
     "(ภาคผนวก จ) บริบทด้านราคาคือ..." เป็นบรรทัดที่ 2 ของหน้า norm ตัดวงเล็บทิ้งจึงเคยนับเป็นหัวข้อภาคผนวก
     แล้วฟ้องลำดับส่วนท้ายเล่มผิด · ตำแหน่งในเล่ม (หลังหน้าแรกของบทสุดท้าย) ตรวจที่ผู้เรียกใน run_check
+    page + sentences (อัปเดต 2.11.1) = ดัชนีหน้าของบรรทัดนี้ กับผลของ appendix_sentence_lines(pages) — บรรทัดที่อ่านแล้ว
+    เป็นประโยคในย่อหน้า ("Appendix C presents the …") ไม่ใช่หัวข้อ · ผู้เรียกทุกที่ส่งมาด้วย เกณฑ์จึงเหมือนกันทั้งเล่ม
     """
     text = soft(line or "").strip()
     if not text or not text[0].isalpha():
         return False
-    return any(norm(text).startswith(term) for term in N_APPENDIX)
+    if not any(norm(text).startswith(term) for term in N_APPENDIX):
+        return False
+    return not (sentences and (page, (line or "").strip()) in sentences)
+
+
+# บรรทัดที่ขึ้นต้นด้วยป้ายภาคผนวกแต่เป็นประโยคในย่อหน้า (อัปเดต 2.11.1 · BUG-008 เจ้าของแจ้ง 31 ธ.ค. 2569 "สารบัญระบุหน้า 107
+# ซึ่งเป็นหน้าเริ่มของภาคผนวกอีกชุดหนึ่ง (ภาคผนวกชุดแรกอยู่หน้า 91) … ระบบอ่านผิดนะ") — เล่มจริงหน้า 91 ยังเป็นบทสุดท้าย
+# บรรทัดที่ 3 ของหน้าเป็นต้นย่อหน้า "Appendix C presents the …" จึงถูกนับเป็นภาคผนวกชุดแรก ได้เหลืองสารบัญและส้มลำดับส่วนท้ายผิด
+# ป้าย = คำภาคผนวก + ตัวอักษร/เลขกำกับ (ถ้ามี) · คำที่ตามป้ายบอกว่าเป็นประโยค:
+#   ชัด (2 คะแนน) = กริยา/คำเชื่อมตัวพิมพ์เล็ก "presents" "is" "and" … · วงเล็บปิดลอย/จุลภาคหลังป้าย ("Appendix C), which")
+#                  · ไทย "แสดง" "ประกอบด้วย" "ซึ่ง" "และ" "เป็น" "คือ" …
+#   อ่อน (1 คะแนน) = ต้นประโยคหลังป้าย "Appendix B. The results …" (หัวข้อแบบ sentence case "Appendix B. The interview guide"
+#                  ก็หน้าตาแบบนี้) · ไทย "นำเสนอ" "ระบุ" "สรุป" …
+# สัญญาณประกอบ (ข้อละ 1): บรรทัดต่อเป็นประโยคเดียวกับบรรทัดถัดไป (บรรทัดถัดไปขึ้นต้นตัวพิมพ์เล็ก หรือบรรทัดยาวแบบเนื้อหา)
+#   · หน้านั้นอยู่ก่อนหน้ารายการอ้างอิง ขณะที่มีหัวข้อภาคผนวกจริงอยู่หลังรายการอ้างอิง
+# ครบ 3 คะแนน = ประโยค · ไม่ถึง = นับเป็นหัวข้อเหมือนเดิม (ไม่แน่ใจไม่ตัด — เล่มที่วางภาคผนวกก่อนรายการอ้างอิงจริงยังส้ม)
+# ตัวพิมพ์ใหญ่ล้วน ("APPENDIX A AND APPENDIX B") ไม่มีคำเล็กให้จับ จึงเป็นหัวข้อเสมอ
+_APPENDIX_LABEL = re.compile(
+    r'(?:(?i:APPENDIX|APPENDICES)|ภาคผนวก)\s*'
+    r'(?:\(?(?:[A-Z]|[IVX]{1,4}|\d{1,2}|[ก-ฮ]|[๐-๙]{1,2})\)?(?![A-Za-zก-๙]))?\s*[.:\-–—]?\s*')
+_APPENDIX_SENTENCE_STRONG = re.compile(
+    r'(?:(?:presents?|shows?|contains?|provides?|lists|records|is|are|was|were|includes?|describes?|summari[sz]es?'
+    r'|illustrates?|displays?|details|reports?|gives?|outlines?|explains?|consists?|has|have|demonstrates?|depicts?'
+    r'|offers?|indicates?|documents|reproduces?|can|will|may|also|and|or|which|that|to|in|for|with|through)\b'
+    r'(?!\s+of\b)'
+    r'|[),;]'
+    r'|(?:แสดง|ประกอบด้วย|ประกอบไปด้วย|ซึ่ง|และ|หรือ|นี้|จะ|เป็น|คือ|ได้แก่))')
+_APPENDIX_SENTENCE_WEAK = re.compile(
+    r'(?:(?:The|This|These|Those|It|Here|In|As|All|Each|We)\s+[a-z]'
+    r'|(?:นำเสนอ|ระบุ|อธิบาย|รวบรวม|สรุป|มี|ได้|ให้|ใช้))')
+
+
+def _appendix_sentence_words(line):
+    """คะแนนจากคำที่ตามป้ายภาคผนวก: 2 = ชัดว่าเป็นประโยค · 1 = อาจเป็น · 0 = หน้าตาเป็นหัวข้อ (อัปเดต 2.11.1)"""
+    text = soft(line)
+    label = _APPENDIX_LABEL.match(text)
+    if not label:
+        return 0
+    rest = text[label.end():]
+    if ")" in label.group(0) and "(" not in label.group(0):       # "Appendix C), which" — วงเล็บปิดของประโยค
+        return 2
+    if _APPENDIX_SENTENCE_STRONG.match(rest):
+        return 2
+    return 1 if _APPENDIX_SENTENCE_WEAK.match(rest) else 0
+
+
+def _appendix_line_continues(line, next_line):
+    """บรรทัดนี้ต่อเป็นประโยคเดียวกับบรรทัดถัดไป — บรรทัดถัดไปขึ้นต้นตัวพิมพ์เล็ก หรือบรรทัดยาวแบบเนื้อหา
+    (อังกฤษ 70 ตัว ไทย 40 ตัว ไม่จบด้วย ":") — หัวข้อสั้นกว่านี้ (อัปเดต 2.11.1)"""
+    text = soft(line)
+    if re.match(r'[a-z]', soft(next_line or "")):
+        return True
+    if text.endswith(":"):
+        return False
+    return len(text) >= (40 if re.search(r'[ก-๙]', text) else 70)
+
+
+def appendix_sentence_lines(pages):
+    """{(ดัชนีหน้า, บรรทัด)} ของบรรทัดต้นหน้า (4 บรรทัดแรก) ที่ขึ้นต้นด้วยป้ายภาคผนวกแต่เป็นประโยคในย่อหน้า (อัปเดต 2.11.1)
+
+    ส่งให้ is_appendix_heading(line, page, sentences) · เกณฑ์อยู่ที่ความเห็นเหนือ _APPENDIX_LABEL
+    หัวข้อภาคผนวกแรกหลังหน้ารายการอ้างอิงเป็นหัวข้อเสมอ (หัวหน้าทีมสั่ง 1 ม.ค. 2570): บรรทัดที่อยู่หลังหน้ารายการอ้างอิง และยังไม่มี
+    หัวข้อภาคผนวกอื่นตั้งแต่หลังหน้านั้นถึงหน้าของบรรทัดนี้ (รวมหน้านี้) ไม่ถูกตัด — หัวข้อจริงชื่อยาว/สองบรรทัด
+    ("ภาคผนวก ก แสดงผลการวิเคราะห์…" "ภาคผนวกและเอกสารประกอบ…" "Appendix A for the pilot study interview" + บรรทัดต่อ)
+    ได้คะแนนครบ ถ้าตัดทิ้งเล่มจะไม่เหลือภาคผนวก แล้วแดงผิด "สารบัญระบุภาคผนวก แต่ไม่พบ" ซึ่งหนักกว่าส้มผิดเดิม ·
+    ประโยคก่อนหน้ารายการอ้างอิง และประโยคในภาคผนวกที่เริ่มไปแล้ว ยังตัดได้ · หาหน้ารายการอ้างอิงไม่พบ = ใช้คะแนนอย่างเดียว
+    """
+    tops = [top_lines(text or "", 5) for text in pages]
+    # หัวข้อรายการอ้างอิง = _is_reference_heading_line (เกณฑ์เดียวกับลูปส่วนท้ายใน run_check)
+    ref_pages = [i for i, lines in enumerate(tops) if any(_is_reference_heading_line(l) for l in lines[:3])]
+    entries, headings = [], set()          # (หน้า, ลำดับบรรทัด, บรรทัด, คะแนนคำ, บรรทัดถัดไป) · ตำแหน่งของบรรทัดที่เป็นหัวข้อ
+    for i, lines in enumerate(tops):
+        for k, line in enumerate(lines[:4]):
+            if not is_appendix_heading(line):
+                continue
+            words = _appendix_sentence_words(line)
+            entries.append((i, k, line, words, lines[k + 1] if k + 1 < len(lines) else ""))
+            if not words:
+                headings.add((i, k))
+    heading_pages = sorted({i for i, _k in headings})
+    out = set()
+    for i, k, line, words, next_line in entries:
+        if not words:
+            continue
+        ref = max((r for r in ref_pages if r < i), default=None)
+        if ref is not None and not any(ref < j <= i and (j, kk) != (i, k) for j, kk in headings):
+            headings.add((i, k))           # หัวข้อภาคผนวกแรกหลังรายการอ้างอิง
+            continue
+        before_refs = any(i < r and any(j > r for j in heading_pages) for r in ref_pages)
+        if words + _appendix_line_continues(line, next_line) + before_refs >= 3:
+            out.add((i, line))
+        else:
+            headings.add((i, k))
+    return out
 
 
 _PAGE_LABEL_LINE = re.compile(r'(?:\d{1,3}|[ivxlcdm]{1,7}|[ก-ฮ])', re.I)
@@ -13791,11 +13966,12 @@ def appendix_header_headings(pages, chapters, first_idx, bands=None):
     last_chapter = max((c[2] for c in chapters), default=first_idx)
     starts = [(last_chapter, set())]      # (ดัชนีหน้า, set ที่ยอม)
     found = {}                  # หัวข้อ -> (หน้าแรกใต้แถบ, หน้าแรกในแถบ, ที่ยอม)
+    sentences = appendix_sentence_lines(pages)       # อัปเดต 2.11.1
     for i in range(last_chapter + 1, len(pages)):
         lines = [line for line in top_lines(pages[i], 4) if not _PAGE_LABEL_LINE.fullmatch(line)]
         for k, line in enumerate(lines[:3]):
             key = norm(line)
-            appendix = is_appendix_heading(line)
+            appendix = is_appendix_heading(line, i, sentences)
             if not key or not (appendix or key in N_REF or is_biography_heading(line, pages[i])):
                 continue
             in_band = key in norm(bands.get(i, ""))
@@ -15301,9 +15477,10 @@ def find_near_headings(pages, front_limit, wanted, language="", cover_idx=None):
         tops = [top_lines(text, 3) for text in pages]
         last = max((i for i, lines in enumerate(tops) if any(_chapter_match(l) is not None for l in lines)), default=None)
         hits = {}
+        sentences = appendix_sentence_lines(pages)       # อัปเดต 2.11.1
         if last is not None:
             for i in range(last + 1, len(pages)):
-                if any(is_appendix_heading(line) for line in tops[i]):
+                if any(is_appendix_heading(line, i, sentences) for line in tops[i]):
                     continue
                 hit = _best_near_line(tops[i])
                 if hit and hit[1] in end:
@@ -15313,7 +15490,8 @@ def find_near_headings(pages, front_limit, wanted, language="", cover_idx=None):
             found.append(("biography",) + bio)
         if "references" in end and last is not None:
             stops = [i for i in range(last + 1, len(pages))
-                     if any(is_appendix_heading(line) or is_biography_heading(line, pages[i]) for line in tops[i])]
+                     if any(is_appendix_heading(line, i, sentences) or is_biography_heading(line, pages[i])
+                            for line in tops[i])]
             stop = min(stops + ([bio[0][0]] if bio else []), default=len(pages))
             ref = _pick_near_page([c for c in hits.get("references", []) if c[0] < stop])
             if ref:
@@ -16239,8 +16417,13 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     arabic_sequence_ok = bool(seq) and seq[0][1] == 1 and all(
         seq[k][1] == seq[k - 1][1] + 1 for k in range(1, len(seq))
     )
+    # เลขแรกเป็น 2 เพราะหน้าแรกของบทที่ 1 ไม่มีเลข = ข้อหน้าแรกของบทแจ้งแทน (อัปเดต 2.11.1)
+    _first_label_held = None
+    if BODY_RULES['check_page_sequence'] and first_label_after_unnumbered_chapter_one(
+            seq, first_chapter_page(pages, FRONT_SCAN_MAX), page_labels, pages, edge_numbered, empty_pages):
+        _first_label_held = (page_ref(seq[0][0]), seq[0][1])
     if BODY_RULES['check_page_sequence']:
-        if seq and seq[0][1] != 1:
+        if seq and seq[0][1] != 1 and not _first_label_held:
             rep.add("RED", "body", page_ref(seq[0][0]), f"เลขหน้าอารบิกแรกที่พบคือ {seq[0][1]}",
                     "เลขหน้าอารบิกต้องเริ่มที่ 1 ณ บทที่ 1", "แก้การตั้งเลขหน้า", "PAGE.NUMBERING")
         # หน้าที่คั่นอยู่แต่อ่านเลขไม่ได้ ยังนับเป็นหน้าของเล่ม — 71, (อ่านไม่ออก), 73 ต่อเนื่องแล้ว ·
@@ -16912,6 +17095,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
     # หัวข้อรายการอ้างอิงที่ใช้ชื่ออื่น (อัปเดต 1.17.2) — เฉพาะส่วนท้ายเล่ม: หลังหน้าแรกของบทสุดท้าย ก่อนภาคผนวก/ประวัติ
     last_chapter_idx = max((c[2] for c in body_ch), default=end_scan_start)
     ref_other = None                # (หัวเรื่องที่พิมพ์, ดัชนีหน้า)
+    appendix_sentences = appendix_sentence_lines(pages)     # ประโยค "Appendix C presents …" ไม่ใช่หัวข้อ (อัปเดต 2.11.1)
     for i, t in enumerate(pages):
         if i < end_scan_start:
             continue
@@ -16936,7 +17120,7 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
             # "ไม่ควรอ่านผิด") — ภาคผนวกอยู่หลังเนื้อหาเสมอ บรรทัด "ภาคผนวก ง." ที่ตัดบรรทัดกลางย่อหน้าในบทก่อนบทสุดท้าย
             # (เล่มจริง) หน้าตาเหมือนหัวข้อทุกอย่าง จึงต้องดูตำแหน่งด้วย · เกณฑ์เดียวกันทั้ง has_appendix_body / appendix_pages /
             # appendix_page (ลำดับส่วนท้ายเล่ม สารบัญ) / last_major
-            if i > last_chapter_idx and is_appendix_heading(l):
+            if i > last_chapter_idx and is_appendix_heading(l, i, appendix_sentences):
                 has_appendix_body = True
                 appendix_pages.append(i)
                 appendix_page = i if appendix_page is None else appendix_page
@@ -17060,10 +17244,15 @@ def run_check(pdf_path, approved, chapters_mode="strict", progress=None,
         body_ch[0][2] if body_ch else None,
         front_label_style,
         page_texts=pages, reported=list(sig_label_reported) + scanned_sig, ignore=empty_pages)
-    # ส่วนเนื้อหาและส่วนท้าย: หน้าที่มีข้อความแต่ไม่ได้พิมพ์เลขหน้า (อัปเดต 1.8)
+    # ส่วนเนื้อหาและส่วนท้าย: หน้าที่มีข้อความแต่ไม่ได้พิมพ์เลขหน้า (อัปเดต 1.8) · หน้าแรกของบทแยกเป็นข้อของตัวเอง (อัปเดต 2.11.1)
+    # บทละหนึ่งหัวบทแบบเดียวกับกฎชื่อบท (เลขบทซ้ำ เช่นช่องตาราง "บทที่ 5" = ใช้ตัวที่ชื่อตรงสารบัญ — pick_chapter_headings)
+    _chapter_unnumbered = unnumbered_chapter_first_pages(
+        pages, page_labels, pick_chapter_headings(body_ch, {c[0]: (_toc_chapter_title(c[3]),) for c in toc_ch}),
+        edge_numbered, empty_pages)
+    _report_unnumbered_chapter_pages(rep, _chapter_unnumbered, _first_label_held)
     if body_ch:
         _report_unnumbered_body_pages(rep, pages, page_labels, body_ch[0][2], edge_numbered,
-                                      skip=empty_pages)
+                                      skip=empty_pages | {i for _n, i, _w in _chapter_unnumbered})
 
     def span_of(start):
         nxt = [b for b in boundaries if b > start] + [first_chapter]

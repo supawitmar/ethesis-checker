@@ -1650,6 +1650,11 @@ var TR = [
    '$1 page(s) carry no page number: sheet(s) $2 of the file and $3 more'],
   [/^ส่วนเนื้อหา และส่วนท้าย$/g, 'Content and end matter'],
   [/^ทุกหน้าต้องมีเลขหน้าอารบิก$/g, 'Every page must carry an Arabic page number'],
+  // อัปเดต 2.11.1: หน้าแรกของบทไม่มีเลขหน้า (ข้อเดียว วิธีแก้บรรทัดละบท)
+  [/^หน้าแรกของบทที่ ([\d,–\s]+) ไม่มีเลขหน้า$/g, 'The first page of chapter $1 has no page number'],
+  [/^ทุกหน้าต้องมีเลขหน้าอารบิก รวมหน้าแรกของบท$/g, 'Every page must carry an Arabic page number, including the first page of each chapter'],
+  [/^เติมเลขหน้าที่มุมขวาบน$/g, 'Add the page number at the top right corner'],
+  [/^บทที่ (\d+) หน้า (\d+)$/g, 'Chapter $1: page $2'],
   [/(\d+) หน้าไม่ได้พิมพ์เลขหน้าไว้ คือแผ่นที่ (.+?) ของไฟล์/g, '$1 page(s) carry no page number: sheet(s) $2 of the file'],
   [/(\d+) หน้าระบบอ่านเลขหน้าไม่ได้ \(อาจเป็นหน้าภาพ\/สแกน\) คือแผ่นที่ (.+?) ของไฟล์/g, 'The page number could not be read on $1 page(s), possibly image or scanned pages: sheet(s) $2 of the file'],
   [/เพิ่มเลขหน้าให้ครบทุกหน้า/g, 'Add a page number to every page'],
