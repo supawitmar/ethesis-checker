@@ -3,7 +3,7 @@
 
 1–5  ชื่อปริญญาขาด "(" หรือ ")" = แดง FORM.APPROVED_MATCH หน้าละข้อ (หน้าปก หน้าลงนาม 1–2 บทคัดย่อไทย/อังกฤษ) — BUG-004
 6    คุณวุฒิใต้ชื่ออาจารย์บนหน้าลงนามขาดวงเล็บ = ส้ม FRONT.COMMITTEE หน้าละข้อ รวมทุกคนบนหน้า — BUG-005
-7    ปุ่มเปิดคู่มือ /manual (เจ้าหน้าที่) /manual/admin (แอดมิน) — ต้องล็อกอิน · CSP เฉพาะสองหน้านี้ · แท็บใหม่
+7    ปุ่มเปิดคู่มือ /manual (เจ้าหน้าที่) /manual/admin (ผู้ดูแลระบบ) — ต้องล็อกอิน · CSP เฉพาะสองหน้านี้ · แท็บใหม่
 """
 import inspect
 import os
@@ -469,7 +469,7 @@ class ManualPages(unittest.TestCase):
         tag = self._link(self.client.get("/result/manual211").text, "/manual")
         self.assertIn('data-th="คู่มือการใช้งาน" data-en="User manual (Thai)"', tag)
         tag = self._link(self.client.get("/rules").text, "/manual/admin")
-        self.assertIn('data-th="คู่มือแอดมิน" data-en="Admin manual (Thai)"', tag)
+        self.assertIn('data-th="คู่มือผู้ดูแลระบบ" data-en="Admin manual (Thai)"', tag)
 
     def test_small_screen_header(self):
         """375 px: ปุ่มคู่มือเหลือแต่ไอคอน (ชื่อยังอ่านได้ด้วยโปรแกรมอ่านจอ) · หน้ากฎปุ่มขึ้นแถวที่สอง — ภาพหน้าจอส่งแยก"""
